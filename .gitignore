@@ -3,3 +3,10 @@ dist/
 .DS_Store
 .env
 .env.local
+
+# Capacitor build outputs (keep platform project files)
+ios/App/App/public/
+ios/.DS_Store
+android/app/build/
+android/.gradle/
+android/local.properties
