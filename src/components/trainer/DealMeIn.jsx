@@ -49,6 +49,26 @@ function OppActionBadge({ oppAction }) {
   );
 }
 
+// Circle avatar with person silhouette — used for player and opponent seats
+function SeatAvatar({ isPlayer }) {
+  return (
+    <div style={{
+      width: 46, height: 46, borderRadius: '50%', flexShrink: 0,
+      background: isPlayer
+        ? 'linear-gradient(145deg, #065f46, #047857)'
+        : 'linear-gradient(145deg, #1e293b, #374151)',
+      border: `2.5px solid ${isPlayer ? '#10b981' : '#64748b'}`,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      boxShadow: '0 0 0 1.5px rgba(0,0,0,0.5), 0 4px 14px rgba(0,0,0,0.65)',
+    }}>
+      <svg viewBox="0 0 24 24" width={24} height={24} fill="rgba(255,255,255,0.82)">
+        <circle cx="12" cy="8" r="3.6" />
+        <path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7" />
+      </svg>
+    </div>
+  );
+}
+
 export default function DealMeIn() {
   const [phase, setPhase]           = useState('idle');
   const [game, setGame]             = useState(null);
@@ -350,7 +370,7 @@ export default function DealMeIn() {
     return undefined; // already visible — no re-animation
   };
 
-  // Active hand — wide horizontal oval poker table
+  // Active hand — oval poker table with seated avatars
   return (
     <div className="space-y-2">
       {/* Street label + position badge */}
@@ -361,18 +381,14 @@ export default function DealMeIn() {
         <PositionBadge position={game.position} />
       </div>
 
-      {/* Opponent info strip — above the table */}
-      <div className="flex items-center justify-between bg-gray-900/60 border border-white/10 rounded-xl px-3 py-2">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-gray-800 border border-gray-700/60 flex items-center justify-center text-sm">
-            🤖
-          </div>
-          <div>
-            <p className="text-[9px] uppercase tracking-wider text-gray-500">Opponent</p>
-            <ChipStack amount={oppChips} size="sm" />
-          </div>
+      {/* Opponent seat — overlaps oval top rail */}
+      <div className="flex items-center gap-2.5 bg-black/50 border border-white/10 rounded-2xl px-3 py-2 relative z-10 -mb-2">
+        <SeatAvatar isPlayer={false} />
+        <div className="flex flex-col leading-tight">
+          <p className="text-[9px] uppercase tracking-wider text-gray-500">Opponent</p>
+          <span className="text-yellow-400 font-mono font-bold text-sm">{fmt(oppChips)}</span>
         </div>
-        {oppAction && <OppActionBadge oppAction={oppAction} />}
+        <div className="ml-auto">{oppAction && <OppActionBadge oppAction={oppAction} />}</div>
       </div>
 
       {/* Wide oval felt table */}
@@ -395,28 +411,35 @@ export default function DealMeIn() {
         }}
       >
         {/* Opponent face-down cards — top center */}
-        <div className="absolute top-[3%] left-1/2 -translate-x-1/2 flex gap-1.5">
+        <div className="absolute top-[4%] left-1/2 -translate-x-1/2 flex gap-1.5">
           <CardBack /><CardBack />
         </div>
 
-        {/* Community cards + pot — center */}
-        <div className="absolute top-[32%] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
-          <div className="flex gap-1.5">
-            {[0, 1, 2, 3, 4].map(i => {
-              const isRevealed = i < visibleBoard.length;
-              const animKey = `${dealKey}-c${i}-${isRevealed ? 'r' : 'h'}`;
-              return isRevealed
-                ? <PlayingCard key={animKey} card={game.board[i]} size="sm" animDelay={communityDelay(i)} />
-                : <CardBack key={animKey} size="sm" />;
-            })}
-          </div>
-          <div key={potBounceKey} className="pot-pop">
-            <ChipStack amount={pot} size="md" />
-          </div>
+        {/* Community cards — upper-center */}
+        <div className="absolute top-[30%] left-1/2 -translate-x-1/2 flex gap-1.5">
+          {[0, 1, 2, 3, 4].map(i => {
+            const isRevealed = i < visibleBoard.length;
+            const animKey = `${dealKey}-c${i}-${isRevealed ? 'r' : 'h'}`;
+            return isRevealed
+              ? <PlayingCard key={animKey} card={game.board[i]} size="sm" animDelay={communityDelay(i)} />
+              : <CardBack key={animKey} size="sm" />;
+          })}
+        </div>
+
+        {/* Pot — center of table, always visible */}
+        <div
+          key={potBounceKey}
+          className="pot-pop absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5"
+          style={{ top: '55%' }}
+        >
+          <span style={{ fontSize: 8, letterSpacing: '0.18em', color: 'rgba(110,231,183,0.55)', textTransform: 'uppercase', fontWeight: 600 }}>
+            Pot
+          </span>
+          <ChipStack amount={pot} size="md" />
         </div>
 
         {/* Player hole cards — bottom center */}
-        <div className="absolute bottom-[1%] left-1/2 -translate-x-1/2 flex gap-2 drop-shadow-lg">
+        <div className="absolute bottom-[2%] left-1/2 -translate-x-1/2 flex gap-2 drop-shadow-lg">
           {game.holeCards.map((c, i) => (
             <PlayingCard key={`${dealKey}-h${i}`} card={c} size="md" animDelay={i * 150} />
           ))}
@@ -427,19 +450,15 @@ export default function DealMeIn() {
         {oppBetAnim    && <div key={oppBetAnim}    className="chip-token chip-fly-opp" />}
       </div>
 
-      {/* Player info strip — below the table */}
-      <div className="flex items-center justify-between bg-gray-900/60 border border-white/10 rounded-xl px-3 py-2">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-emerald-900/80 border border-emerald-700/60 flex items-center justify-center text-xs">
-            👤
-          </div>
-          <div>
-            <p className="text-[9px] uppercase tracking-wider text-emerald-400/50">You</p>
-            <ChipStack amount={playerChips} size="sm" />
-          </div>
+      {/* Player seat — overlaps oval bottom rail */}
+      <div className="flex items-center gap-2.5 bg-black/50 border border-white/10 rounded-2xl px-3 py-2 relative z-10 -mt-2">
+        <SeatAvatar isPlayer={true} />
+        <div className="flex flex-col leading-tight">
+          <p className="text-[9px] uppercase tracking-wider text-emerald-400/50">You</p>
+          <span className="text-yellow-400 font-mono font-bold text-sm">{fmt(playerChips)}</span>
         </div>
         {handResult && (
-          <span className="text-[10px] text-emerald-300 font-semibold">{handResult.name}</span>
+          <span className="ml-auto text-[10px] text-emerald-300 font-semibold">{handResult.name}</span>
         )}
       </div>
 
