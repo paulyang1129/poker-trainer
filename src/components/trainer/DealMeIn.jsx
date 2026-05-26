@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import PlayingCard from '../shared/PlayingCard';
 import CardBack from '../shared/CardBack';
+import ChipStack from '../shared/ChipStack';
 import StreetIndicator from './StreetIndicator';
 import ActionButtons from './ActionButtons';
 import RaiseMenu from './RaiseMenu';
@@ -290,13 +291,13 @@ export default function DealMeIn() {
         <StatsPanel stats={stats} onReset={setStats} />
         <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
           <div className="flex justify-between items-center">
-            <div>
-              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">Your chips</p>
-              <p className="text-lg font-extrabold text-white">{fmt(playerChips)}</p>
+            <div className="flex flex-col items-start gap-1.5">
+              <p className="text-[10px] uppercase tracking-widest text-gray-500">Your chips</p>
+              <ChipStack amount={playerChips} size="lg" />
             </div>
-            <div className="text-right">
-              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">Opponent</p>
-              <p className="text-lg font-extrabold text-gray-400">{fmt(oppChips)}</p>
+            <div className="flex flex-col items-end gap-1.5">
+              <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent</p>
+              <ChipStack amount={oppChips} size="lg" />
             </div>
           </div>
         </div>
@@ -368,7 +369,7 @@ export default function DealMeIn() {
           </div>
           <div>
             <p className="text-[9px] uppercase tracking-wider text-gray-500">Opponent</p>
-            <p className="text-xs font-bold text-gray-200">{fmt(oppChips)}</p>
+            <ChipStack amount={oppChips} size="sm" />
           </div>
         </div>
         {oppAction && <OppActionBadge oppAction={oppAction} />}
@@ -409,8 +410,8 @@ export default function DealMeIn() {
                 : <CardBack key={animKey} size="sm" />;
             })}
           </div>
-          <div key={potBounceKey} className="bg-black/55 border border-yellow-700/50 rounded-full px-3 py-0.5 pot-pop">
-            <span className="text-yellow-400 font-bold text-xs">💰 {fmt(pot)}</span>
+          <div key={potBounceKey} className="pot-pop">
+            <ChipStack amount={pot} size="md" />
           </div>
         </div>
 
@@ -434,7 +435,7 @@ export default function DealMeIn() {
           </div>
           <div>
             <p className="text-[9px] uppercase tracking-wider text-emerald-400/50">You</p>
-            <p className="text-xs font-bold text-white">{fmt(playerChips)}</p>
+            <ChipStack amount={playerChips} size="sm" />
           </div>
         </div>
         {handResult && (
