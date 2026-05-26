@@ -361,7 +361,7 @@ export default function DealMeIn() {
       </div>
 
       {/* Opponent info strip — above the table */}
-      <div className="flex items-center justify-between bg-gray-900/60 border border-white/8 rounded-xl px-3 py-2">
+      <div className="flex items-center justify-between bg-gray-900/60 border border-white/10 rounded-xl px-3 py-2">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-full bg-gray-800 border border-gray-700/60 flex items-center justify-center text-sm">
             🤖
@@ -427,7 +427,7 @@ export default function DealMeIn() {
       </div>
 
       {/* Player info strip — below the table */}
-      <div className="flex items-center justify-between bg-gray-900/60 border border-white/8 rounded-xl px-3 py-2">
+      <div className="flex items-center justify-between bg-gray-900/60 border border-white/10 rounded-xl px-3 py-2">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-full bg-emerald-900/80 border border-emerald-700/60 flex items-center justify-center text-xs">
             👤
@@ -442,13 +442,8 @@ export default function DealMeIn() {
         )}
       </div>
 
-      {/* Street progress — no results until hand review */}
+      {/* Street progress — results revealed only at showdown */}
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
-
-      {/* Previous-street decision feedback — shown at start of each new street */}
-      {decisions.length > 0 && (
-        <DecisionFeedback decision={decisions[decisions.length - 1]} />
-      )}
 
       {/* Actions — raise popup floats above, buttons at bottom */}
       <div className="relative">

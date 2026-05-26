@@ -2,6 +2,76 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+   POKER TRAINER — Design Tokens (from Design System)
+   ============================================================================ */
+
+:root {
+  /* Page / app shell */
+  --page-bg:            #0a1510;
+
+  /* Felt */
+  --felt-100:           #267042;
+  --felt-200:           #1d6b40;
+  --felt-300:           #1a5c35;
+  --felt-400:           #165030;
+  --felt-500:           #145230;
+  --felt-600:           #0e3d25;
+  --felt-700:           #0d3d24;
+  --felt-800:           #0d2b1c;
+
+  /* Rail */
+  --rail-100:           #7a4520;
+  --rail-200:           #6B3A2A;
+  --rail-300:           #5a3018;
+  --rail-400:           #3a1d0a;
+
+  /* Emerald — primary action */
+  --emerald-300:        #6ee7b7;
+  --emerald-500:        #10b981;
+  --emerald-700:        #047857;
+  --emerald-900:        #064e3b;
+
+  /* Gold — active state */
+  --gold-400:           #facc15;
+  --gold-600:           #ca8a04;
+
+  /* Card surface */
+  --card-paper:         #ffffff;
+  --card-ink-black:     #111827;
+  --card-ink-red:       #dc2626;
+
+  /* Surfaces (translucent) */
+  --surface-1:          rgba(255,255,255,0.05);
+  --surface-2:          rgba(255,255,255,0.08);
+  --border-hairline:    rgba(255,255,255,0.10);
+  --scrim-2:            rgba(0,0,0,0.30);
+  --scrim-3:            rgba(0,0,0,0.55);
+
+  /* Semantic */
+  --bg-app:             var(--page-bg);
+  --bg-panel:           var(--surface-1);
+  --border-panel:       var(--border-hairline);
+  --fg-primary:         #ffffff;
+  --fg-secondary:       #9ca3af;
+  --fg-muted:           #6b7280;
+  --fg-brand:           var(--emerald-300);
+
+  /* GTO grid action colors */
+  --gto-raise:          rgba(4, 120, 87, 0.80);
+  --gto-call:           rgba(29, 78, 216, 0.70);
+  --gto-mixed:          rgba(202, 138, 4, 0.70);
+  --gto-fold:           rgba(31, 41, 55, 0.50);
+
+  /* Motion */
+  --ease-out-soft:      cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --dur-fast:           150ms;
+  --dur-pop:            180ms;
+  --dur-deal:           360ms;
+  --dur-flip:           260ms;
+  --dur-chip:           540ms;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -12,16 +82,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Raise popup slide-up animation */
+/* ── Raise popup / range-grid expand ──────────────────────────────────────── */
 @keyframes raise-popup {
   from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 .raise-popup {
-  animation: raise-popup 0.16s ease-out forwards;
+  animation: raise-popup var(--dur-pop) ease-out forwards;
 }
 
-/* ── Card animations ─────────────────────────────────────────────────────── */
+/* ── Card animations ──────────────────────────────────────────────────────── */
 
 /* Hole cards slide in from above on deal */
 @keyframes card-deal {
@@ -29,7 +99,7 @@ body {
   65%  { transform: translateY(3px)   scale(1.06); opacity: 1; }
   100% { transform: translateY(0)     scale(1);    opacity: 1; }
 }
-.card-deal { animation: card-deal 0.36s ease-out both; }
+.card-deal { animation: card-deal var(--dur-deal) ease-out both; }
 
 /* Community / opponent cards flip face-up */
 @keyframes card-flip {
@@ -37,13 +107,13 @@ body {
   45%  { transform: scaleX(1.06) translateY(-1px); opacity: 1;   }
   100% { transform: scaleX(1)    translateY(0);    opacity: 1;   }
 }
-.card-flip { animation: card-flip 0.26s ease-out both; }
+.card-flip { animation: card-flip var(--dur-flip) ease-out both; }
 
 /* ── Chip animations ──────────────────────────────────────────────────────── */
 
 /* Player's chip arcs upward toward the pot */
 @keyframes chip-arc-player {
-  0%   { transform: translate(0,    0px)   scale(1);   opacity: 1; }
+  0%   { transform: translate(0,    0px)   scale(1);    opacity: 1; }
   38%  { transform: translate(6px, -52px)  scale(1.35); opacity: 1; }
   72%  { transform: translate(-3px,-96px)  scale(0.65); opacity: 0.7; }
   100% { transform: translate(0,  -114px)  scale(0.18); opacity: 0; }
@@ -62,8 +132,8 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffe566, #c89010);
-  border: 2px solid #9a6e08;
+  background: radial-gradient(circle at 35% 30%, var(--chip-bright, #ffe566), var(--chip-mid, #c89010));
+  border: 2px solid var(--chip-dark, #9a6e08);
   box-shadow: 0 2px 6px rgba(0,0,0,0.55);
   pointer-events: none;
   z-index: 20;
@@ -72,11 +142,11 @@ body {
 }
 .chip-fly-player {
   bottom: 12%;
-  animation: chip-arc-player 0.54s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  animation: chip-arc-player var(--dur-chip) var(--ease-out-soft) both;
 }
 .chip-fly-opp {
   top: 10%;
-  animation: chip-arc-opp 0.54s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+  animation: chip-arc-opp var(--dur-chip) var(--ease-out-soft) both;
 }
 
 /* Pot bounces when chips land */
@@ -88,15 +158,7 @@ body {
 }
 .pot-pop { animation: pot-pop 0.3s ease-out; }
 
-/* ── Thin scrollbar for card picker rows ──────────────────────────────────── */
-/* Thin scrollbar for card picker rows */
-.picker-row::-webkit-scrollbar {
-  height: 4px;
-}
-.picker-row::-webkit-scrollbar-track {
-  background: transparent;
-}
-.picker-row::-webkit-scrollbar-thumb {
-  background: #374151;
-  border-radius: 2px;
-}
+/* ── Thin scrollbar for card picker rows ─────────────────────────────────── */
+.picker-row::-webkit-scrollbar        { height: 4px; }
+.picker-row::-webkit-scrollbar-track  { background: transparent; }
+.picker-row::-webkit-scrollbar-thumb  { background: #374151; border-radius: 2px; }
