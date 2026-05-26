@@ -1,0 +1,30 @@
+// A single card slot on the table — shows a card if filled, otherwise an empty placeholder.
+// Clicking a filled slot removes it; clicking an empty slot activates it for picking.
+import PlayingCard from '../shared/PlayingCard';
+
+export default function CardSlot({ card, isActive, onClick }) {
+  if (card) {
+    return (
+      <div className="relative group cursor-pointer" onClick={onClick}>
+        <PlayingCard card={card} size="lg" />
+        {/* Hover overlay to signal "click to remove" */}
+        <div className="absolute inset-0 rounded-lg bg-red-600/70 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+          <span className="text-white text-2xl font-bold">✕</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      onClick={onClick}
+      className={`w-16 h-24 rounded-lg border-2 border-dashed flex items-center justify-center cursor-pointer transition-all duration-200 flex-shrink-0
+        ${isActive
+          ? 'border-yellow-400 bg-yellow-400/10 shadow-[0_0_16px_rgba(250,204,21,0.45)] scale-105'
+          : 'border-emerald-600/60 bg-black/20 hover:border-emerald-400/80 hover:bg-black/30'
+        }`}
+    >
+      {isActive && <span className="text-yellow-400 text-3xl font-thin">+</span>}
+    </div>
+  );
+}

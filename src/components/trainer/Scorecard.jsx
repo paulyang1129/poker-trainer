@@ -1,0 +1,209 @@
+import { useState, useEffect } from 'react';
+import PlayingCard from '../shared/PlayingCard';
+import CardBack from '../shared/CardBack';
+import { evaluateBestHand } from '../../lib/handEvaluator';
+import { fmt } from '../../lib/gtoLogic';
+import { getRating } from '../../lib/decisionAnalyzer';
+import RangeGrid from './RangeGrid';
+
+const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise' };
+const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+
+const OUTCOME = {
+  win:           { emoji: '🏆', text: 'You Win!',         bg: 'bg-emerald-950/60', border: 'border-emerald-700/50', color: 'text-emerald-300' },
+  lose:          { emoji: '😔', text: 'Opponent Wins',    bg: 'bg-red-950/60',     border: 'border-red-700/50',     color: 'text-red-300' },
+  split:         { emoji: '🤝', text: 'Split Pot',        bg: 'bg-yellow-950/60',  border: 'border-yellow-700/50',  color: 'text-yellow-300' },
+  'opp-folded':  { emoji: '🃏', text: 'Opponent Folds!', bg: 'bg-emerald-950/60', border: 'border-emerald-700/50', color: 'text-emerald-300' },
+  'player-folded':{ emoji: '🃏', text: 'You Folded',      bg: 'bg-gray-900/60',    border: 'border-gray-700/50',    color: 'text-gray-300' },
+};
+
+function letterGrade(correct, total, totalEVDelta) {
+  if (total === 0) return { letter: '—', color: 'text-gray-500', bg: 'bg-gray-800/40', desc: 'No decisions made' };
+  const pct = correct / total;
+  const ev  = totalEVDelta;
+  if (pct >= 0.75 && ev >= -1.0) return { letter: 'A', color: 'text-emerald-400', bg: 'bg-emerald-950/60', desc: 'Excellent — near-optimal play' };
+  if (pct >= 0.75 || (pct >= 0.5 && ev >= -2.0)) return { letter: 'B', color: 'text-blue-400', bg: 'bg-blue-950/60', desc: 'Good play — minor leaks only' };
+  if (pct >= 0.5 || ev >= -3.5) return { letter: 'C', color: 'text-yellow-400', bg: 'bg-yellow-950/60', desc: 'Room to improve — review the misses' };
+  return { letter: 'D', color: 'text-red-400', bg: 'bg-red-950/60', desc: 'Several significant errors — study the feedback' };
+}
+
+function fmtEV(evDelta) {
+  if (evDelta === 0) return '±0.0bb';
+  return evDelta > 0 ? `+${evDelta.toFixed(1)}bb` : `${evDelta.toFixed(1)}bb`;
+}
+
+export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain }) {
+  const [oppRevealed, setOppRevealed] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setOppRevealed(true), 320);
+    return () => clearTimeout(t);
+  }, []);
+
+  const bestHand    = evaluateBestHand([...holeCards, ...fullBoard]);
+  const oppBest     = oppHoleCards ? evaluateBestHand([...oppHoleCards, ...fullBoard]) : null;
+  const correct     = decisions.filter(d => d.isCorrect).length;
+  const total       = decisions.length;
+  const totalEV     = decisions.reduce((s, d) => s + (d.evDelta ?? 0), 0);
+  const { letter, color: gradeColor, bg: gradeBg, desc: gradeDesc } = letterGrade(correct, total, totalEV);
+  const pct         = total > 0 ? Math.round((correct / total) * 100) : 0;
+  const oc          = handOutcome ? OUTCOME[handOutcome] : null;
+
+  return (
+    <div className="space-y-5">
+      {/* Outcome banner */}
+      {oc && (
+        <div className={`rounded-2xl border p-4 text-center ${oc.bg} ${oc.border}`}>
+          <div className="text-4xl mb-1">{oc.emoji}</div>
+          <p className={`text-xl font-extrabold ${oc.color}`}>{oc.text}</p>
+          {chipDelta !== 0 && (
+            <p className={`text-sm font-bold mt-1 ${chipDelta > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+              {chipDelta > 0 ? '+' : ''}{fmt(chipDelta)} chips
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Opponent's revealed cards */}
+      {oppHoleCards && (
+        <div className="bg-white/5 rounded-xl p-4">
+          <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">Opponent's hand</p>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              {oppBest && (
+                <>
+                  <p className="text-white font-bold">{oppBest.name}</p>
+                  <p className="text-gray-400 text-sm">{oppBest.desc}</p>
+                </>
+              )}
+            </div>
+            <div className="flex gap-1 flex-wrap items-center">
+              {oppHoleCards.map((c, i) =>
+                oppRevealed
+                  ? <PlayingCard key={`o${i}`} card={c} size="sm" animDelay={i * 150} />
+                  : <CardBack key={`o${i}`} size="sm" />
+              )}
+              <span className="text-gray-600 mx-1 text-sm">|</span>
+              {fullBoard.map((c, i) => <PlayingCard key={`b${i}`} card={c} size="sm" />)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Grade + EV summary */}
+      {total > 0 && (
+        <div className={`rounded-2xl border border-white/10 p-4 ${gradeBg} text-center space-y-2`}>
+          <div className="flex items-center justify-center gap-4">
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">Overall Grade</p>
+              <p className={`text-5xl font-black ${gradeColor}`}>{letter}</p>
+            </div>
+            <div className="border-l border-white/10 pl-4 text-left">
+              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">EV vs Optimal</p>
+              <p className={`text-2xl font-extrabold tabular-nums ${totalEV < 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                {fmtEV(totalEV)}
+              </p>
+              <p className="text-[10px] text-gray-500 mt-0.5">{correct}/{total} correct decisions</p>
+            </div>
+          </div>
+          <p className="text-xs text-gray-400">{gradeDesc}</p>
+        </div>
+      )}
+
+      {/* Accuracy bar */}
+      {total > 0 && (
+        <div className="space-y-1">
+          <div className="flex justify-between text-xs text-gray-500">
+            <span>Decision accuracy</span><span>{pct}%</span>
+          </div>
+          <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-400 transition-all duration-700"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Your best hand */}
+      {bestHand && (
+        <div className="bg-white/5 rounded-xl p-4">
+          <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">Your best hand</p>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <p className="text-white font-bold text-lg">{bestHand.name}</p>
+              <p className="text-emerald-300 text-sm">{bestHand.desc}</p>
+            </div>
+            <div className="flex gap-1 flex-wrap items-center">
+              {holeCards.map((c, i) => <PlayingCard key={`h${i}`} card={c} size="sm" />)}
+              <span className="text-gray-600 mx-1 text-sm">|</span>
+              {fullBoard.map((c, i) => <PlayingCard key={`f${i}`} card={c} size="sm" />)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Street-by-street breakdown */}
+      {decisions.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs text-gray-500 uppercase tracking-widest">Decision breakdown</p>
+          {decisions.map((d, i) => {
+            const r = d.rating ?? getRating(d.evDelta ?? (d.isCorrect ? 0 : -0.5));
+            const evStr = d.evDelta !== undefined ? fmtEV(d.evDelta) : (d.isCorrect ? '±0.0bb' : '—');
+            return (
+              <div
+                key={i}
+                className={`rounded-xl border p-3 space-y-2 ${r.bgClass}`}
+              >
+                {/* Header row */}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm">{r.icon}</span>
+                    <span className="text-white font-semibold text-sm">{STREET_LABEL[d.street]}</span>
+                    <span className="text-gray-400 text-xs">{ACTION_LABEL[d.action]}</span>
+                    {!d.isCorrect && (
+                      <span className="text-yellow-400 text-xs">
+                        → {d.correctActions.map(a => ACTION_LABEL[a]).join('/')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`text-[11px] font-bold ${r.colorClass}`}>{r.label}</span>
+                    <span className={`text-[11px] font-mono font-bold tabular-nums
+                      ${(d.evDelta ?? 0) < 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                      {evStr}
+                    </span>
+                  </div>
+                </div>
+                {/* Short feedback first (bold) then full feedback */}
+                {d.shortFeedback && (
+                  <p className="text-xs text-white/80 font-medium leading-snug">{d.shortFeedback}</p>
+                )}
+                <p className="text-xs text-gray-400 leading-relaxed">{d.feedback}</p>
+                {/* Range grid — collapsible, same as live view */}
+                {d.holeCards && d.position && (
+                  <RangeGrid
+                    street={d.street}
+                    position={d.position}
+                    facingBet={!!d.facingBet}
+                    board={d.board ?? []}
+                    holeCards={d.holeCards}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Deal again */}
+      <button
+        onClick={onDealAgain}
+        className="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-4 rounded-2xl
+          transition-all duration-150 tracking-wide text-sm active:scale-98"
+      >
+        Deal Again ♠
+      </button>
+    </div>
+  );
+}

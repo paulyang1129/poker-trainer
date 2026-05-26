@@ -1,0 +1,102 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Raise popup slide-up animation */
+@keyframes raise-popup {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.raise-popup {
+  animation: raise-popup 0.16s ease-out forwards;
+}
+
+/* ── Card animations ─────────────────────────────────────────────────────── */
+
+/* Hole cards slide in from above on deal */
+@keyframes card-deal {
+  0%   { transform: translateY(-44px) scale(0.78); opacity: 0; }
+  65%  { transform: translateY(3px)   scale(1.06); opacity: 1; }
+  100% { transform: translateY(0)     scale(1);    opacity: 1; }
+}
+.card-deal { animation: card-deal 0.36s ease-out both; }
+
+/* Community / opponent cards flip face-up */
+@keyframes card-flip {
+  0%   { transform: scaleX(0.04) translateY(-3px); opacity: 0.2; }
+  45%  { transform: scaleX(1.06) translateY(-1px); opacity: 1;   }
+  100% { transform: scaleX(1)    translateY(0);    opacity: 1;   }
+}
+.card-flip { animation: card-flip 0.26s ease-out both; }
+
+/* ── Chip animations ──────────────────────────────────────────────────────── */
+
+/* Player's chip arcs upward toward the pot */
+@keyframes chip-arc-player {
+  0%   { transform: translate(0,    0px)   scale(1);   opacity: 1; }
+  38%  { transform: translate(6px, -52px)  scale(1.35); opacity: 1; }
+  72%  { transform: translate(-3px,-96px)  scale(0.65); opacity: 0.7; }
+  100% { transform: translate(0,  -114px)  scale(0.18); opacity: 0; }
+}
+
+/* Opponent's chip arcs downward toward the pot */
+@keyframes chip-arc-opp {
+  0%   { transform: translate(0,   0px)  scale(1);    opacity: 1; }
+  38%  { transform: translate(-6px, 44px) scale(1.35); opacity: 1; }
+  72%  { transform: translate(3px,  80px) scale(0.65); opacity: 0.7; }
+  100% { transform: translate(0,    95px) scale(0.18); opacity: 0; }
+}
+
+.chip-token {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe566, #c89010);
+  border: 2px solid #9a6e08;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+  pointer-events: none;
+  z-index: 20;
+  left: 50%;
+  margin-left: -10px;
+}
+.chip-fly-player {
+  bottom: 12%;
+  animation: chip-arc-player 0.54s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+.chip-fly-opp {
+  top: 10%;
+  animation: chip-arc-opp 0.54s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+/* Pot bounces when chips land */
+@keyframes pot-pop {
+  0%   { transform: scale(1);    }
+  38%  { transform: scale(1.38); }
+  65%  { transform: scale(0.94); }
+  100% { transform: scale(1);    }
+}
+.pot-pop { animation: pot-pop 0.3s ease-out; }
+
+/* ── Thin scrollbar for card picker rows ──────────────────────────────────── */
+/* Thin scrollbar for card picker rows */
+.picker-row::-webkit-scrollbar {
+  height: 4px;
+}
+.picker-row::-webkit-scrollbar-track {
+  background: transparent;
+}
+.picker-row::-webkit-scrollbar-thumb {
+  background: #374151;
+  border-radius: 2px;
+}

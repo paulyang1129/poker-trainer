@@ -1,0 +1,472 @@
+import { useState } from 'react';
+import PlayingCard from '../shared/PlayingCard';
+import CardBack from '../shared/CardBack';
+import StreetIndicator from './StreetIndicator';
+import ActionButtons from './ActionButtons';
+import RaiseMenu from './RaiseMenu';
+import GameOver from './GameOver';
+import Scorecard from './Scorecard';
+import StatsPanel from './StatsPanel';
+import DecisionFeedback from './DecisionFeedback';
+import {
+  createDeck, getBoardAtStreet,
+  getOppAction, getOppRaiseResponse, compareHands,
+  BIG_BLIND, fmt,
+} from '../../lib/gtoLogic';
+import { evaluateDecision } from '../../lib/decisionAnalyzer';
+import { loadStats, recordHand, loadChips, saveChips, resetChips } from '../../lib/storage';
+import { evaluateBestHand } from '../../lib/handEvaluator';
+
+const STREETS = ['preflop', 'flop', 'turn', 'river'];
+const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+
+function PositionBadge({ position }) {
+  return (
+    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full
+      ${position === 'BTN'
+        ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-600/30'
+        : 'bg-blue-500/20 text-blue-400 border border-blue-600/30'
+      }`}
+    >
+      {position === 'BTN' ? '🎯 Button' : '🔵 Big Blind'}
+    </span>
+  );
+}
+
+function OppActionBadge({ oppAction }) {
+  if (!oppAction) return null;
+  const isBet = oppAction.action === 'bet';
+  return (
+    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border
+      ${isBet
+        ? 'bg-orange-500/15 text-orange-400 border-orange-600/30'
+        : 'bg-gray-700/40 text-gray-500 border-gray-600/30'
+      }`}
+    >
+      {isBet ? `↑ Bet ${fmt(oppAction.amount)}` : '✓ Check'}
+    </span>
+  );
+}
+
+export default function DealMeIn() {
+  const [phase, setPhase]           = useState('idle');
+  const [game, setGame]             = useState(null);
+  const [decisions, setDecisions]   = useState([]);
+  const [stats, setStats]           = useState(() => loadStats());
+  const [showRaiseMenu, setShowRaiseMenu] = useState(false);
+
+  // Chip / betting state
+  const [playerChips, setPlayerChips] = useState(() => loadChips().player);
+  const [oppChips, setOppChips]       = useState(() => loadChips().opp);
+  const [pot, setPot]                 = useState(0);
+  const [playerSB, setPlayerSB]       = useState(0);
+  const [oppSB, setOppSB]             = useState(0);
+  const [oppAction, setOppAction]     = useState(null);
+  const [handOutcome, setHandOutcome] = useState(null);
+  const [chipDelta, setChipDelta]     = useState(0);
+  const [oppGameCtx, setOppGameCtx]   = useState({ didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false });
+
+  // Animation state
+  const [dealKey, setDealKey]             = useState(0);
+  const [playerBetAnim, setPlayerBetAnim] = useState(null);
+  const [oppBetAnim, setOppBetAnim]       = useState(null);
+  const [potBounceKey, setPotBounceKey]   = useState(0);
+
+  const triggerPlayerBet = () => {
+    const id = Date.now();
+    setPlayerBetAnim(id);
+    setTimeout(() => setPotBounceKey(k => k + 1), 430);
+    setTimeout(() => setPlayerBetAnim(null), 700);
+  };
+
+  const triggerOppBet = () => {
+    const id = Date.now() + 1;
+    setOppBetAnim(id);
+    setTimeout(() => setPotBounceKey(k => k + 1), 430);
+    setTimeout(() => setOppBetAnim(null), 700);
+  };
+
+  // Ends the hand: awards pot, saves chips, records stats, transitions to showdown.
+  const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions) => {
+    let outcome, finalP = pChips, finalO = oChips;
+
+    if (playerFolded) {
+      outcome = 'player-folded';
+    } else if (oppFolded) {
+      outcome = 'opp-folded';
+      finalP  = pChips + currentPot;
+    } else {
+      const cmp = compareHands(
+        [...game.holeCards, ...game.board],
+        [...game.oppHoleCards, ...game.board],
+      );
+      outcome = cmp;
+      if (cmp === 'win')        finalP = pChips + currentPot;
+      else if (cmp === 'lose')  finalO = oChips + currentPot;
+      else {
+        finalP = pChips + Math.floor(currentPot / 2);
+        finalO = oChips + Math.ceil(currentPot / 2);
+      }
+    }
+
+    const delta = finalP - loadChips().player;
+    setPlayerChips(finalP);
+    setOppChips(finalO);
+    setPot(0);
+    setHandOutcome(outcome);
+    setChipDelta(delta);
+    saveChips(finalP, finalO);
+    setStats(recordHand(allDecisions));
+    setPhase('showdown');
+  };
+
+  // Moves to the next street: gets opp action, updates chips/state, advances phase.
+  const goNextStreet = (nextIdx, currentPot, pChips, oChips) => {
+    const nextStreet = STREETS[nextIdx];
+    const newBoard   = getBoardAtStreet(game.board, nextStreet);
+    const oppAct     = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx);
+
+    let nextO = oChips, nextOSB = 0, nextPot = currentPot;
+    if (oppAct.action === 'bet') {
+      nextO   = oChips - oppAct.amount;
+      nextOSB = oppAct.amount;
+      nextPot = currentPot + oppAct.amount;
+      triggerOppBet();
+    }
+
+    if (nextStreet === 'flop') {
+      setOppGameCtx(prev => ({ ...prev, flopCbetMade: oppAct.cbetMade ?? false }));
+    } else if (nextStreet === 'turn') {
+      setOppGameCtx(prev => ({ ...prev, turnHadDraw: oppAct.hadDraw ?? false }));
+    }
+
+    setPlayerChips(pChips);
+    setOppChips(nextO);
+    setPot(nextPot);
+    setPlayerSB(0);
+    setOppSB(nextOSB);
+    setOppAction(oppAct);
+    setPhase(nextStreet);
+  };
+
+  const dealHand = () => {
+    const deck = createDeck();
+    const playerHole = [deck[0], deck[1]];
+    const oppHole    = [deck[2], deck[3]];
+    const board      = [deck[4], deck[5], deck[6], deck[7], deck[8]];
+
+    const { player: pChips, opp: oChips } = loadChips();
+    const startPot  = BIG_BLIND * 2;
+    const newP      = pChips - BIG_BLIND;
+    const newO      = oChips - BIG_BLIND;
+    const playerPos = Math.random() > 0.5 ? 'BTN' : 'BB';
+
+    const oppAct = getOppAction('preflop', oppHole, [], startPot, {});
+    let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
+    if (oppAct.action === 'bet') {
+      const extra = oppAct.amount - BIG_BLIND;
+      finalOSB = oppAct.amount;
+      finalO   = newO - extra;
+      finalPot = startPot + extra;
+    }
+
+    setOppGameCtx({ didRaisePreflop: oppAct.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
+    setPlayerChips(newP);
+    setOppChips(finalO);
+    setPot(finalPot);
+    setPlayerSB(BIG_BLIND);
+    setOppSB(finalOSB);
+    setOppAction(oppAct);
+    setShowRaiseMenu(false);
+    setHandOutcome(null);
+    setChipDelta(0);
+    setDecisions([]);
+    setDealKey(k => k + 1);
+    setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
+    setPhase('preflop');
+
+    if (oppAct.action === 'bet') triggerOppBet();
+  };
+
+  const handleAction = (action) => {
+    const board  = getBoardAtStreet(game.board, phase);
+    const toCall = Math.max(0, oppSB - playerSB);
+
+    let newP = playerChips, newO = oppChips, newPot = pot, newPSB = playerSB;
+    if (action === 'fold') {
+      newO   = oppChips + pot;
+      newPot = 0;
+    } else if (action === 'call' && toCall > 0) {
+      newP   = playerChips - toCall;
+      newPot = pot + toCall;
+      newPSB = oppSB;
+      triggerPlayerBet();
+    }
+
+    const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
+    const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
+    const newDec   = [...decisions, decision];
+    setDecisions(newDec);
+
+    const streetIdx = STREETS.indexOf(phase);
+    const isLast    = streetIdx === STREETS.length - 1;
+
+    if (action === 'fold' || isLast) {
+      finishHand(action === 'fold', false, newPot, newP, newO, newDec);
+    } else {
+      goNextStreet(streetIdx + 1, newPot, newP, newO);
+      setPlayerSB(0);
+    }
+  };
+
+  const handleRaise = (raiseTotal) => {
+    const board = getBoardAtStreet(game.board, phase);
+    const extra = raiseTotal - playerSB;
+    const newP  = playerChips - extra;
+    const newPot = pot + extra;
+
+    const resp = getOppRaiseResponse(phase, game.oppHoleCards, board, raiseTotal, oppSB, newPot, oppGameCtx);
+    const oppFolded = resp.action === 'fold';
+
+    let finalO = oppChips, finalOSB = oppSB, finalPot = newPot;
+    if (!oppFolded) {
+      const oppExtra = Math.min(raiseTotal - oppSB, oppChips);
+      finalO   = oppChips - oppExtra;
+      finalOSB = oppSB + oppExtra;
+      finalPot = newPot + oppExtra;
+    }
+
+    // pot/toCall reflect what player faced before raising
+    const facedCall = Math.max(0, oppSB - playerSB);
+    const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall });
+    const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
+    const newDec   = [...decisions, decision];
+    setDecisions(newDec);
+    setShowRaiseMenu(false);
+
+    triggerPlayerBet();
+    if (!oppFolded) setTimeout(triggerOppBet, 310);
+
+    const streetIdx = STREETS.indexOf(phase);
+    const isLast    = streetIdx === STREETS.length - 1;
+
+    if (oppFolded || isLast) {
+      finishHand(false, oppFolded, finalPot, newP, finalO, newDec);
+    } else {
+      goNextStreet(streetIdx + 1, finalPot, newP, finalO);
+    }
+  };
+
+  const handleDealAgain = () => {
+    setPhase('idle');
+    setGame(null);
+    setDecisions([]);
+    setShowRaiseMenu(false);
+    setHandOutcome(null);
+  };
+
+  const handleRebuy = () => {
+    const chips = resetChips();
+    setPlayerChips(chips.player);
+    setOppChips(chips.opp);
+    setPhase('idle');
+    setGame(null);
+    setDecisions([]);
+  };
+
+  // Derived values
+  const visibleBoard = game ? getBoardAtStreet(game.board, phase) : [];
+  const allVisible   = game ? [...game.holeCards, ...visibleBoard] : [];
+  const handResult   = allVisible.length > 0 ? evaluateBestHand(allVisible) : null;
+  const toCall       = Math.max(0, oppSB - playerSB);
+
+  // Idle screen
+  if (phase === 'idle') {
+    if (playerChips <= 0 || oppChips <= 0) {
+      return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} />;
+    }
+    return (
+      <div className="space-y-6">
+        <StatsPanel stats={stats} onReset={setStats} />
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+          <div className="flex justify-between items-center">
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">Your chips</p>
+              <p className="text-lg font-extrabold text-white">{fmt(playerChips)}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">Opponent</p>
+              <p className="text-lg font-extrabold text-gray-400">{fmt(oppChips)}</p>
+            </div>
+          </div>
+        </div>
+        <div className="text-center space-y-4 py-4">
+          <div className="text-5xl">🃏</div>
+          <div>
+            <h2 className="text-xl font-bold text-white">Deal Me In</h2>
+            <p className="text-sm text-gray-500 mt-1 max-w-xs mx-auto">
+              Play through the full hand, then get a complete review of every decision.
+            </p>
+          </div>
+          <button
+            onClick={dealHand}
+            className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400
+              text-white font-bold py-4 px-12 rounded-2xl text-base tracking-wide
+              transition-all duration-150 active:scale-95 shadow-lg shadow-emerald-900/40"
+          >
+            Deal Hand ♠
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Showdown / hand review
+  if (phase === 'showdown') {
+    const gameOver = playerChips <= 0 || oppChips <= 0;
+    return (
+      <div className="space-y-6">
+        {gameOver && <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} />}
+        <Scorecard
+          decisions={decisions}
+          holeCards={game.holeCards}
+          fullBoard={game.board}
+          oppHoleCards={game.oppHoleCards}
+          handOutcome={handOutcome}
+          chipDelta={chipDelta}
+          onDealAgain={handleDealAgain}
+        />
+        <StatsPanel stats={stats} onReset={setStats} />
+      </div>
+    );
+  }
+
+  // Community card animation: newly-revealed cards get a flip-in on this street.
+  // Key includes revealed/hidden state so the component remounts exactly when a card is first shown.
+  const communityDelay = (i) => {
+    if (phase === 'flop' && i < 3) return i * 150;
+    if ((phase === 'turn' && i === 3) || (phase === 'river' && i === 4)) return 0;
+    return undefined; // already visible — no re-animation
+  };
+
+  // Active hand — wide horizontal oval poker table
+  return (
+    <div className="space-y-2">
+      {/* Street label + position badge */}
+      <div className="flex justify-between items-center px-1">
+        <span className="text-xs uppercase tracking-[0.2em] text-emerald-400/70 font-semibold">
+          {STREET_LABEL[phase]}
+        </span>
+        <PositionBadge position={game.position} />
+      </div>
+
+      {/* Opponent info strip — above the table */}
+      <div className="flex items-center justify-between bg-gray-900/60 border border-white/8 rounded-xl px-3 py-2">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-full bg-gray-800 border border-gray-700/60 flex items-center justify-center text-sm">
+            🤖
+          </div>
+          <div>
+            <p className="text-[9px] uppercase tracking-wider text-gray-500">Opponent</p>
+            <p className="text-xs font-bold text-gray-200">{fmt(oppChips)}</p>
+          </div>
+        </div>
+        {oppAction && <OppActionBadge oppAction={oppAction} />}
+      </div>
+
+      {/* Wide oval felt table */}
+      <div
+        className="relative w-full"
+        style={{
+          height: 260,
+          borderRadius: '50%',
+          border: '10px solid #7a4520',
+          boxShadow: [
+            '0 0 0 3px #3a1d0a',
+            'inset 0 2px 0 rgba(255,255,255,0.07)',
+            'inset 0 0 50px rgba(0,0,0,0.2)',
+            '0 8px 40px rgba(0,0,0,0.7)',
+          ].join(', '),
+          backgroundImage: [
+            'radial-gradient(ellipse at 50% 50%, #267042 0%, #165030 55%, #0d3d24 100%)',
+            'repeating-linear-gradient(45deg,rgba(0,0,0,0.04) 0px,rgba(0,0,0,0.04) 1px,transparent 1px,transparent 8px)',
+          ].join(', '),
+        }}
+      >
+        {/* Opponent face-down cards — top center */}
+        <div className="absolute top-[3%] left-1/2 -translate-x-1/2 flex gap-1.5">
+          <CardBack /><CardBack />
+        </div>
+
+        {/* Community cards + pot — center */}
+        <div className="absolute top-[32%] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
+          <div className="flex gap-1.5">
+            {[0, 1, 2, 3, 4].map(i => {
+              const isRevealed = i < visibleBoard.length;
+              const animKey = `${dealKey}-c${i}-${isRevealed ? 'r' : 'h'}`;
+              return isRevealed
+                ? <PlayingCard key={animKey} card={game.board[i]} size="sm" animDelay={communityDelay(i)} />
+                : <CardBack key={animKey} size="sm" />;
+            })}
+          </div>
+          <div key={potBounceKey} className="bg-black/55 border border-yellow-700/50 rounded-full px-3 py-0.5 pot-pop">
+            <span className="text-yellow-400 font-bold text-xs">💰 {fmt(pot)}</span>
+          </div>
+        </div>
+
+        {/* Player hole cards — bottom center */}
+        <div className="absolute bottom-[1%] left-1/2 -translate-x-1/2 flex gap-2 drop-shadow-lg">
+          {game.holeCards.map((c, i) => (
+            <PlayingCard key={`${dealKey}-h${i}`} card={c} size="md" animDelay={i * 150} />
+          ))}
+        </div>
+
+        {/* Chip animation tokens */}
+        {playerBetAnim && <div key={playerBetAnim} className="chip-token chip-fly-player" />}
+        {oppBetAnim    && <div key={oppBetAnim}    className="chip-token chip-fly-opp" />}
+      </div>
+
+      {/* Player info strip — below the table */}
+      <div className="flex items-center justify-between bg-gray-900/60 border border-white/8 rounded-xl px-3 py-2">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-full bg-emerald-900/80 border border-emerald-700/60 flex items-center justify-center text-xs">
+            👤
+          </div>
+          <div>
+            <p className="text-[9px] uppercase tracking-wider text-emerald-400/50">You</p>
+            <p className="text-xs font-bold text-white">{fmt(playerChips)}</p>
+          </div>
+        </div>
+        {handResult && (
+          <span className="text-[10px] text-emerald-300 font-semibold">{handResult.name}</span>
+        )}
+      </div>
+
+      {/* Street progress — no results until hand review */}
+      <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
+
+      {/* Previous-street decision feedback — shown at start of each new street */}
+      {decisions.length > 0 && (
+        <DecisionFeedback decision={decisions[decisions.length - 1]} />
+      )}
+
+      {/* Actions — raise popup floats above, buttons at bottom */}
+      <div className="relative">
+        {showRaiseMenu && (
+          <RaiseMenu
+            pot={pot}
+            playerSB={playerSB}
+            oppSB={oppSB}
+            playerChips={playerChips}
+            onRaise={handleRaise}
+            onCancel={() => setShowRaiseMenu(false)}
+          />
+        )}
+        <ActionButtons
+          onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+          toCall={toCall}
+        />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,707 @@
+// Decision grading and feedback for the Deal Me In trainer — evaluates player choices each street.
+import { evaluateBestHand } from './handEvaluator';
+import { cardStr, fmt, BIG_BLIND } from './gtoLogic';
+
+const RV = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
+const RL = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };
+
+// ── Preflop hand classification ──────────────────────────────────────────────
+
+function getPreflopRating(c1, c2) {
+  const v1 = RV[c1.rank], v2 = RV[c2.rank];
+  const [hi, lo] = v1 >= v2 ? [c1, c2] : [c2, c1];
+  const hV = RV[hi.rank], lV = RV[lo.rank];
+  const suited = c1.suit === c2.suit;
+  const paired = hV === lV;
+
+  const desc = paired
+    ? `pocket ${hV === 14 ? 'Aces' : hV === 13 ? 'Kings' : hV === 12 ? 'Queens' : hV === 11 ? 'Jacks' : RL[hi.rank] + 's'}`
+    : `${RL[hi.rank]}${RL[lo.rank]}${suited ? 's' : 'o'}`;
+
+  if (paired && hV >= 12)                           return { tier:'premium',     desc, correctActions:['raise'] };
+  if (!paired && hV === 14 && lV === 13)            return { tier:'premium',     desc, correctActions:['raise'] }; // AK any
+  if (!paired && hV === 14 && lV === 12 && suited)  return { tier:'premium',     desc, correctActions:['raise'] }; // AQs
+  if (paired && hV === 11)                          return { tier:'strong',      desc, correctActions:['raise'] }; // JJ
+  if (paired && hV >= 8)                            return { tier:'strong',      desc, correctActions:['raise'] }; // 88-TT
+  if (!paired && hV === 14 && lV >= 11)             return { tier:'strong',      desc, correctActions:['raise'] }; // AK,AQ,AJ (if not already premium)
+  if (!paired && hV === 14 && lV >= 10 && suited)   return { tier:'strong',      desc, correctActions:['raise'] }; // ATs
+  if (!paired && hV >= 12 && lV >= 10 && suited)    return { tier:'strong',      desc, correctActions:['raise'] }; // KQs,KJs,QJs
+  if (!paired && hV === 13 && lV === 12)            return { tier:'strong',      desc, correctActions:['raise'] }; // KQo
+  if (paired && hV >= 6)                            return { tier:'medium',      desc, correctActions:['call','raise'] }; // 66-77
+  if (!paired && hV === 14 && lV >= 9 && suited)    return { tier:'medium',      desc, correctActions:['call','raise'] }; // A9s+
+  if (!paired && hV === 14 && lV >= 10)             return { tier:'medium',      desc, correctActions:['call','raise'] }; // ATo+
+  if (!paired && lV >= 9 && (hV - lV) <= 1 && suited)  return { tier:'medium',  desc, correctActions:['call','raise'] }; // suited connectors 9+
+  if (!paired && hV >= 12 && lV >= 9 && (hV - lV) <= 2) return { tier:'medium', desc, correctActions:['call','raise'] }; // broadway combos
+  if (paired)                                       return { tier:'speculative', desc, correctActions:['call'] }; // small pairs
+  if (suited && (hV - lV) <= 3 && lV >= 5)         return { tier:'speculative', desc, correctActions:['call'] }; // suited connectors/gappers
+  if (suited && hV === 14)                          return { tier:'speculative', desc, correctActions:['call'] }; // suited aces
+  return                                                   { tier:'weak',        desc, correctActions:['fold'] };
+}
+
+// ── Draw counting ────────────────────────────────────────────────────────────
+
+export function countDraws(holeCards, board) {
+  const allCards = [...holeCards, ...board];
+
+  // If we already have a strong made hand, draws are moot.
+  if (board.length >= 3) {
+    const best = evaluateBestHand(allCards);
+    if (best && best.score >= 5) return { outs: 0, draws: [] };
+  }
+
+  let outs = 0;
+  const draws = [];
+
+  // Flush draw: exactly 4 of the same suit visible
+  const suitMap = {};
+  allCards.forEach(c => { suitMap[c.suit] = (suitMap[c.suit] || 0) + 1; });
+  const hasFlushDraw = Object.values(suitMap).some(n => n === 4);
+  if (hasFlushDraw) { outs += 9; draws.push('flush draw'); }
+
+  // Straight draw: look for 4 cards within any 5-consecutive window
+  const vals = [...new Set(allCards.map(c => RV[c.rank]))];
+  const hasAce = vals.includes(14);
+  const allVals = [...new Set(hasAce ? [...vals, 1] : vals)].sort((a, b) => a - b);
+
+  let best = { outs: 0, label: '' };
+  for (let lo = 1; lo <= 10; lo++) {
+    const win = [lo, lo+1, lo+2, lo+3, lo+4];
+    const have = win.filter(v => allVals.includes(v));
+    if (have.length === 4) {
+      const missing = win.find(v => !allVals.includes(v));
+      const isOE = missing === lo || missing === lo + 4;
+      if ((isOE ? 8 : 4) > best.outs) {
+        best = { outs: isOE ? 8 : 4, label: isOE ? 'open-ended straight draw' : 'gutshot straight draw' };
+      }
+    }
+  }
+  if (best.outs > 0) {
+    outs += hasFlushDraw ? Math.floor(best.outs * 0.6) : best.outs;
+    draws.push(best.label);
+  }
+
+  return { outs: Math.min(outs, 15), draws };
+}
+
+// Rule of 2/4 equity from outs
+function drawEquity(outs, streetsLeft) {
+  return Math.min(outs * (streetsLeft >= 2 ? 4 : 2) / 100, 0.85);
+}
+
+// ── Board analysis helpers ────────────────────────────────────────────────────
+
+function holeStr(holeCards) {
+  return `${cardStr(holeCards[0])}-${cardStr(holeCards[1])}`;
+}
+
+function bStr(board) {
+  return board.map(cardStr).join('-');
+}
+
+// Human-readable rank name from numeric value
+function rankName(v) {
+  return ({14:'Ace',13:'King',12:'Queen',11:'Jack',10:'10',9:'9',8:'8',7:'7',6:'6',5:'5',4:'4',3:'3',2:'2'})[v] || String(v);
+}
+
+// Enhanced board structure: detects board trips/quads/pairs, wet boards, connectivity
+function boardStructure(board) {
+  if (!board.length) return { hasBoardTrips:false, hasBoardQuads:false, hasBoardPair:false, tripsRank:null, quadsRank:null, pairRanks:[], isWet:false, flushTex:'rainbow', connected:false, boardVals:[] };
+  const rc = {}, sc = {};
+  board.forEach(c => { rc[c.rank] = (rc[c.rank]||0)+1; sc[c.suit] = (sc[c.suit]||0)+1; });
+  const tripsRank = Object.keys(rc).find(r => rc[r] >= 3) || null;
+  const quadsRank = Object.keys(rc).find(r => rc[r] >= 4) || null;
+  const pairRanks = Object.keys(rc).filter(r => rc[r] >= 2);
+  const hasBoardPair  = pairRanks.length > 0 && !tripsRank;
+  const hasBoardTrips = !!tripsRank && !quadsRank;
+  const hasBoardQuads = !!quadsRank;
+  const maxSuit = Math.max(0, ...Object.values(sc));
+  const flushTex = maxSuit >= 3 ? 'monotone' : maxSuit === 2 ? 'two-tone' : 'rainbow';
+  const boardVals = [...new Set(board.map(c => RV[c.rank]))].sort((a, b) => a - b);
+  let connected = false;
+  for (let i = 0; i <= boardVals.length - 3; i++) if (boardVals[i+2]-boardVals[i] <= 4) { connected = true; break; }
+  if (boardVals.length === 2 && boardVals[1]-boardVals[0] <= 2) connected = true;
+  const isWet = flushTex !== 'rainbow' || connected;
+  return { hasBoardTrips, hasBoardQuads, hasBoardPair, tripsRank, quadsRank, pairRanks, isWet, flushTex, connected, boardVals };
+}
+
+// When the board has trips (e.g. 7-7-7), determine what player's hand actually means
+function tripsScenario(holeCards, tripsRank) {
+  const holeVals     = holeCards.map(c => RV[c.rank]).sort((a, b) => b - a);
+  const tripsVal     = RV[tripsRank];
+  const caseMatches  = holeCards.filter(c => c.rank === tripsRank).length;
+
+  if (caseMatches >= 1) {
+    const other = holeCards.find(c => c.rank !== tripsRank);
+    return { type: 'quads', label: `four ${rankName(tripsVal)}s`, equity: 0.97, kicker: other ? RV[other.rank] : null };
+  }
+  if (holeVals[0] === holeVals[1]) {
+    return { type: 'full_house', label: `${rankName(tripsVal)}s full of ${rankName(holeVals[0])}s`, equity: 0.88, pairVal: holeVals[0] };
+  }
+  // Kicker battle — everyone at the table has three-of-a-kind using the board
+  const k  = holeVals[0];
+  const k2 = holeVals[1];
+  const ks = k >= 12 ? 'strong' : k >= 9 ? 'medium' : 'weak';
+  return { type: 'kicker_battle', kicker: k, kicker2: k2, kickerStrength: ks, equity: ks==='strong'?0.62:ks==='medium'?0.50:0.35 };
+}
+
+// Estimate equity against opponent's likely range, accounting for board structure and aggression
+function estimateEquity(score, handCtx, bStruct, oppAggressive, drawEqVal) {
+  const { hasBoardTrips, hasBoardQuads, hasBoardPair, isWet } = bStruct;
+
+  if (hasBoardTrips && handCtx.tripsInfo) {
+    const ts = handCtx.tripsInfo;
+    if (ts.type === 'quads')      return 0.97;
+    if (ts.type === 'full_house') return oppAggressive ? 0.83 : 0.91;
+    // kicker battle
+    const base = ts.equity;
+    return Math.max(0.14, Math.min(0.88, oppAggressive ? base - 0.07 : base + 0.04));
+  }
+
+  if (hasBoardQuads) return oppAggressive ? 0.48 : 0.52;
+
+  // Base equity tables [score 0..9] vs aggressive vs passive range
+  const aggBase  = [0.16, 0.37, 0.50, 0.58, 0.65, 0.74, 0.82, 0.91, 0.95, 0.97];
+  const passBase = [0.12, 0.54, 0.66, 0.72, 0.79, 0.86, 0.92, 0.95, 0.97, 0.98];
+  let base = oppAggressive ? (aggBase[score] ?? 0.16) : (passBase[score] ?? 0.12);
+
+  // Wet board penalty for mid-strength hands — draws could outdraw them
+  if (isWet && score >= 2 && score <= 4) base -= 0.06;
+  // Paired board: two pair and trips are more vulnerable (opp could have full house / quads)
+  if (hasBoardPair && score >= 2 && score <= 3) base -= 0.05;
+
+  // For draws (score 0-1): blend in draw equity
+  if (score === 0 && drawEqVal > 0) base = Math.max(base, drawEqVal - 0.04);
+  if (score === 1 && drawEqVal > 0) base = Math.max(base, base + drawEqVal * 0.4);
+
+  return Math.max(0.08, Math.min(0.97, base));
+}
+
+// ── EV delta estimation ───────────────────────────────────────────────────────
+
+// Returns EV delta in big blinds (0 = optimal, negative = EV lost).
+function preflopEVDelta(action, correctActions, tier) {
+  if (correctActions.includes(action)) {
+    // Calling when raise is the primary correct line = slightly passive
+    return (action === 'call' && correctActions[0] === 'raise') ? -0.15 : 0;
+  }
+  const LOSS = {
+    premium:     { fold: -3.0, call: -1.2, check: -1.2 },
+    strong:      { fold: -2.0, call: -0.8, check: -0.8 },
+    medium:      { fold: -0.7, raise: -0.15, check: -0.2 },
+    speculative: { fold: -0.25, raise: -0.4, check: -0.2 },
+    weak:        { call: -0.6, raise: -0.9, check: -0.3 },
+  };
+  return LOSS[tier]?.[action] ?? -0.3;
+}
+
+function postflopEVDelta(action, correctActions, score, equity, pot, toCall) {
+  if (correctActions.includes(action)) {
+    if (action === 'call'  && correctActions[0] === 'raise') return -0.15;
+    if (action === 'check' && correctActions[0] === 'raise') return -0.25;
+    return 0;
+  }
+  const potBB = pot / BIG_BLIND;
+  if (action === 'fold') {
+    if (score >= 5) return -Math.max(3.0, +((potBB * equity * 1.3).toFixed(1)));
+    if (score >= 3) return -Math.max(1.5, +((potBB * equity * 0.9).toFixed(1)));
+    if (score >= 2) return -Math.max(0.8, +((potBB * equity * 0.7).toFixed(1)));
+    if (score >= 1 && toCall > 0) {
+      const reqEq = toCall / (pot + toCall);
+      const loss   = Math.max(0, equity - reqEq) * (pot + toCall) / BIG_BLIND;
+      return loss > 0.1 ? -(+(loss.toFixed(1))) : -0.25;
+    }
+    return score >= 1 ? -0.3 : -0.1;
+  }
+  if (action === 'call') {
+    if (toCall > 0) {
+      const reqEq = toCall / (pot + toCall);
+      const loss   = Math.max(0, reqEq - equity) * (pot + toCall) / BIG_BLIND;
+      return loss > 0.1 ? -(+(loss.toFixed(1))) : -0.3;
+    }
+    return -0.3;
+  }
+  if (action === 'check') {
+    if (score >= 4) return -Math.max(0.8, +((potBB * equity * 0.25).toFixed(1)));
+    if (score >= 3) return -0.6;
+    if (score >= 2) return -0.4;
+    return -0.2;
+  }
+  if (action === 'raise') {
+    if (correctActions[0] === 'fold') return -Math.max(0.5, +((potBB * 0.4).toFixed(1)));
+    return -0.4;
+  }
+  return -0.3;
+}
+
+// Rating from EV delta — thresholds match the user-visible labels.
+export function getRating(evDelta) {
+  if (evDelta >= -0.1) return { label: 'GTO / Optimal', tier: 'optimal',      icon: '✅', colorClass: 'text-emerald-400', bgClass: 'bg-emerald-950/60 border-emerald-700/40' };
+  if (evDelta >= -0.5) return { label: 'Slightly Off',  tier: 'slightly-off', icon: '🟡', colorClass: 'text-yellow-400',  bgClass: 'bg-yellow-950/60 border-yellow-700/40'  };
+  return               { label: 'Mistake',              tier: 'mistake',       icon: '🔴', colorClass: 'text-red-400',    bgClass: 'bg-red-950/60 border-red-800/40'        };
+}
+
+// ── Short feedback (1 sentence, shown inline during the hand) ─────────────────
+
+function preflopShortFeedback(action, isCorrect, tier, desc, eqStr) {
+  if (isCorrect) {
+    if (tier === 'premium' || tier === 'strong') return `${desc} (${eqStr}) is strong — raising captures value and makes draws pay.`;
+    if (tier === 'medium') return action === 'raise'
+      ? `${desc} is a solid raise — you have equity and initiative in position.`
+      : `Calling with ${desc} is correct — look to connect clearly before committing.`;
+    if (tier === 'speculative') return `Calling with ${desc} is right — look to flop a strong hidden hand cheaply.`;
+    return `Folding ${desc} preflop is correct — not enough equity to play.`;
+  }
+  if (action === 'fold') {
+    if (tier === 'premium') return `${desc} is a top-5 hand — folding it preflop is a critical error.`;
+    if (tier === 'strong') return `${desc} (${eqStr}) is far too strong to fold — always raise.`;
+    return `${desc} is playable; folding gives up too much equity.`;
+  }
+  if (action === 'call') {
+    if (tier === 'premium' || tier === 'strong') return `Limping with ${desc} invites cheap flops against you — always raise.`;
+    if (tier === 'weak') return `${desc} is too weak to call — fold and wait for a better spot.`;
+    return `${desc} deserves a raise, not a call — take the initiative.`;
+  }
+  if (action === 'raise') {
+    if (tier === 'speculative') return `${desc} is speculative — call for a cheap flop; don't build a big pot before connecting.`;
+    return `${desc} is too weak to raise preflop — fold instead.`;
+  }
+  return `Slightly off the optimal preflop line with ${desc}.`;
+}
+
+function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName) {
+  const eq    = Math.round(equity * 100);
+  const poReq = (pot > 0 && toCall > 0) ? Math.round((toCall / (pot + toCall)) * 100) : null;
+  const dStr  = draws?.join(' + ') || null;
+
+  if (isCorrect) {
+    if (score >= 5) return `${handName} (${eq}% equity) — ${action === 'raise' ? 'raising extracts maximum value' : 'solid play'}.`;
+    if (score >= 3) return `${handName} (${eq}%) — ${action === 'raise' ? 'raise to build the pot' : `${action} is solid`}.`;
+    if (score >= 1 && poReq) {
+      if (action === 'fold') return `You need ${poReq}% equity to call; at ${eq}% you're correct to fold.`;
+      if (action === 'call') return `Good call — ${eq}% equity vs ${poReq}% needed to break even.`;
+    }
+    if (score === 0 && dStr) return `${dStr.charAt(0).toUpperCase() + dStr.slice(1)} gives ${outs} outs (~${eq}%) — ${action} is correct.`;
+    if (score === 0) return action === 'fold' ? `No pair or draw (${eq}% equity) — correct fold.` : `Check to see a free card; no pair or draw.`;
+    return `${eq}% equity — ${action} is the optimal line here.`;
+  }
+
+  if (action === 'fold') {
+    if (score >= 5) return `Folding ${handName} with ${eq}% equity is a major error — this hand is never a fold.`;
+    if (score >= 3) return `${handName} (${eq}%) is too strong to fold — you're giving up huge equity.`;
+    if (poReq && eq > poReq) return `Folding gives up ${eq}% equity vs ${poReq}% needed — you had the odds to call.`;
+    return `You have ${eq}% equity — folding here surrenders real value.`;
+  }
+  if (action === 'call') {
+    if (poReq && eq < poReq - 2) return `Calling requires ${poReq}% equity; you only have ${eq}% — this is a losing call.`;
+    return `${handName || 'Your hand'} (${eq}%) is strong enough to raise, not just call.`;
+  }
+  if (action === 'check') {
+    if (score >= 4) return `${handName} (${eq}%) is too strong to check — bet to build the pot.`;
+    if (score >= 2) return `Checking ${handName} (${eq}%) gives a free card — bet for value.`;
+    return `A bet here extracts value; checking gives draws a free card.`;
+  }
+  if (action === 'raise') {
+    if (score === 0 && !dStr) return `Raising with no pair or draw (${eq}%) is a losing bluff — fold instead.`;
+    return `With ${eq}% equity, raising over-commits chips — call or check instead.`;
+  }
+  return `Minor deviation from the optimal line.`;
+}
+
+// ── Decision evaluation ───────────────────────────────────────────────────────
+
+// ctx: { pot, toCall } — used for pot-odds feedback on postflop streets
+export function evaluateDecision(street, action, holeCards, board, position, ctx = {}) {
+  if (street === 'preflop') return evalPreflop(action, holeCards, position);
+  return evalPostflop(street, action, holeCards, board, position, ctx);
+}
+
+function evalPreflop(action, holeCards, position) {
+  const { tier, desc, correctActions } = getPreflopRating(holeCards[0], holeCards[1]);
+  const isCorrect = correctActions.includes(action);
+  const h     = holeStr(holeCards);
+  const inPos = position === 'BTN';
+
+  const TIER_EQ = {
+    premium:     '70–80%',
+    strong:      '60–70%',
+    medium:      '50–60%',
+    speculative: '35–50% when you connect (you miss the flop ~65% of the time)',
+    weak:        '30–40%',
+  };
+  const eq = TIER_EQ[tier];
+
+  let fb;
+  if (tier === 'premium') {
+    const posNote = inPos ? 'Being in position adds further advantage.' : 'Even out of position this hand is a clear raise.';
+    fb = {
+      raise: `Correct. ${h} (${desc}) is one of the strongest starting hands — roughly ${eq} equity against any opponent. ${posNote} Raising builds the pot while you're heavily favored and makes draws pay.`,
+      call:  `With ${h} (${desc}), always raise — never limp. You're a ${eq} favorite; limping lets opponents see cheap flops with hands that can crack you. Raise to build the pot and protect your equity.`,
+      fold:  `Folding ${h} (${desc}) preflop is a critical error. This is a top-5 starting hand with roughly ${eq} equity. There is virtually no preflop situation where folding is correct — always raise.`,
+      check: `Don't check ${h} (${desc}) — this hand demands aggression. You have ${eq} equity; raise to build the pot, reduce the field, and make opponents pay to draw against you.`,
+    }[action];
+  } else if (tier === 'strong') {
+    const posNote = inPos ? 'In position you can play it aggressively through showdown.' : 'Even out of position this hand is worth a raise.';
+    fb = {
+      raise: `Good raise with ${h} (${desc}). At roughly ${eq} equity, you're a clear favorite. ${posNote} Raising narrows the field and ensures your equity advantage translates to chips.`,
+      call:  `Calling with ${h} (${desc}) is too passive — raising is correct. You're a ${eq} favorite; taking initiative builds the pot when you're ahead. Limping lets weaker hands see cheap flops that can outdraw you.`,
+      fold:  `${h} (${desc}) is far too strong to fold — roughly ${eq} equity against any opponent hand. ${inPos ? 'In position especially, this is a clear raise.' : 'Even out of position, always raise with this hand.'}`,
+      check: `Raise with ${h} (${desc}), not check. You have ${eq} equity and benefit from aggression. Checking gives opponents free cards and cedes the initiative you should hold with this hand.`,
+    }[action];
+  } else if (tier === 'medium') {
+    const posNote = inPos ? 'In position, raising or calling both work — you can play most flop textures.' : 'From the big blind, calling is usually best to control pot size.';
+    fb = {
+      raise: `Raising with ${h} (${desc}) is solid — roughly ${eq} equity ${inPos ? 'in position' : 'from the big blind'}. ${posNote} You want to flop top pair, two pair, or a strong draw, then play aggressively from a position of strength.`,
+      call:  `Good call with ${h} (${desc}). About ${eq} equity. ${posNote} Look to connect with the flop clearly — top pair, two pair, or a strong draw — before committing more chips post-flop.`,
+      fold:  `${h} (${desc}) has roughly ${eq} equity and is playable. ${inPos ? 'In position especially, calling or raising is correct.' : 'From the big blind, calling is usually right.'} Folding gives up too much equity — give this hand a chance.`,
+      check: `${h} (${desc}) deserves at least a call (~${eq} equity). ${posNote} Don't passively check a playable hand out of the pot — enter and see what the flop brings.`,
+    }[action];
+  } else if (tier === 'speculative') {
+    const posNote = inPos ? 'In position you have added post-flop flexibility.' : 'From the big blind the price is usually right to call.';
+    fb = {
+      call:  `Calling with ${h} (${desc}) is correct. Speculative hands want to see cheap flops — ${eq}. When you hit big (a set, two pair, or a strong draw), you win a large pot; when you miss, you fold cheaply. ${posNote}`,
+      raise: `Calling is better than raising with ${h} (${desc}). Speculative hands want cheap flops — ${eq}. Building a big pot before connecting is risky because you'll miss ~65% of the time. Call, see the flop affordably, and play big only when you hit.`,
+      fold:  `${h} (${desc}) has implied odds — when it hits a hidden strong hand, it can win a big pot. If the price is small, calling beats folding. Only fold if facing a large raise that makes it too expensive to chase the upside.`,
+      check: `At least call with ${h} (${desc}). Speculative hands need a cheap flop to realize their value — the goal is to flop a strong hidden hand and win a big pot from an unsuspecting opponent. ${posNote}`,
+    }[action];
+  } else {
+    fb = {
+      fold:  `Correct fold. ${h} (${desc}) is a significant underdog — roughly ${eq} against any reasonable range. It rarely makes strong post-flop hands, and when it does hit a pair it's often dominated or outkicked. Save chips for better spots.`,
+      call:  `Fold ${h} (${desc}), not call. You're putting money in as a ${eq} underdog with almost no strong-flop combinations. Even when this hand pairs, the pair is usually weak or dominated. Long-term, playing hands like this is a chip-losing strategy.`,
+      raise: `${h} (${desc}) isn't a bluffing hand preflop — it's a fold. You're roughly a ${eq} underdog with almost no strong flop combinations. Raise-bluffing with weak equity is high-variance and unprofitable; fold and wait.`,
+      check: `Fold ${h} (${desc}) — don't even check into the pot. At roughly ${eq} equity, you're behind before the flop is dealt. The best outcome is flopping a weak pair that's often dominated. Save chips for hands with genuine potential.`,
+    }[action];
+  }
+
+  const evDelta     = preflopEVDelta(action, correctActions, tier);
+  const rating      = getRating(evDelta);
+  const shortFeedback = preflopShortFeedback(action, isCorrect, tier, desc, eq);
+  return { isCorrect, correctActions, feedback: fb, handInfo: { name: desc, score: null, tier }, evDelta, rating, shortFeedback };
+}
+
+function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
+  const { pot = 0, toCall = 0 } = ctx;
+  const allCards    = [...holeCards, ...board];
+  const handResult  = evaluateBestHand(allCards) || { score: 0, name: 'High Card', desc: 'high card' };
+  const { score, name: handName } = handResult;
+  const streetsLeft = street === 'flop' ? 2 : street === 'turn' ? 1 : 0;
+  const { outs, draws } = countDraws(holeCards, board);
+  const drawEq      = drawEquity(outs, streetsLeft);
+  const drawStr     = draws.join(' + ') || null;
+  const h           = holeStr(holeCards);
+  const bs          = bStr(board);
+  const inPos       = position === 'BTN';
+  const oppBet      = toCall > 0;           // opponent was the aggressor
+  const slStr       = streetsLeft >= 2 ? 'two streets left' : streetsLeft === 1 ? 'one street left' : 'on the river';
+
+  // Board analysis
+  const bStruct = boardStructure(board);
+  const { hasBoardTrips, hasBoardQuads, hasBoardPair, tripsRank, quadsRank, pairRanks, isWet, flushTex, connected } = bStruct;
+
+  // Hand context for special board structures
+  const handCtx = {};
+  if (hasBoardTrips) handCtx.tripsInfo = tripsScenario(holeCards, tripsRank);
+
+  // Equity estimate against opponent's likely range
+  const equity    = estimateEquity(score, handCtx, bStruct, oppBet, drawEq);
+  const equityPct = Math.round(equity * 100);
+  const eqLabel   = `~${equityPct}%`;
+
+  // Pot odds
+  const poReqPct = oppBet && (pot + toCall) > 0 ? Math.round((toCall / (pot + toCall)) * 100) : null;
+  const poLine   = poReqPct != null
+    ? `Pot odds: ${poReqPct}% (${fmt(toCall)} to call a ${fmt(pot)} pot), your equity: ${eqLabel} — ${equity * 100 > poReqPct + 2 ? 'calling is +EV' : equity * 100 < poReqPct - 2 ? 'price is too steep' : 'it\'s close'}.`
+    : null;
+
+  // ── correctActions ─────────────────────────────────────────────────────────
+
+  let correctActions;
+
+  if (hasBoardTrips && handCtx.tripsInfo) {
+    const ts = handCtx.tripsInfo;
+    if (ts.type === 'quads') {
+      correctActions = ['raise', 'call'];
+    } else if (ts.type === 'full_house') {
+      correctActions = ['raise', 'call'];
+    } else {
+      // Kicker battle — strength determines correct action
+      const ks = ts.kickerStrength;
+      if (ks === 'strong') {
+        correctActions = oppBet ? ['call', 'raise'] : ['raise', 'call'];
+      } else if (ks === 'medium') {
+        correctActions = oppBet ? ['call', 'check'] : ['check', 'call'];
+      } else {
+        correctActions = poReqPct != null && equityPct > poReqPct
+          ? ['call', 'check']
+          : (oppBet ? ['fold', 'check'] : ['check']);
+        if (!correctActions.includes('fold') && oppBet && equityPct < poReqPct - 4) correctActions = ['fold'];
+      }
+    }
+  } else if (hasBoardQuads) {
+    // Kicker battle — always worth at least calling unless river and pot is huge
+    correctActions = ['call', 'raise', 'check'];
+  } else if (score >= 5) {
+    correctActions = ['raise', 'call'];
+  } else if (score === 4) {
+    // Straight — raise/call but be mindful of flush on wet board
+    correctActions = isWet && flushTex === 'monotone' ? ['call', 'raise'] : ['raise', 'call'];
+  } else if (score === 3) {
+    correctActions = ['raise', 'call'];
+  } else if (score === 2) {
+    // Two pair on paired board: opponent may have trips — be cautious
+    if (hasBoardPair && oppBet) {
+      correctActions = equity >= 0.45 ? ['call', 'raise'] : ['fold', 'call'];
+    } else {
+      correctActions = ['raise', 'call'];
+    }
+  } else if (score === 1) {
+    if (poReqPct != null) {
+      correctActions = equityPct > poReqPct + 2 ? ['call', 'raise']
+                     : equityPct > poReqPct - 4 ? ['call', 'check']
+                     : ['fold', 'check'];
+    } else {
+      correctActions = equity >= 0.40 ? ['check', 'call'] : ['check'];
+    }
+  } else {
+    // High card / draw
+    if (drawEq >= 0.28) {
+      correctActions = poReqPct != null && equityPct > poReqPct ? ['call', 'raise'] : ['call', 'check'];
+    } else if (drawEq >= 0.14) {
+      correctActions = poReqPct != null && equityPct > poReqPct ? ['call', 'check'] : ['check', 'fold'];
+    } else {
+      correctActions = oppBet ? ['fold'] : ['check', 'fold'];
+    }
+  }
+
+  const isCorrect = correctActions.includes(action);
+
+  // ── feedback ───────────────────────────────────────────────────────────────
+
+  let fb = '';
+
+  // ── Board trips: kicker battle / full house / quads ──────────────────────
+  if (hasBoardTrips) {
+    const ts     = handCtx.tripsInfo;
+    const trName = rankName(RV[tripsRank]);
+    const oppRangeNote = oppBet ? 'Opponent bet — their range includes strong kickers and occasional full houses.' : 'Opponent checked — their range leans toward weak kickers.';
+
+    if (ts.type === 'quads') {
+      const kickNote = ts.kicker ? ` Your other hole card (${rankName(ts.kicker)}) is irrelevant — you hold four of a kind.` : '';
+      fb = action === 'fold'
+        ? `You hold the case ${trName} — four of a kind (${ts.label}) on ${bs}! Folding four of a kind is a catastrophic mistake; this is almost always the winning hand.${kickNote}`
+        : action === 'check'
+        ? `You hold the case ${trName} — four of a kind (${ts.label}) on ${bs}.${kickNote} Checking away near-the-nuts is a big missed value spot. Raise or at minimum bet to build the pot.`
+        : `Correct. With ${h} on ${bs}, you hold the case ${trName} for four of a kind (${ts.label}) — ${eqLabel} equity. Almost nothing beats you; extract maximum value.${kickNote}`;
+
+    } else if (ts.type === 'full_house') {
+      const tripsNameLower = rankName(RV[tripsRank]).toLowerCase() + 's';
+      const pairName       = rankName(ts.pairVal) + 's';
+      const beatNote       = oppBet
+        ? `Opponent could hold a higher pocket pair than your ${pairName} (a better full house), or the case ${trName} for quads — both are rare. ${eqLabel} equity overall.`
+        : `Opponent checked, making a higher full house or quads very unlikely. ${eqLabel} equity.`;
+      fb = (action === 'fold')
+        ? `With ${h} on ${bs}, your pocket pair gives you a full house — ${ts.label}. Folding a full house is a serious error. ${beatNote} ${poLine ?? ''}`
+        : (action === 'check')
+        ? `${h} makes a full house (${ts.label}) on a board of ${bs} — ${eqLabel} equity. ${beatNote} Checking this strong hand leaves value on the table; bet or raise.`
+        : `${h} makes a full house — ${ts.label} — on ${bs}. ${beatNote} ${action === 'raise' ? 'Raising is correct: you\'re a strong favorite, build the pot.' : 'Calling is fine; raising extracts more value.'} ${poLine ?? ''}`;
+
+    } else {
+      // Kicker battle
+      const { kicker, kicker2, kickerStrength } = ts;
+      const boardSideCards = board.filter(c => c.rank !== tripsRank).map(c => RV[c.rank]).sort((a,b)=>b-a);
+      const boardSideStr   = boardSideCards.map(rankName).join('-');
+      const kickerPlay = kickerStrength === 'strong'
+        ? `Your ${rankName(kicker)} kicker is strong — it likely dominates most of the opponent's range and will win most kicker battles.`
+        : kickerStrength === 'medium'
+        ? `Your ${rankName(kicker)} kicker is medium — you'll win roughly half of kicker battles against a typical range.`
+        : `Your best hole card is ${rankName(kicker)} — a weak kicker. The board's side cards (${boardSideStr}) likely play as your kicker instead of your hole cards, putting you at a disadvantage in the kicker battle.`;
+
+      const mathLine = `${eqLabel} equity${poLine ? `. ${poLine}` : ''}.`;
+
+      if (action === 'fold') {
+        fb = kickerStrength === 'weak'
+          ? `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} With a weak kicker, folding to a bet can be correct when the price is steep. ${poLine || 'Check your pot odds carefully.'}`
+          : `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} With a ${kickerStrength} kicker (${eqLabel}), folding gives up too much equity — call or raise.`;
+      } else if (action === 'raise') {
+        fb = kickerStrength === 'strong'
+          ? `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Raising is reasonable — your ${rankName(kicker)} kicker should win enough kicker battles to justify the aggression.`
+          : `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Raising with a ${kickerStrength} kicker is over-aggressive — you're not a big enough favorite to build a large pot here. ${kickerStrength === 'weak' ? 'Check or fold.' : 'Call or check instead.'}`;
+      } else if (action === 'call') {
+        fb = kickerStrength === 'strong'
+          ? `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Calling is solid; raising is also reasonable to extract value from weaker kickers.`
+          : kickerStrength === 'medium'
+          ? `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Calling is marginal — you'll win roughly half the time. ${poLine || 'Compare pot odds carefully.'}`
+          : `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Calling with a weak kicker is likely a losing play long-term. ${poLine || 'Fold unless the price is very small.'}`;
+      } else {
+        // check
+        fb = kickerStrength === 'strong'
+          ? `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Checking with a strong kicker is passive — consider betting to extract value from weaker kickers in opponent's range.`
+          : `Board of ${bs} has trip ${trName}s — kicker battle. ${kickerPlay} ${mathLine} Checking is reasonable with a ${kickerStrength} kicker; pot control makes sense in this marginal spot.`;
+      }
+    }
+
+  // ── Board quads: pure kicker battle ─────────────────────────────────────
+  } else if (hasBoardQuads) {
+    const qName = rankName(RV[quadsRank]);
+    const holeVals = holeCards.map(c => RV[c.rank]).sort((a,b)=>b-a);
+    const playerKicker = holeVals[0];
+    const kickerStr = rankName(playerKicker);
+    const isAce = playerKicker === 14;
+    if (action === 'fold') {
+      fb = `Board of ${bs} has four ${qName}s — everyone has quads; the winner is decided by kicker alone. Your best kicker is ${kickerStr}. ${isAce ? 'With an Ace kicker you have the best possible kicker — never fold.' : 'Folding gives up your kicker equity entirely.'}`;
+    } else {
+      fb = `Board of ${bs} has four ${qName}s — pure kicker battle. Your kicker is ${kickerStr} (${eqLabel} equity). ${isAce ? 'Ace is the best possible kicker — raise or bet for value.' : `Evaluate whether ${kickerStr} beats the likely range before committing heavily.`} ${poLine ?? ''}`;
+    }
+
+  // ── Four of a kind / Straight flush / Royal flush ────────────────────────
+  } else if (score >= 7) {
+    const v = {
+      raise: `Correct — extract maximum value. Build the pot as aggressively as the situation allows.`,
+      call:  `Calling is fine; raising extracts significantly more value with such a dominant hand.`,
+      check: `Checking ${handName} is a costly slow-play. It occasionally works for deception, but it mostly gives opponents free cards. Bet or raise.`,
+      fold:  `Never fold ${handName} — this is one of the strongest hands in poker. Folding here is a catastrophic error.`,
+    }[action];
+    fb = `${h} makes ${handName} (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
+
+  // ── Full house ───────────────────────────────────────────────────────────
+  } else if (score === 6) {
+    const quadsRisk = hasBoardPair
+      ? ` The board is paired — if opponent holds the board-pair rank as a pocket pair they have quads, but this is extremely rare.`
+      : '';
+    const v = {
+      raise: `Raising is correct — you're a ${eqLabel} favorite; build the pot.${quadsRisk}`,
+      call:  `Calling is reasonable, but raising extracts more value from a dominant hand.${quadsRisk} ${poLine ?? ''}`,
+      check: `Don't slow-play a full house on ${bs} — ${eqLabel} equity. Bet to build the pot.${quadsRisk}`,
+      fold:  `Never fold a full house on ${bs}. ${poLine ?? 'You\'re a strong favorite — folding gives up enormous equity.'}`,
+    }[action];
+    fb = `${h} makes a full house (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
+
+  // ── Flush ────────────────────────────────────────────────────────────────
+  } else if (score === 5) {
+    const sfNote = connected ? ` The board is connected — straight flush is theoretically possible but very rare; don't over-weight it.` : '';
+    const v = {
+      raise: `Good raise. Your flush is a ${eqLabel} favorite — build the pot and charge any hands chasing a full house.`,
+      call:  `Your flush (${eqLabel}) warrants raising to deny free cards and extract value. Calling is fine if you fear a re-raise bluff. ${poLine ?? ''}`,
+      check: `Don't check a flush on ${bs} — ${eqLabel} equity. Bet to build the pot and charge any remaining draws or lesser made hands.`,
+      fold:  `Never fold a flush on ${bs} — ${eqLabel} equity. This is one of the strongest possible holdings.`,
+    }[action];
+    fb = `${h} makes a flush (${handResult.desc}) on ${bs} — ${eqLabel} equity.${sfNote} ${v}`;
+
+  // ── Straight ─────────────────────────────────────────────────────────────
+  } else if (score === 4) {
+    const flushWarn = flushTex !== 'rainbow'
+      ? ` Warning: the ${flushTex} board means a flush is possible — charge draws aggressively.` : '';
+    const v = {
+      raise: `Good raise — your straight (${eqLabel}) is strong. ${flushWarn || 'Build the pot while you\'re favored.'}`,
+      call:  `Your straight (${eqLabel}) on ${bs} is worth raising, not just calling.${flushWarn} ${poLine ?? ''}`,
+      check: `Don't check a straight on ${bs}${flushWarn ? ' — a flush is possible and you need to charge draws now' : ' — bet to build the pot and protect your hand'}.`,
+      fold:  `Never fold a straight on ${bs} — ${eqLabel} equity. This is a very strong hand.`,
+    }[action];
+    fb = `${h} makes a straight (${handResult.desc}) on ${bs} — ${eqLabel} equity.${flushWarn} ${v}`;
+
+  // ── Three of a kind (from hole cards + board) ────────────────────────────
+  } else if (score === 3) {
+    const fullHouseRisk = hasBoardPair
+      ? ` The board is paired — opponent could hold the board-pair rank as a pocket pair for a full house.`
+      : '';
+    const wetNote = isWet ? ` This ${flushTex !== 'rainbow' ? flushTex : 'connected'} board has live draws — charge them now.` : '';
+    const v = {
+      raise: `Good raise with trips on ${bs} (${eqLabel}).${fullHouseRisk}${wetNote}`,
+      call:  `Trips (${eqLabel}) is strong enough to raise, not just call.${fullHouseRisk}${wetNote} ${poLine ?? ''}`,
+      check: `Don't check three of a kind on ${bs} — ${eqLabel} equity.${fullHouseRisk}${wetNote} ${inPos ? 'In position, take the lead.' : 'Out of position, lead out rather than check-fold to a bet.'}`,
+      fold:  `Never fold trips on ${bs} — ${eqLabel} equity.${fullHouseRisk} Folding here is a serious error.`,
+    }[action];
+    fb = `${h} makes three of a kind (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
+
+  // ── Two pair ─────────────────────────────────────────────────────────────
+  } else if (score === 2) {
+    const pairedBoardWarn = hasBoardPair
+      ? ` The board has a pair of ${rankName(RV[pairRanks[0]])}s — opponent could hold that rank for trips or better.`
+      : '';
+    const wetWarn = isWet && !hasBoardPair ? ` This ${flushTex !== 'rainbow' ? flushTex : 'connected'} board has draws that could outdraw you.` : '';
+    const v = {
+      raise: hasBoardPair && oppBet
+        ? `Raising two pair on a paired board vs a bet (${eqLabel}) is risky.${pairedBoardWarn} Calling is safer — they may have trips already. ${poLine ?? ''}`
+        : `Good raise with two pair (${eqLabel}).${pairedBoardWarn}${wetWarn} Build the pot while you're ahead.`,
+      call:  `Two pair (${eqLabel}) on ${bs} is worth raising in most spots.${pairedBoardWarn}${wetWarn} ${poLine ?? ''} ${hasBoardPair && oppBet ? 'Though on this paired board, calling is reasonable to control pot size.' : ''}`,
+      check: hasBoardPair && oppBet
+        ? `Checking is not an option when facing a bet — you need to call or fold. Two pair (${eqLabel}).${pairedBoardWarn} ${poLine ?? ''}`
+        : `Two pair deserves a bet on ${bs} — ${eqLabel} equity.${pairedBoardWarn}${wetWarn} Checking gives opponents free cards.`,
+      fold:  hasBoardPair && oppBet && equity < 0.42
+        ? `Folding two pair on a paired board facing aggression can be correct.${pairedBoardWarn} ${poLine ?? ''} Your equity (${eqLabel}) is marginal — fold if pot odds don't justify calling.`
+        : `Don't fold two pair on ${bs} — ${eqLabel} equity.${pairedBoardWarn} ${poLine ?? 'This is a strong hand; folding gives up a large equity edge.'}`,
+    }[action];
+    fb = `${h} makes two pair (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
+
+  // ── One pair ─────────────────────────────────────────────────────────────
+  } else if (score === 1) {
+    const drawNote = drawStr
+      ? ` Plus ${drawStr} (${outs} outs, ${Math.round(drawEq*100)}% draw equity, ${slStr}).`
+      : '';
+    const pairedNote = hasBoardPair ? ` Board has a pair — opponent could have trips.` : '';
+    const wetNote    = isWet && !hasBoardPair
+      ? ` ${flushTex !== 'rainbow' ? 'Flush' : 'Straight'} draws are live — one pair is vulnerable.` : '';
+
+    const v = {
+      raise: `Raising with one pair (${eqLabel}) on ${bs} is over-aggressive.${drawNote}${pairedNote}${wetNote} Control the pot — one pair rarely survives big pots.`,
+      call:  poReqPct != null
+        ? (equityPct > poReqPct + 2
+            ? `Good call. ${poLine} One pair (${eqLabel}) is sufficient to call this bet.${drawNote}${pairedNote}${wetNote}`
+            : equityPct >= poReqPct - 4
+            ? `Calling with one pair on ${bs} is borderline. ${poLine}${drawNote}${pairedNote}${wetNote} It's close — calling is acceptable but keep the pot small.`
+            : `Calling with one pair on ${bs} is too expensive. ${poLine}${drawNote}${pairedNote}${wetNote} Fold and look for better spots.`)
+        : `Calling with one pair (${eqLabel}) on ${bs} is marginal.${drawNote}${pairedNote}${wetNote} Keep the pot small — don't over-commit.`,
+      check: `Checking with one pair (${eqLabel}) on ${bs} is solid pot control.${drawNote}${pairedNote}${wetNote} ${inPos ? 'In position, checking to control pot size is correct.' : 'Out of position, leading small or checking are both reasonable.'}`,
+      fold:  poReqPct != null
+        ? (equityPct > poReqPct + 2
+            ? `Don't fold one pair on ${bs} — ${poLine}${drawNote} Your equity exceeds the break-even; calling is correct.`
+            : `Folding one pair on ${bs} may be correct. ${poLine}${drawNote}${pairedNote}${wetNote} The math is close — folding is reasonable if the board is dangerous.`)
+        : `Folding one pair with no bet to call is wrong — check to see a free card.${drawNote}${pairedNote}`,
+    }[action];
+    fb = `${h} makes one pair (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
+
+  // ── High card / draws / air ───────────────────────────────────────────────
+  } else {
+    if (drawStr) {
+      const drawPct  = Math.round(drawEq * 100);
+      const drawDesc = `${outs} outs (${drawStr}, ${drawPct}% draw equity, ${slStr})`;
+      const v = {
+        call:  poReqPct != null
+          ? (equityPct > poReqPct + 2
+              ? `Good call. ${poLine} ${drawDesc} — your draw equity justifies the price. Look to extract further value when you complete the draw.`
+              : equityPct >= poReqPct - 4
+              ? `Calling to chase ${drawStr} is borderline. ${poLine} Consider implied odds (future pot winnings if you hit) before calling.`
+              : `Calling to chase ${drawStr} is too expensive. ${poLine} Consider folding unless implied odds are very strong.`)
+          : `With ${h} and ${drawDesc} on ${bs}, calling to see more cards is justified — you have real equity even without a made hand.`,
+        raise: drawEq >= 0.28
+          ? `Semi-bluffing with ${drawPct}% equity plus fold equity can work — you're not without resources. ${poLine ?? ''} Only raise if you expect opponent to fold reasonably often; otherwise calling is lower variance.`
+          : `Don't raise with only ${drawPct}% equity and no pair. You don't have enough equity to build a large pot — call or check to improve cheaply.`,
+        check: streetsLeft === 0
+          ? `Missed draw — checking to fold is correct on the river. Without a pair there's no showdown value.`
+          : `Taking a free card is ideal here. If bet into, use pot odds: you need >${drawPct}% equity to break even. ${poLine ?? ''}`,
+        fold:  poReqPct != null && equityPct > poReqPct + 2
+          ? `Don't fold — ${poLine} Your draw equity exceeds the break-even; calling is correct.`
+          : poReqPct != null && equityPct < poReqPct - 4
+          ? `Folding is correct. ${poLine} The draw equity doesn't justify the price. Consider implied odds only if you expect to win a very large pot when you hit.`
+          : streetsLeft === 0
+          ? `Correct fold on the river — the draw missed and you have no pair. Calling with no showdown value is a losing play.`
+          : `Folding before all streets are dealt gives up real equity. ${poLine ?? 'If the price is small, calling to chase the draw is usually better than folding.'}`,
+      }[action];
+      fb = `${h} on ${bs} — no pair, but ${drawDesc}. ${v}`;
+    } else {
+      // Complete air
+      const noEqNote = `${h} on ${bs} — no pair, no significant draw (${eqLabel} equity)`;
+      const v = {
+        fold:  `Correct fold. ${noEqNote}. ${inPos ? 'Even in position' : 'Especially out of position'}, there is no equity to justify investing chips here. Save them for better spots.`,
+        check: `Checking with ${noEqNote} is correct — don't put chips in without equity. Be ready to fold to any bet; this board hasn't connected with your hand.`,
+        call:  `${noEqNote}. ${poLine ? poLine + ' ' : ''}Calling without a pair or draw is a losing play — you're a large underdog with almost no way to improve to a winning hand. Fold instead.`,
+        raise: `${noEqNote}. Raising is a pure bluff with almost no backup equity. ${inPos ? 'An occasional position bluff can work, but without any draw or pair the risk/reward is poor.' : 'Out of position bluffing with no equity is very difficult to make profitable.'} Fold instead.`,
+      }[action];
+      fb = v;
+    }
+  }
+
+  const evDelta       = postflopEVDelta(action, correctActions, score, equity, pot, toCall);
+  const rating        = getRating(evDelta);
+  const shortFeedback = postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handResult?.name || 'your hand');
+  return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, evDelta, rating, shortFeedback };
+}
