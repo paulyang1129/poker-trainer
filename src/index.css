@@ -129,16 +129,12 @@ body {
 
 .chip-token {
   position: absolute;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, var(--chip-bright, #ffe566), var(--chip-mid, #c89010));
-  border: 2px solid var(--chip-dark, #9a6e08);
-  box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+  width: 18px;
+  height: 18px;
   pointer-events: none;
   z-index: 20;
   left: 50%;
-  margin-left: -10px;
+  margin-left: -9px;
 }
 .chip-fly-player {
   bottom: 8%;
@@ -149,14 +145,12 @@ body {
   animation: chip-arc-opp var(--dur-chip) var(--ease-out-soft) both;
 }
 
-/* Pot bounces when chips land */
-@keyframes pot-pop {
-  0%   { transform: scale(1);    }
-  38%  { transform: scale(1.38); }
-  65%  { transform: scale(0.94); }
-  100% { transform: scale(1);    }
+/* Individual chip drops in from above when added to the stack */
+@keyframes chip-land {
+  0%   { transform: translateY(-8px); opacity: 0; }
+  60%  { transform: translateY(2px);  opacity: 1; }
+  100% { transform: translateY(0);    opacity: 1; }
 }
-.pot-pop { animation: pot-pop 0.3s ease-out; }
 
 /* ── Thin scrollbar for card picker rows ─────────────────────────────────── */
 .picker-row::-webkit-scrollbar        { height: 4px; }

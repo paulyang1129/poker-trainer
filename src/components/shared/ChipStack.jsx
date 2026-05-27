@@ -1,5 +1,6 @@
 // Clay-style poker chip stack component.
 // Chips are modeled after casino clay chips: colored rim, cream edge inserts, cream center face.
+import { useRef } from 'react';
 import { fmt } from '../../lib/gtoLogic';
 
 // Denomination → color mapping (rim color, insert color)
@@ -15,6 +16,15 @@ const DENOMS = [
   { value: 5,      rim: '#991b1b', ins: '#fca5a5' }, // red — 5
   { value: 1,      rim: '#374151', ins: '#e5e7eb' }, // gray/white — 1
 ];
+
+// Returns the rim/insert colors of the highest denomination present in the amount.
+export function chipColorFor(amount) {
+  if (!amount || amount <= 0) return { rim: '#92400e', ins: '#fcd34d' };
+  for (const d of DENOMS) {
+    if (amount >= d.value) return { rim: d.rim, ins: d.ins };
+  }
+  return { rim: DENOMS[DENOMS.length - 1].rim, ins: DENOMS[DENOMS.length - 1].ins };
+}
 
 // Break an amount into up to 3 denominations, returning how many chips to show per denom.
 function chipsFor(amount) {
@@ -39,7 +49,7 @@ function chipsFor(amount) {
 }
 
 // Single clay chip — SVG with rim, 8 cream edge inserts, cream center face.
-function PokerChip({ rim, ins, size }) {
+export function PokerChip({ rim, ins, size }) {
   const r = size / 2;
   const innerR = r * 0.54;
   const insertR = r * 0.80;
@@ -84,10 +94,16 @@ export default function ChipStack({ amount, size = 'md' }) {
   const textSz = { sm: 9, md: 10, lg: 11 }[size] ?? 10;
 
   const groups = chipsFor(amount);
-
-  // Flatten into individual chips ordered bottom → top
   const chips = groups.flatMap(g => Array(g.count).fill({ rim: g.rim, ins: g.ins }));
   const stackH = chipPx + (chips.length - 1) * step;
+
+  // Track previous chip count so only newly added chips get the drop-in animation.
+  // Updated synchronously during render so the correct value is used each time.
+  const prevCountRef = useRef(0);
+  const prevCount = prevCountRef.current;
+  prevCountRef.current = chips.length;
+  const newChipCount = Math.max(0, chips.length - prevCount);
+  const firstNewIdx = chips.length - newChipCount;
 
   if (!chips.length) return (
     <span style={{ fontSize: textSz, fontFamily: 'monospace', fontWeight: 700, color: '#facc15' }}>
@@ -98,20 +114,25 @@ export default function ChipStack({ amount, size = 'md' }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
       <div style={{ position: 'relative', width: chipPx, height: stackH }}>
-        {chips.map((c, i) => (
-          <div
-            key={i}
-            style={{
-              position: 'absolute',
-              top: (chips.length - 1 - i) * step,
-              left: 0,
-              // darken chips below the top one to suggest depth
-              filter: i < chips.length - 1 ? 'brightness(0.68)' : undefined,
-            }}
-          >
-            <PokerChip rim={c.rim} ins={c.ins} size={chipPx} />
-          </div>
-        ))}
+        {chips.map((c, i) => {
+          const isNew = newChipCount > 0 && i >= firstNewIdx;
+          // Stagger each new chip: bottom-most new chip lands first
+          const delay = isNew ? (i - firstNewIdx) * 60 : 0;
+          return (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                top: (chips.length - 1 - i) * step,
+                left: 0,
+                filter: i < chips.length - 1 ? 'brightness(0.68)' : undefined,
+                ...(isNew && { animation: `chip-land 0.2s ease-out ${delay}ms both` }),
+              }}
+            >
+              <PokerChip rim={c.rim} ins={c.ins} size={chipPx} />
+            </div>
+          );
+        })}
       </div>
       <span style={{
         fontSize: textSz,

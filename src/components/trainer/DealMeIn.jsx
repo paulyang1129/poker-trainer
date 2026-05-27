@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import PlayingCard from '../shared/PlayingCard';
 import CardBack from '../shared/CardBack';
-import ChipStack from '../shared/ChipStack';
+import ChipStack, { chipColorFor, PokerChip } from '../shared/ChipStack';
 import StreetIndicator from './StreetIndicator';
 import ActionButtons from './ActionButtons';
 import RaiseMenu from './RaiseMenu';
@@ -91,19 +91,16 @@ export default function DealMeIn() {
   const [dealKey, setDealKey]             = useState(0);
   const [playerBetAnim, setPlayerBetAnim] = useState(null);
   const [oppBetAnim, setOppBetAnim]       = useState(null);
-  const [potBounceKey, setPotBounceKey]   = useState(0);
 
-  const triggerPlayerBet = () => {
-    const id = Date.now();
-    setPlayerBetAnim(id);
-    setTimeout(() => setPotBounceKey(k => k + 1), 430);
+  const triggerPlayerBet = (amount) => {
+    const { rim, ins } = chipColorFor(amount);
+    setPlayerBetAnim({ id: Date.now(), rim, ins });
     setTimeout(() => setPlayerBetAnim(null), 700);
   };
 
-  const triggerOppBet = () => {
-    const id = Date.now() + 1;
-    setOppBetAnim(id);
-    setTimeout(() => setPotBounceKey(k => k + 1), 430);
+  const triggerOppBet = (amount) => {
+    const { rim, ins } = chipColorFor(amount);
+    setOppBetAnim({ id: Date.now() + 1, rim, ins });
     setTimeout(() => setOppBetAnim(null), 700);
   };
 
@@ -144,8 +141,8 @@ export default function DealMeIn() {
   // Moves to the next street: gets opp action, updates chips/state, advances phase.
   const goNextStreet = (nextIdx, currentPot, pChips, oChips) => {
     // Animate current street bets collecting into the pot before the new street.
-    if (playerSB > 0) triggerPlayerBet();
-    if (oppSB > 0) triggerOppBet();
+    if (playerSB > 0) triggerPlayerBet(playerSB);
+    if (oppSB > 0) triggerOppBet(oppSB);
 
     const nextStreet = STREETS[nextIdx];
     const newBoard   = getBoardAtStreet(game.board, nextStreet);
@@ -211,7 +208,7 @@ export default function DealMeIn() {
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
 
-    if (oppAct.action === 'bet') triggerOppBet();
+    if (oppAct.action === 'bet') triggerOppBet(oppAct.amount);
   };
 
   const handleAction = (action) => {
@@ -226,7 +223,7 @@ export default function DealMeIn() {
       newP   = playerChips - toCall;
       newPot = pot + toCall;
       newPSB = oppSB;
-      triggerPlayerBet();
+      triggerPlayerBet(toCall);
     }
 
     const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
@@ -270,8 +267,8 @@ export default function DealMeIn() {
     setDecisions(newDec);
     setShowRaiseMenu(false);
 
-    triggerPlayerBet();
-    if (!oppFolded) setTimeout(triggerOppBet, 310);
+    triggerPlayerBet(extra);
+    if (!oppFolded) setTimeout(() => triggerOppBet(oppExtra), 310);
 
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
@@ -475,11 +472,8 @@ export default function DealMeIn() {
         </div>
 
         {/* Pot — 104px from top (8px gap below community cards which end at ~96px) */}
-        <div
-          key={potBounceKey}
-          className="pot-pop absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5"
-          style={{ top: 104 }}
-        >
+        {/* Pot — individual new chips animate via ChipStack's internal prevCountRef */}
+        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 104 }}>
           <span style={{ fontSize: 8, letterSpacing: '0.18em', color: 'rgba(110,231,183,0.55)', textTransform: 'uppercase', fontWeight: 600 }}>
             Pot
           </span>
@@ -494,8 +488,16 @@ export default function DealMeIn() {
         )}
 
         {/* Chip animation tokens */}
-        {playerBetAnim && <div key={playerBetAnim} className="chip-token chip-fly-player" />}
-        {oppBetAnim    && <div key={oppBetAnim}    className="chip-token chip-fly-opp" />}
+        {playerBetAnim && (
+          <div key={playerBetAnim.id} className="chip-token chip-fly-player">
+            <PokerChip rim={playerBetAnim.rim} ins={playerBetAnim.ins} size={18} />
+          </div>
+        )}
+        {oppBetAnim && (
+          <div key={oppBetAnim.id} className="chip-token chip-fly-opp">
+            <PokerChip rim={oppBetAnim.rim} ins={oppBetAnim.ins} size={18} />
+          </div>
+        )}
       </div>
 
       {/* ── Player seat ──────────────────────────────────────────────────────── */}
