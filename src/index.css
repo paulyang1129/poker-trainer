@@ -69,7 +69,7 @@
   --dur-pop:            180ms;
   --dur-deal:           360ms;
   --dur-flip:           260ms;
-  --dur-chip:           540ms;
+  --dur-chip:           800ms;
 }
 
 * {
@@ -143,6 +143,28 @@ body {
 .chip-fly-opp {
   top: 10%;
   animation: chip-arc-opp var(--dur-chip) var(--ease-out-soft) both;
+}
+
+/* Pot chips arc to the winner at hand end */
+@keyframes chip-arc-pot-player {
+  0%   { transform: translate(0,    0px)   scale(1);    opacity: 1; }
+  40%  { transform: translate(-5px, 28px)  scale(1.25); opacity: 1; }
+  75%  { transform: translate( 3px, 56px)  scale(0.65); opacity: 0.7; }
+  100% { transform: translate( 0,   72px)  scale(0.18); opacity: 0; }
+}
+@keyframes chip-arc-pot-opp {
+  0%   { transform: translate(0,    0px)   scale(1);    opacity: 1; }
+  40%  { transform: translate( 5px,-28px)  scale(1.25); opacity: 1; }
+  75%  { transform: translate(-3px,-56px)  scale(0.65); opacity: 0.7; }
+  100% { transform: translate( 0,  -72px)  scale(0.18); opacity: 0; }
+}
+.chip-fly-pot-player {
+  top: 104px;
+  animation: chip-arc-pot-player var(--dur-chip) var(--ease-out-soft) both;
+}
+.chip-fly-pot-opp {
+  top: 104px;
+  animation: chip-arc-pot-opp var(--dur-chip) var(--ease-out-soft) both;
 }
 
 /* Individual chip drops in from above when added to the stack */
