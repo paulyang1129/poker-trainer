@@ -141,7 +141,7 @@ body {
   margin-left: -10px;
 }
 .chip-fly-player {
-  bottom: 12%;
+  bottom: 8%;
   animation: chip-arc-player var(--dur-chip) var(--ease-out-soft) both;
 }
 .chip-fly-opp {
