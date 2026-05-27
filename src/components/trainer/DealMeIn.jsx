@@ -12,7 +12,7 @@ import DecisionFeedback from './DecisionFeedback';
 import {
   createDeck, getBoardAtStreet,
   getOppAction, getOppRaiseResponse, compareHands,
-  BIG_BLIND, fmt,
+  BIG_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
 } from '../../lib/gtoLogic';
 import { evaluateDecision } from '../../lib/decisionAnalyzer';
 import { loadStats, recordHand, loadChips, saveChips, resetChips } from '../../lib/storage';
@@ -20,6 +20,32 @@ import { evaluateBestHand } from '../../lib/handEvaluator';
 
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
 const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+
+// All selectable styles including the special "Random" meta-option
+const STYLE_OPTIONS = [
+  { id: 'gto',            name: 'GTO',      description: 'Balanced, unexploitable play',               counter: null,                                color: '#10b981', emoji: '⚖️'  },
+  { id: 'callingStation', name: 'Calling',  description: 'Calls almost everything, rarely folds',      counter: 'Value bet big, never bluff',         color: '#f59e0b', emoji: '📞'  },
+  { id: 'nit',            name: 'Nit',      description: 'Premium hands only, folds to pressure',      counter: 'Steal often, pressure frequently',   color: '#94a3b8', emoji: '🪨'  },
+  { id: 'maniac',         name: 'Maniac',   description: 'Raises and bluffs constantly',               counter: 'Tighten up and trap',                color: '#ef4444', emoji: '🔥'  },
+  { id: 'lag',            name: 'LAG',      description: 'Wide ranges, lots of 3-bets and pressure',   counter: 'Play tighter, avoid marginal spots', color: '#f97316', emoji: '⚡'  },
+  { id: 'tilting',        name: 'Tilting',  description: 'Erratic play after a big loss',              counter: 'Stay patient, pick spots carefully', color: '#a855f7', emoji: '😤'  },
+  { id: 'random',         name: 'Random',   description: 'Mystery opponent — read the behavior',       counter: null,                                 color: '#6366f1', emoji: '🎲'  },
+];
+
+function BotStyleBadge({ styleId, isRandom }) {
+  const opt = isRandom
+    ? { name: '?', color: '#6366f1', emoji: '🎲' }
+    : STYLE_OPTIONS.find(s => s.id === styleId);
+  if (!opt) return null;
+  return (
+    <span
+      className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
+      style={{ background: `${opt.color}18`, color: opt.color, borderColor: `${opt.color}35` }}
+    >
+      {opt.emoji} {isRandom ? '?' : opt.name}
+    </span>
+  );
+}
 
 function PositionBadge({ position }) {
   return (
@@ -75,6 +101,8 @@ export default function DealMeIn() {
   const [decisions, setDecisions]   = useState([]);
   const [stats, setStats]           = useState(() => loadStats());
   const [showRaiseMenu, setShowRaiseMenu] = useState(false);
+  const [selectedStyle, setSelectedStyle] = useState(() => localStorage.getItem('botStyle') || 'gto');
+  const [activeStyle, setActiveStyle]     = useState(null);
 
   // Chip / betting state
   const [playerChips, setPlayerChips] = useState(() => loadChips().player);
@@ -166,7 +194,8 @@ export default function DealMeIn() {
 
     const nextStreet = STREETS[nextIdx];
     const newBoard   = getBoardAtStreet(game.board, nextStreet);
-    const oppAct     = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx);
+    const botStyle   = BOT_STYLES[activeStyle] || BOT_STYLES.gto;
+    const oppAct     = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx, botStyle);
 
     let nextO = oChips, nextOSB = 0, nextPot = currentPot;
     if (oppAct.action === 'bet') {
@@ -193,6 +222,13 @@ export default function DealMeIn() {
   };
 
   const dealHand = () => {
+    // Resolve the bot style for this hand (random picks one of the 6 actual styles)
+    const styleId  = selectedStyle === 'random'
+      ? BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]
+      : selectedStyle;
+    const botStyle = BOT_STYLES[styleId] || BOT_STYLES.gto;
+    setActiveStyle(styleId);
+
     const deck = createDeck();
     const playerHole = [deck[0], deck[1]];
     const oppHole    = [deck[2], deck[3]];
@@ -204,7 +240,7 @@ export default function DealMeIn() {
     const newO      = oChips - BIG_BLIND;
     const playerPos = Math.random() > 0.5 ? 'BTN' : 'BB';
 
-    const oppAct = getOppAction('preflop', oppHole, [], startPot, {});
+    const oppAct = getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
     let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
     if (oppAct.action === 'bet') {
       const extra = oppAct.amount - BIG_BLIND;
@@ -268,7 +304,7 @@ export default function DealMeIn() {
     const newP  = playerChips - extra;
     const newPot = pot + extra;
 
-    const resp = getOppRaiseResponse(phase, game.oppHoleCards, board, raiseTotal, oppSB, newPot, oppGameCtx);
+    const resp = getOppRaiseResponse(phase, game.oppHoleCards, board, raiseTotal, oppSB, newPot, oppGameCtx, BOT_STYLES[activeStyle]);
     const oppFolded = resp.action === 'fold';
 
     let finalO = oppChips, finalOSB = oppSB, finalPot = newPot;
@@ -343,6 +379,38 @@ export default function DealMeIn() {
             </div>
           </div>
         </div>
+        {/* Bot style selector */}
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+          <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent Style</p>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {STYLE_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                onClick={() => {
+                  localStorage.setItem('botStyle', opt.id);
+                  setSelectedStyle(opt.id);
+                }}
+                style={{ borderColor: selectedStyle === opt.id ? opt.color : 'transparent', flexShrink: 0 }}
+                className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-xl border-2 transition-all duration-150
+                  ${selectedStyle === opt.id ? 'bg-white/10' : 'bg-white/[0.03] hover:bg-white/[0.07]'}`}
+              >
+                <span className="text-base leading-none">{opt.emoji}</span>
+                <span className="text-[10px] font-semibold text-white whitespace-nowrap">{opt.name}</span>
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
+            return sel ? (
+              <p className="text-xs leading-relaxed">
+                <span style={{ color: sel.color }} className="font-semibold">{sel.id === 'callingStation' ? 'Calling Station' : sel.id === 'lag' ? 'Loose Aggressive' : sel.name}</span>
+                <span className="text-gray-400"> — {sel.description}</span>
+                {sel.counter && <span className="text-gray-600"> · Counter: {sel.counter}</span>}
+              </p>
+            ) : null;
+          })()}
+        </div>
+
         <div className="text-center space-y-4 py-4">
           <div className="text-5xl">🃏</div>
           <div>
@@ -367,9 +435,27 @@ export default function DealMeIn() {
   // Showdown / hand review
   if (phase === 'showdown') {
     const gameOver = playerChips <= 0 || oppChips <= 0;
+    const revealedOpt = selectedStyle === 'random' && activeStyle
+      ? STYLE_OPTIONS.find(o => o.id === activeStyle)
+      : null;
     return (
       <div className="space-y-6">
         {gameOver && <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} />}
+        {revealedOpt && (
+          <div className="bg-indigo-950/40 border border-indigo-500/20 rounded-2xl p-3 text-center space-y-1">
+            <p className="text-[10px] uppercase tracking-widest text-indigo-400/60">Bot Revealed</p>
+            <p className="text-sm text-white">
+              {revealedOpt.emoji}{' '}
+              <span style={{ color: revealedOpt.color }} className="font-bold">
+                {revealedOpt.id === 'callingStation' ? 'Calling Station' : revealedOpt.id === 'lag' ? 'Loose Aggressive' : revealedOpt.name}
+              </span>
+              <span className="text-gray-400"> — {revealedOpt.description}</span>
+            </p>
+            {revealedOpt.counter && (
+              <p className="text-xs text-gray-500">Counter: {revealedOpt.counter}</p>
+            )}
+          </div>
+        )}
         <Scorecard
           decisions={decisions}
           holeCards={game.holeCards}
@@ -450,6 +536,7 @@ export default function DealMeIn() {
         </div>
         {/* Chip count badge — always below the avatar circle */}
         <ChipBadge amount={oppChips} />
+        {activeStyle && <BotStyleBadge styleId={activeStyle} isRandom={selectedStyle === 'random'} />}
       </div>
 
       {/* ── Wide flat oval felt table — 18px padded rail ────────────────────── */}

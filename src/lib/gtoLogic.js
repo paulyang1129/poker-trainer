@@ -19,6 +19,31 @@ export function fmt(n) {
   return n.toLocaleString();
 }
 
+// ── Bot Personality Styles ────────────────────────────────────────────────────
+
+export const BOT_STYLES = {
+  gto:            { id: 'gto',            name: 'GTO',             description: 'Balanced, unexploitable play',               counter: null,                                color: '#10b981', emoji: '⚖️'  },
+  callingStation: { id: 'callingStation', name: 'Calling Station', description: 'Calls almost everything, rarely folds',      counter: 'Value bet big, never bluff',         color: '#f59e0b', emoji: '📞'  },
+  nit:            { id: 'nit',            name: 'Nit',             description: 'Only plays premium hands, folds to pressure', counter: 'Steal often, pressure frequently',   color: '#94a3b8', emoji: '🪨'  },
+  maniac:         { id: 'maniac',         name: 'Maniac',          description: 'Raises and bluffs constantly',               counter: 'Tighten up and trap',                color: '#ef4444', emoji: '🔥'  },
+  lag:            { id: 'lag',            name: 'Loose Aggressive', description: 'Wide ranges, lots of 3-bets and pressure',  counter: 'Play tighter, avoid marginal spots', color: '#f97316', emoji: '⚡'  },
+  tilting:        { id: 'tilting',        name: 'Tilting',         description: 'Plays erratically after a big loss',         counter: 'Stay patient, pick spots carefully', color: '#a855f7', emoji: '😤'  },
+};
+
+export const BOT_STYLE_IDS = ['gto', 'callingStation', 'nit', 'maniac', 'lag', 'tilting'];
+
+// Nit-specific tight preflop range: 99+, ATs+, AQo+, KQs
+function _isNitRange(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+  if (hi === lo && hi >= 9) return true;              // 99+
+  if (hi === 14 && lo >= 12) return true;             // AQo, AKo
+  if (suited && hi === 14 && lo >= 10) return true;   // ATs, AJs, AQs, AKs
+  if (suited && hi === 13 && lo === 12) return true;  // KQs
+  return false;
+}
+
 // ── Deck ────────────────────────────────────────────────────────────────────
 
 export function createDeck() {
@@ -200,9 +225,11 @@ function isBBCall(c1, c2) {
 // ── Opponent AI ───────────────────────────────────────────────────────────────
 
 // ctx: { didRaisePreflop, flopCbetMade, turnHadDraw }
+// style: one of BOT_STYLES values (defaults to GTO)
 // Returns { action: 'check'|'bet', amount, raisedPreflop?, cbetMade?, hadDraw? }
 // Preflop check amount = BIG_BLIND (the blind already posted, not an extra bet).
-export function getOppAction(street, holeCards, board, pot, ctx = {}) {
+export function getOppAction(street, holeCards, board, pot, ctx = {}, style = null) {
+  const s = style || BOT_STYLES.gto;
   const {
     didRaisePreflop = false,
     flopCbetMade    = false,
@@ -210,13 +237,27 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}) {
   } = ctx;
 
   if (street === 'preflop') {
-    if (isInBTNRange(holeCards[0], holeCards[1])) {
-      const size = Math.random() < 0.55 ? 3 : 2.5;
-      return { action: 'bet', amount: Math.round(BIG_BLIND * size), raisedPreflop: true };
+    const c1 = holeCards[0], c2 = holeCards[1];
+    let shouldOpen = false;
+
+    if (s.id === 'nit') {
+      shouldOpen = _isNitRange(c1, c2);
+    } else {
+      const inGTO = isInBTNRange(c1, c2);
+      // Extra bluff-opens beyond GTO range — style-specific probability
+      const extraOpen = { gto: 0.07, callingStation: 0.02, maniac: 0.55, lag: 0.30, tilting: 0.36 }[s.id] ?? 0.07;
+      shouldOpen = inGTO || Math.random() < extraOpen;
+      // Calling station prefers passive play, occasionally passes even in-range hands
+      if (s.id === 'callingStation' && shouldOpen && Math.random() < 0.12) shouldOpen = false;
     }
-    // Occasionally open just outside strict range for balance
-    if (Math.random() < 0.07) {
-      return { action: 'bet', amount: Math.round(BIG_BLIND * 2.5), raisedPreflop: true };
+
+    if (shouldOpen) {
+      const baseSize = Math.random() < 0.55 ? 3 : 2.5;
+      const sizeMult = s.id === 'maniac' ? 1.4
+        : s.id === 'tilting' ? (1.2 + Math.random() * 0.3)
+        : s.id === 'lag'     ? 1.1
+        : 1.0;
+      return { action: 'bet', amount: Math.round(BIG_BLIND * baseSize * sizeMult), raisedPreflop: true };
     }
     return { action: 'check', amount: BIG_BLIND, raisedPreflop: false };
   }
@@ -224,64 +265,90 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}) {
   const allCards  = [...holeCards, ...board];
   const { score } = evaluateBestHand(allCards) || { score: 0 };
   const texture   = boardTexture(board);
-  // GTO sizing: 33% pot on dry boards, 66% on wet boards
   const betFrac   = texture.isWet ? 0.66 : 0.33;
   const betAmt    = Math.round(pot * betFrac);
   const outs      = countOutsSimple(holeCards, board);
   const hasDraw   = outs >= 4;
   const r         = Math.random();
+  // Style-based bet sizing multiplier
+  const sizeMult  = s.id === 'maniac' ? 1.5 : s.id === 'tilting' ? 1.25 : s.id === 'lag' ? 1.15 : s.id === 'callingStation' ? 0.8 : 1.0;
+  const styledBet = Math.round(betAmt * sizeMult);
 
   if (street === 'flop') {
-    if (score >= 2) return { action: 'bet', amount: betAmt, cbetMade: true };
+    // Strong hand: all styles bet; calling station sometimes checks (passive)
+    if (score >= 2) {
+      if (s.id === 'callingStation' && r < 0.22) return { action: 'check', amount: 0, cbetMade: false };
+      return { action: 'bet', amount: styledBet, cbetMade: true };
+    }
+    // One pair: bet frequency by style
     if (score === 1) {
-      // Top pair bets for value; check occasionally for balance
-      return r < 0.85
-        ? { action: 'bet', amount: betAmt, cbetMade: true }
+      const freq = s.id === 'callingStation' ? 0.42 : s.id === 'nit' ? 0.90 : 0.85;
+      return r < freq
+        ? { action: 'bet', amount: styledBet, cbetMade: true }
         : { action: 'check', amount: 0, cbetMade: false };
     }
-    // Air/draws: c-bet ~70% total frequency when raised preflop
-    if (didRaisePreflop) {
-      const cbFreq = hasDraw ? 0.70 : 0.42;
-      if (r < cbFreq) return { action: 'bet', amount: betAmt, cbetMade: true };
-    } else if (hasDraw && r < 0.40) {
-      return { action: 'bet', amount: betAmt, cbetMade: true };
+    // Air/draws: style-specific c-bet frequency
+    let airFreq;
+    if      (s.id === 'maniac')         airFreq = hasDraw ? 0.92 : 0.78;
+    else if (s.id === 'lag')            airFreq = hasDraw ? 0.85 : 0.65;
+    else if (s.id === 'tilting')        airFreq = hasDraw ? 0.82 : 0.66;
+    else if (s.id === 'callingStation') airFreq = hasDraw ? 0.32 : 0.08;
+    else if (s.id === 'nit')            airFreq = hasDraw ? 0.45 : 0.10;
+    else {
+      // GTO: preserves original behavior exactly
+      airFreq = didRaisePreflop ? (hasDraw ? 0.70 : 0.42) : (hasDraw ? 0.40 : 0.0);
     }
+    if (r < airFreq) return { action: 'bet', amount: styledBet, cbetMade: true };
     return { action: 'check', amount: 0, cbetMade: false };
   }
 
   if (street === 'turn') {
-    // Give up with pure air when flop c-bet was called
-    if (score === 0 && !hasDraw && flopCbetMade) {
+    if (score === 0 && !hasDraw) {
+      // Maniac/LAG/tilting barrel with air; others give up
+      if (s.id === 'maniac'  && r < 0.55) return { action: 'bet', amount: styledBet, hadDraw: false };
+      if (s.id === 'lag'     && r < 0.38) return { action: 'bet', amount: styledBet, hadDraw: false };
+      if (s.id === 'tilting' && r < 0.42) return { action: 'bet', amount: styledBet, hadDraw: false };
       return { action: 'check', amount: 0, hadDraw: false };
     }
-    if (score >= 3) return { action: 'bet', amount: betAmt, hadDraw: hasDraw };
+    if (score >= 3) return { action: 'bet', amount: styledBet, hadDraw: hasDraw };
     if (score === 2) {
-      return r < 0.80
-        ? { action: 'bet', amount: betAmt, hadDraw: hasDraw }
+      const freq = s.id === 'callingStation' ? 0.55 : s.id === 'maniac' ? 0.95 : s.id === 'lag' ? 0.90 : 0.80;
+      return r < freq
+        ? { action: 'bet', amount: styledBet, hadDraw: hasDraw }
         : { action: 'check', amount: 0, hadDraw: hasDraw };
     }
     if (score === 1) {
-      // Top pair: bet 60%, check 40% for pot control
-      return r < 0.60
-        ? { action: 'bet', amount: betAmt, hadDraw: hasDraw }
+      const freq = s.id === 'callingStation' ? 0.30 : s.id === 'nit' ? 0.42
+        : s.id === 'maniac' ? 0.80 : s.id === 'lag' ? 0.72 : s.id === 'tilting' ? 0.70 : 0.60;
+      return r < freq
+        ? { action: 'bet', amount: styledBet, hadDraw: hasDraw }
         : { action: 'check', amount: 0, hadDraw: hasDraw };
     }
-    if (hasDraw && r < 0.42) return { action: 'bet', amount: betAmt, hadDraw: true };
+    // Draws
+    const drawFreq = s.id === 'maniac' ? 0.75 : s.id === 'lag' ? 0.60 : s.id === 'tilting' ? 0.62
+      : s.id === 'callingStation' ? 0.20 : s.id === 'nit' ? 0.25 : 0.42;
+    if (hasDraw && r < drawFreq) return { action: 'bet', amount: styledBet, hadDraw: true };
     return { action: 'check', amount: 0, hadDraw: hasDraw };
   }
 
   if (street === 'river') {
-    if (score >= 5) return { action: 'bet', amount: Math.round(pot * 0.75) };
-    if (score >= 3) return { action: 'bet', amount: betAmt };
+    if (score >= 5) return { action: 'bet', amount: Math.round(pot * 0.75 * sizeMult) };
+    if (score >= 3) return { action: 'bet', amount: styledBet };
     if (score === 2) {
-      return r < 0.75
-        ? { action: 'bet', amount: betAmt }
-        : { action: 'check', amount: 0 };
+      const freq = s.id === 'callingStation' ? 0.45 : s.id === 'nit' ? 0.65
+        : s.id === 'maniac' ? 0.95 : s.id === 'lag' ? 0.88 : s.id === 'tilting' ? 0.85 : 0.75;
+      return r < freq ? { action: 'bet', amount: styledBet } : { action: 'check', amount: 0 };
     }
-    // Check back medium strength (one pair) on the river
-    if (score === 1) return { action: 'check', amount: 0 };
-    // Missed draw: bluff at 33% frequency
-    if (turnHadDraw && r < 0.33) return { action: 'bet', amount: Math.round(pot * 0.66) };
+    // One pair: check-back; maniac/tilting sometimes bluff for thin value
+    if (score === 1) {
+      if (s.id === 'maniac'  && r < 0.40) return { action: 'bet', amount: styledBet };
+      if (s.id === 'tilting' && r < 0.30) return { action: 'bet', amount: styledBet };
+      return { action: 'check', amount: 0 };
+    }
+    // Missed draw: style-specific bluff frequency
+    const bluffFreq = s.id === 'maniac' ? 0.85 : s.id === 'tilting' ? 0.75 : s.id === 'lag' ? 0.60
+      : s.id === 'callingStation' ? 0.05 : s.id === 'nit' ? 0.05 : 0.33;
+    if (turnHadDraw && r < bluffFreq) return { action: 'bet', amount: Math.round(pot * 0.66 * sizeMult) };
     return { action: 'check', amount: 0 };
   }
 
@@ -291,38 +358,57 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}) {
 // Returns { action: 'fold'|'call', amount } when player raises.
 // playerTotal = player's total street commitment after raise.
 // oppCurrent  = opp's current total commitment this street.
-export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}) {
+// style: one of BOT_STYLES values (defaults to GTO)
+export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}, style = null) {
+  const s       = style || BOT_STYLES.gto;
   const toCall  = playerTotal - oppCurrent;
   const potOdds = toCall / (pot + toCall + 1);
-  const r = Math.random();
+  const r       = Math.random();
 
   if (street === 'preflop') {
-    // BB defense: call with 3bet range + call range, fold the rest
     const c1 = holeCards[0], c2 = holeCards[1];
+    if (s.id === 'callingStation') return r < 0.88 ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+    if (s.id === 'nit')            return isBB3bet(c1, c2) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+    if (s.id === 'maniac')         return (isBB3bet(c1, c2) || isBBCall(c1, c2) || r < 0.45) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+    if (s.id === 'lag')            return (isBB3bet(c1, c2) || isBBCall(c1, c2) || r < 0.28) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+    if (s.id === 'tilting')        return (isBB3bet(c1, c2) || isBBCall(c1, c2) || r < 0.36) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+    // GTO: BB defense — call with 3bet range + call range, fold the rest
     if (isBB3bet(c1, c2)) return { action: 'call', amount: playerTotal };
     if (isBBCall(c1, c2)) return { action: 'call', amount: playerTotal };
     return { action: 'fold', amount: oppCurrent };
   }
 
+  // Extreme styles get early returns before hand-strength logic
+  if (s.id === 'callingStation') return r < 0.88 ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+  if (s.id === 'maniac')         return r < 0.72 ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
+
   const allCards = [...holeCards, ...board];
   const { score } = evaluateBestHand(allCards) || { score: 0 };
+
+  if (s.id === 'nit') {
+    if (score >= 4) return { action: 'call', amount: playerTotal };
+    if (score >= 3 && r < 0.55) return { action: 'call', amount: playerTotal };
+    return { action: 'fold', amount: oppCurrent };
+  }
+
+  // GTO, LAG, tilting — GTO thresholds with a small call bonus for aggressive styles
+  const callBonus = s.id === 'lag' ? 0.12 : s.id === 'tilting' ? 0.14 : 0;
 
   if (score >= 5) return { action: 'call', amount: playerTotal };
   if (score >= 3) return { action: 'call', amount: playerTotal };
   if (score === 2) {
-    return potOdds < 0.42 || r < 0.35
+    return potOdds < (0.42 + callBonus) || r < (0.35 + callBonus)
       ? { action: 'call', amount: playerTotal }
       : { action: 'fold', amount: oppCurrent };
   }
   if (score === 1) {
     const outs = countOutsSimple(holeCards, board);
-    if (outs >= 8 && potOdds < 0.35) return { action: 'call', amount: playerTotal };
-    return potOdds < 0.28 && r < 0.30
+    if (outs >= 8 && potOdds < (0.35 + callBonus)) return { action: 'call', amount: playerTotal };
+    return potOdds < (0.28 + callBonus) && r < (0.30 + callBonus)
       ? { action: 'call', amount: playerTotal }
       : { action: 'fold', amount: oppCurrent };
   }
-  // Air: fold unless great pot odds
-  return potOdds < 0.18 && r < 0.15
+  return potOdds < (0.18 + callBonus) && r < (0.15 + callBonus)
     ? { action: 'call', amount: playerTotal }
     : { action: 'fold', amount: oppCurrent };
 }
