@@ -339,7 +339,10 @@ export default function DealMeIn() {
     const toPlayer = outcome === 'win' || outcome === 'opp-folded';
     const showWinAnim = currentPot > 0 && outcome !== 'tie';
 
-    // Wait for any in-flight bet chip to land, then fly the pot to the winner.
+    // Skip the animation delays when there's nothing to animate (fold with empty pot).
+    const outerDelay = showWinAnim ? 700 : 0;
+    const innerDelay = showWinAnim ? 850 : 0;
+
     setTimeout(() => {
       if (showWinAnim) {
         const { rim, ins } = chipColorFor(currentPot);
@@ -349,8 +352,8 @@ export default function DealMeIn() {
         setPot(0);
         setPotWinAnim(null);
         setPhase('showdown');
-      }, 850);
-    }, 700);
+      }, innerDelay);
+    }, outerDelay);
   };
 
   // Moves to the next street: gets opp action, updates chips/state, advances phase.
@@ -890,6 +893,7 @@ export default function DealMeIn() {
         )}
         <ActionButtons
           onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+          disabled={!!handOutcome}
           toCall={toCall}
         />
       </div>
