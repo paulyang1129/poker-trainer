@@ -3,6 +3,7 @@ import CardSlot from './components/evaluator/CardSlot';
 import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
 import DealMeIn from './components/trainer/DealMeIn';
+import BotPractice from './components/botpractice/BotPractice';
 import { evaluateBestHand } from './lib/handEvaluator';
 
 const HOLE_COUNT = 2;
@@ -31,6 +32,7 @@ function nextEmptySlot(type, index, hole, comm) {
 const TABS = [
   { id: 'evaluator', label: '🔍 Hand Evaluator' },
   { id: 'trainer',   label: '🃏 Deal Me In' },
+  { id: 'bots',      label: '🤖 Bot Practice' },
 ];
 
 // ── Hand Evaluator (Feature 1) ───────────────────────────────────────────────
@@ -178,7 +180,7 @@ export default function App() {
 
       {/* Tab content */}
       <main className="max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3">
-        {tab === 'evaluator' ? <HandEvaluator /> : <DealMeIn />}
+        {tab === 'evaluator' ? <HandEvaluator /> : tab === 'trainer' ? <DealMeIn /> : <BotPractice />}
       </main>
     </div>
   );
