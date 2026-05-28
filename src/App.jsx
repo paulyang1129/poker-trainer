@@ -152,6 +152,9 @@ export default function App() {
         <h1 className="text-2xl sm:text-4xl font-black tracking-[0.2em] text-emerald-300 uppercase">
           ♠ Poker Trainer ♠
         </h1>
+        <p className="text-[11px] text-gray-500 tracking-[0.18em] uppercase font-semibold mt-1">
+          Texas Hold'em Coach
+        </p>
       </header>
 
       {/* Tab bar */}
