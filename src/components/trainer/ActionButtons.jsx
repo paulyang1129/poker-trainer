@@ -1,33 +1,87 @@
 import { fmt } from '../../lib/gtoLogic';
 
+// Casino-style action buttons — sculpted, color-coded by action type.
 const BTN = {
-  fold:  { label: 'Fold',  sub: 'give up',   cls: 'from-red-900/60 to-red-800/40 border-red-800/60 hover:border-red-500 hover:from-red-800 hover:to-red-700' },
-  check: { label: 'Check', sub: 'stay free', cls: 'from-gray-800/60 to-gray-700/40 border-gray-700/60 hover:border-gray-500 hover:from-gray-700 hover:to-gray-600' },
-  call:  { label: 'Call',  sub: '',          cls: 'from-blue-900/60 to-blue-800/40 border-blue-800/60 hover:border-blue-500 hover:from-blue-800 hover:to-blue-700' },
-  raise: { label: 'Raise', sub: 'bet more',  cls: 'from-emerald-900/60 to-emerald-800/40 border-emerald-700/60 hover:border-emerald-400 hover:from-emerald-800 hover:to-emerald-700' },
+  fold: {
+    label: 'Fold',
+    sub: 'give up',
+    style: {
+      background: 'linear-gradient(170deg, #7f1d1d 0%, #991b1b 45%, #7f1d1d 100%)',
+      border: '1px solid rgba(239,68,68,0.35)',
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.1), 0 4px 14px rgba(127,29,29,0.5)',
+    },
+    hoverCls: 'hover:brightness-125',
+    textColor: '#fca5a5',
+    subColor: '#f87171',
+  },
+  check: {
+    label: 'Check',
+    sub: 'stay free',
+    style: {
+      background: 'linear-gradient(170deg, #1f2937 0%, #374151 45%, #1f2937 100%)',
+      border: '1px solid rgba(107,114,128,0.35)',
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.07), 0 4px 14px rgba(0,0,0,0.4)',
+    },
+    hoverCls: 'hover:brightness-125',
+    textColor: '#e5e7eb',
+    subColor: '#9ca3af',
+  },
+  call: {
+    label: 'Call',
+    sub: '',
+    style: {
+      background: 'linear-gradient(170deg, #1e3a8a 0%, #2563eb 45%, #1e3a8a 100%)',
+      border: '1px solid rgba(96,165,250,0.35)',
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12), 0 4px 14px rgba(30,58,138,0.55)',
+    },
+    hoverCls: 'hover:brightness-125',
+    textColor: '#bfdbfe',
+    subColor: '#93c5fd',
+  },
+  raise: {
+    label: 'Raise',
+    sub: 'bet more',
+    style: {
+      background: 'linear-gradient(170deg, #064e3b 0%, #059669 45%, #064e3b 100%)',
+      border: '1px solid rgba(52,211,153,0.4)',
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12), 0 4px 18px rgba(5,150,105,0.45)',
+    },
+    hoverCls: 'hover:brightness-125',
+    textColor: '#6ee7b7',
+    subColor: '#34d399',
+  },
 };
 
 export default function ActionButtons({ onAction, disabled, toCall = 0 }) {
   const facingBet = toCall > 0;
-  const actions   = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
+  const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 
   return (
     <div className="space-y-2">
       <p className="text-center text-[10px] text-gray-600 uppercase tracking-widest">Your action</p>
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {
-          const { label, cls } = BTN[id];
-          const sub = id === 'call' ? fmt(toCall) : BTN[id].sub;
+          const btn = BTN[id];
+          const sub = id === 'call' ? fmt(toCall) : btn.sub;
           return (
             <button
               key={id}
               onClick={() => !disabled && onAction(id)}
               disabled={disabled}
-              className={`bg-gradient-to-b ${cls} border rounded-2xl py-5 px-2 flex flex-col items-center gap-1
-                transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed`}
+              className={`rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
+                transition-all duration-150 active:scale-95 active:brightness-90
+                disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer
+                ${btn.hoverCls}`}
+              style={btn.style}
             >
-              <span className="text-white font-bold text-base tracking-wide">{label}</span>
-              <span className="text-gray-400 text-[10px] uppercase tracking-widest">{sub}</span>
+              <span style={{ color: btn.textColor }} className="font-black text-base tracking-wide">
+                {btn.label}
+              </span>
+              {sub && (
+                <span style={{ color: btn.subColor, fontSize: 10 }} className="uppercase tracking-widest font-semibold">
+                  {sub}
+                </span>
+              )}
             </button>
           );
         })}

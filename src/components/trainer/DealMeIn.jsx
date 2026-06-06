@@ -242,15 +242,15 @@ function SeatAvatar({ avatarId, size = 46, selected = false }) {
   );
 }
 
-// Opponent avatar — fixed slate circle showing the bot style emoji
+// Opponent avatar — dark dealer seat with colored style glow
 function OppAvatar({ emoji, size = 46 }) {
   return (
     <div style={{
       width: size, height: size, borderRadius: '50%', flexShrink: 0,
-      background: 'linear-gradient(145deg, #1e293b, #374151)',
-      border: '2.5px solid #64748b',
+      background: 'radial-gradient(circle at 35% 30%, #1e2a3a, #0d1420)',
+      border: '2px solid rgba(100,120,160,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      boxShadow: '0 0 0 1.5px rgba(0,0,0,0.5), 0 4px 14px rgba(0,0,0,0.65)',
+      boxShadow: '0 0 0 1px rgba(0,0,0,0.7), inset 0 1px 2px rgba(255,255,255,0.08), 0 4px 18px rgba(0,0,0,0.75)',
       fontSize: size * 0.48,
       lineHeight: 1,
     }}>
@@ -714,36 +714,31 @@ export default function DealMeIn() {
     return undefined; // already visible — no re-animation
   };
 
-  // On-table bet chips — chip icon + amount sitting bare on the felt, no background pill.
+  // On-table bet — chip icon + amount on the felt with strong drop shadow for legibility.
   const TableBet = ({ amount }) => (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.85))' }}>
-      <svg width={14} height={14} viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
-        <circle cx={6} cy={6} r={5.5} fill="#92400e" />
-        {[0,1,2,3].map(i => {
-          const a = i * Math.PI / 2;
-          const cx = 6 + Math.cos(a) * 3.8, cy = 6 + Math.sin(a) * 3.8;
-          return <ellipse key={i} cx={cx} cy={cy} rx={0.9} ry={1.45} fill="#fcd34d" opacity={0.9}
-            transform={`rotate(${i*45},${cx},${cy})`} />;
-        })}
-        <circle cx={6} cy={6} r={2.8} fill="#f0e6d3" />
-      </svg>
-      <span style={{ fontSize: 10, fontFamily: 'ui-monospace,monospace', fontWeight: 700, color: '#facc15', lineHeight: 1,
-        textShadow: '0 0 5px rgba(0,0,0,0.95), 0 1px 3px rgba(0,0,0,0.8)' }}>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
+      filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.95))' }}>
+      <PokerChip rim="#92400e" ins="#fcd34d" size={16} />
+      <span style={{ fontSize: 10, fontFamily: 'ui-monospace,monospace', fontWeight: 800, color: '#fbbf24', lineHeight: 1,
+        textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.8)',
+        letterSpacing: '0.03em' }}>
         {fmt(amount)}
       </span>
     </div>
   );
 
-  // Chip count pill shared by both seats
+  // Chip count pill — dark glass with gold numerals
   const ChipBadge = ({ amount }) => (
     <div style={{
-      background: 'rgba(0,0,0,0.62)',
-      border: '1px solid rgba(255,255,255,0.11)',
+      background: 'linear-gradient(135deg, rgba(0,0,0,0.75) 0%, rgba(15,10,5,0.8) 100%)',
+      border: '1px solid rgba(180,130,40,0.3)',
       borderRadius: 999,
-      padding: '2px 9px',
+      padding: '2px 10px',
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.05), 0 2px 6px rgba(0,0,0,0.5)',
       zIndex: 15,
     }}>
-      <span style={{ fontFamily: 'ui-monospace,monospace', fontWeight: 700, fontSize: 11, color: '#facc15' }}>
+      <span style={{ fontFamily: 'ui-monospace,monospace', fontWeight: 700, fontSize: 11, color: '#fbbf24',
+        textShadow: '0 0 8px rgba(251,191,36,0.4)' }}>
         {fmt(amount)}
       </span>
     </div>
@@ -775,24 +770,27 @@ export default function DealMeIn() {
         {activeStyle && <BotStyleBadge styleId={activeStyle} isRandom={selectedStyle === 'random'} />}
       </div>
 
-      {/* ── Wide flat oval felt table — 18px padded rail ────────────────────── */}
+      {/* ── Oval poker table — deep mahogany rail, rich casino felt ───────────── */}
       <div
         className="relative w-full"
         style={{
           height: 200,
           borderRadius: 100,
-          border: '18px solid #7a4520',
+          border: '20px solid #2a0f05',
           boxShadow: [
-            '0 0 0 2px #1a0a02',
-            'inset 0 0 0 2px rgba(0,0,0,0.45)',
-            'inset 0 4px 10px rgba(255,255,255,0.16)',
-            'inset 0 -3px 8px rgba(0,0,0,0.40)',
-            'inset 0 0 55px rgba(0,0,0,0.22)',
-            '0 8px 36px rgba(0,0,0,0.72)',
+            '0 0 0 1px #0a0200',
+            '0 0 0 3px rgba(100,42,8,0.5)',
+            'inset 0 0 0 2px rgba(170,100,40,0.28)',
+            'inset 0 0 0 3px rgba(0,0,0,0.6)',
+            'inset 0 5px 14px rgba(255,255,255,0.13)',
+            'inset 0 -5px 12px rgba(0,0,0,0.55)',
+            'inset 0 0 70px rgba(0,0,0,0.3)',
+            '0 14px 52px rgba(0,0,0,0.9)',
+            '0 5px 14px rgba(0,0,0,0.6)',
           ].join(', '),
           backgroundImage: [
-            'radial-gradient(ellipse at 50% 50%, #267042 0%, #165030 55%, #0d3d24 100%)',
-            'repeating-linear-gradient(45deg,rgba(0,0,0,0.04) 0px,rgba(0,0,0,0.04) 1px,transparent 1px,transparent 8px)',
+            'radial-gradient(ellipse at 50% 35%, #2a8a52 0%, #186b3a 38%, #0d4d28 68%, #072c17 100%)',
+            'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)',
           ].join(', '),
         }}
       >

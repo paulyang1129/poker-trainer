@@ -48,7 +48,7 @@ function chipsFor(amount) {
   return result;
 }
 
-// Single clay chip — SVG with rim, 8 cream edge inserts, cream center face.
+// Single clay chip — SVG with rim, 8 inserts, textured center face, and edge shadow ring.
 export function PokerChip({ rim, ins, size }) {
   const r = size / 2;
   const innerR = r * 0.54;
@@ -58,10 +58,15 @@ export function PokerChip({ rim, ins, size }) {
 
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block', flexShrink: 0 }}>
-      {/* Rim */}
+      {/* Drop shadow ring */}
+      <circle cx={r} cy={r + 0.5} r={r - 0.5} fill="rgba(0,0,0,0.3)" />
+      {/* Rim base */}
       <circle cx={r} cy={r} r={r - 0.5} fill={rim} />
-      <circle cx={r} cy={r} r={r - 0.5} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth="0.75" />
-      {/* 8 cream edge inserts */}
+      {/* Rim top-edge highlight */}
+      <ellipse cx={r * 0.82} cy={r * 0.72} rx={r * 0.45} ry={r * 0.22} fill="rgba(255,255,255,0.15)" />
+      {/* Rim outer stroke */}
+      <circle cx={r} cy={r} r={r - 0.5} fill="none" stroke="rgba(0,0,0,0.42)" strokeWidth="0.75" />
+      {/* 8 edge inserts */}
       {Array.from({ length: 8 }, (_, i) => {
         const angle = (i * Math.PI / 4) - Math.PI / 2;
         const cx = r + Math.cos(angle) * insertR;
@@ -72,16 +77,19 @@ export function PokerChip({ rim, ins, size }) {
             cx={cx} cy={cy}
             rx={iw / 2} ry={ih / 2}
             fill={ins}
-            opacity={0.88}
+            opacity={0.9}
             transform={`rotate(${i * 45}, ${cx}, ${cy})`}
           />
         );
       })}
-      {/* Center face */}
-      <circle cx={r} cy={r} r={innerR} fill="#f0e6d3" />
-      <circle cx={r} cy={r} r={innerR} fill="none" stroke="rgba(0,0,0,0.10)" strokeWidth="0.5" />
-      {/* Subtle sheen */}
-      <ellipse cx={r * 0.78} cy={r * 0.70} rx={innerR * 0.38} ry={innerR * 0.22} fill="rgba(255,255,255,0.18)" />
+      {/* Center face — warm ivory */}
+      <circle cx={r} cy={r} r={innerR} fill="#f2e8d4" />
+      {/* Center face fine ring */}
+      <circle cx={r} cy={r} r={innerR} fill="none" stroke="rgba(0,0,0,0.12)" strokeWidth="0.6" />
+      {/* Inner decorative ring */}
+      <circle cx={r} cy={r} r={innerR * 0.72} fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth="0.5" />
+      {/* Face sheen */}
+      <ellipse cx={r * 0.76} cy={r * 0.68} rx={innerR * 0.4} ry={innerR * 0.24} fill="rgba(255,255,255,0.22)" />
     </svg>
   );
 }

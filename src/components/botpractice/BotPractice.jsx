@@ -200,19 +200,12 @@ function BotSeatSide({ bot, revealed, dealKey }) {
 
 function TableBet({ amount }) {
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.85))' }}>
-      <svg width={14} height={14} viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
-        <circle cx={6} cy={6} r={5.5} fill="#92400e" />
-        {[0,1,2,3].map(i => {
-          const a = i * Math.PI / 2;
-          const cx = 6 + Math.cos(a) * 3.8, cy = 6 + Math.sin(a) * 3.8;
-          return <ellipse key={i} cx={cx} cy={cy} rx={0.9} ry={1.45} fill="#fcd34d" opacity={0.9}
-            transform={`rotate(${i*45},${cx},${cy})`} />;
-        })}
-        <circle cx={6} cy={6} r={2.8} fill="#f0e6d3" />
-      </svg>
-      <span style={{ fontSize: 10, fontFamily: 'ui-monospace,monospace', fontWeight: 700, color: '#facc15', lineHeight: 1,
-        textShadow: '0 0 5px rgba(0,0,0,0.95)' }}>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
+      filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.95))' }}>
+      <PokerChip rim="#92400e" ins="#fcd34d" size={16} />
+      <span style={{ fontSize: 10, fontFamily: 'ui-monospace,monospace', fontWeight: 800, color: '#fbbf24', lineHeight: 1,
+        textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.8)',
+        letterSpacing: '0.03em' }}>
         {fmt(amount)}
       </span>
     </div>
@@ -723,18 +716,21 @@ export default function BotPractice() {
           style={{
             height: 200,
             borderRadius: 100,
-            border: '18px solid #7a4520',
+            border: '20px solid #2a0f05',
             boxShadow: [
-              '0 0 0 2px #1a0a02',
-              'inset 0 0 0 2px rgba(0,0,0,0.45)',
-              'inset 0 4px 10px rgba(255,255,255,0.16)',
-              'inset 0 -3px 8px rgba(0,0,0,0.40)',
-              'inset 0 0 55px rgba(0,0,0,0.22)',
-              '0 8px 36px rgba(0,0,0,0.72)',
+              '0 0 0 1px #0a0200',
+              '0 0 0 3px rgba(100,42,8,0.5)',
+              'inset 0 0 0 2px rgba(170,100,40,0.28)',
+              'inset 0 0 0 3px rgba(0,0,0,0.6)',
+              'inset 0 5px 14px rgba(255,255,255,0.13)',
+              'inset 0 -5px 12px rgba(0,0,0,0.55)',
+              'inset 0 0 70px rgba(0,0,0,0.3)',
+              '0 14px 52px rgba(0,0,0,0.9)',
+              '0 5px 14px rgba(0,0,0,0.6)',
             ].join(', '),
             backgroundImage: [
-              'radial-gradient(ellipse at 50% 50%, #267042 0%, #165030 55%, #0d3d24 100%)',
-              'repeating-linear-gradient(45deg,rgba(0,0,0,0.04) 0px,rgba(0,0,0,0.04) 1px,transparent 1px,transparent 8px)',
+              'radial-gradient(ellipse at 50% 35%, #2a8a52 0%, #186b3a 38%, #0d4d28 68%, #072c17 100%)',
+              'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)',
             ].join(', '),
           }}
         >
