@@ -76,7 +76,7 @@ function OppActionBadge({ oppAction }) {
 
 // ── Player avatar SVGs (DealMeIn profile customization) ───────────────────────
 
-const PLAYER_AVATARS = [
+export const PLAYER_AVATARS = [
   {
     id: 'fox', name: 'Fox',
     bg: 'radial-gradient(circle at 30% 25%, #fb923c, #c2410c)', ring: '#ea580c',
@@ -224,7 +224,7 @@ const PLAYER_AVATARS = [
   },
 ];
 
-function SeatAvatar({ avatarId, size = 46, selected = false }) {
+export function SeatAvatar({ avatarId, size = 46, selected = false }) {
   const av = PLAYER_AVATARS.find(a => a.id === avatarId) || PLAYER_AVATARS[0];
   return (
     <div style={{
@@ -244,7 +244,7 @@ function SeatAvatar({ avatarId, size = 46, selected = false }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function DealMeIn() {
+export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [phase, setPhase]           = useState('idle');
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
@@ -252,8 +252,6 @@ export default function DealMeIn() {
   const [showRaiseMenu, setShowRaiseMenu] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState(() => localStorage.getItem('botStyle') || 'gto');
   const [activeStyle, setActiveStyle]     = useState(null);
-  const [playerAvatar, setPlayerAvatar]   = useState(() => localStorage.getItem('playerAvatar') || 'fox');
-  const [playerName, setPlayerName]       = useState(() => localStorage.getItem('playerName') || '');
   const [showSettings, setShowSettings]   = useState(false);
 
   const [playerChips, setPlayerChips] = useState(STARTING_CHIPS);
@@ -570,42 +568,7 @@ export default function DealMeIn() {
             })()}
           </div>
 
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
-            <p className="text-[10px] uppercase tracking-widest text-gray-500">Your Profile</p>
-            <div className="flex items-center gap-4">
-              <SeatAvatar avatarId={playerAvatar} size={60} />
-              <div className="flex-1 min-w-0">
-                <label className="block text-[10px] uppercase tracking-widest text-gray-500 mb-1.5">Display Name</label>
-                <input
-                  type="text"
-                  value={playerName}
-                  maxLength={18}
-                  placeholder="Enter your name…"
-                  onChange={e => { setPlayerName(e.target.value); localStorage.setItem('playerName', e.target.value); }}
-                  className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2
-                    text-sm font-semibold text-white placeholder:text-gray-600
-                    focus:outline-none focus:border-emerald-600/60 focus:bg-black/40
-                    transition-colors duration-150"
-                />
-              </div>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Choose Avatar</p>
-              <div className="grid grid-cols-8 gap-1.5">
-                {PLAYER_AVATARS.map(av => (
-                  <button
-                    key={av.id}
-                    onClick={() => { localStorage.setItem('playerAvatar', av.id); setPlayerAvatar(av.id); }}
-                    className="flex flex-col items-center gap-1 focus:outline-none hover:scale-105 transition-transform duration-100"
-                    title={av.name}
-                  >
-                    <SeatAvatar avatarId={av.id} size={36} selected={playerAvatar === av.id} />
-                    <span className="text-[9px] font-semibold text-gray-400 leading-none">{av.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+
         </>}
 
         <div className="text-center space-y-4 py-4">

@@ -15,6 +15,9 @@ import { evaluateBestHand } from '../../lib/poker/handEvaluator';
 import { HERO_AVATAR } from '../../lib/poker/theme';
 import { loadBotChips, saveBotChips } from '../../lib/storage';
 
+const TABLE_MIN = STARTING_CHIPS; // 1,000,000 — same as bots
+const BUY_IN_PRESETS = [1_000_000, 2_000_000, 5_000_000];
+
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -135,7 +138,12 @@ export default function BotPractice() {
   const [botBetAnim, setBotBetAnim]           = useState(null);
   const [potWinAnim, setPotWinAnim]           = useState(null);
 
-  const handStartChipsRef = useRef(STARTING_CHIPS);
+  const handStartChipsRef  = useRef(STARTING_CHIPS);
+  const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
+  const [buyIn, setBuyIn]  = useState(() => {
+    const saved = loadBotChips().player;
+    return Math.max(TABLE_MIN, Math.min(100_000, saved));
+  });
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -186,6 +194,20 @@ export default function BotPractice() {
     return () => clearTimeout(t);
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Auto-advance through remaining streets when player is all-in (0 chips).
+  useEffect(() => {
+    if (playerChips > 0) return;
+    if (!STREETS.includes(phase)) return;
+    if (botActing || potWinAnim) return;
+    const streetIdx = STREETS.indexOf(phase);
+    const isLast    = streetIdx === STREETS.length - 1;
+    const t = setTimeout(() => {
+      if (isLast) doEndHand(false, pot, 0, bots, fullBoard, playerHoleCards);
+      else advanceToStreet(streetIdx + 1, pot, 0, bots, fullBoard);
+    }, 700);
+    return () => clearTimeout(t);
+  }, [phase, playerChips, botActing, potWinAnim]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const animateBots = (startBots, endBots, onDone) => {
     const steps = computeRevealSteps(startBots, endBots);
     if (steps.length === 0) { onDone(); return; }
@@ -233,7 +255,7 @@ export default function BotPractice() {
     animateBots(freshBots, finalBots, () => {
       if (activePre.length === 0) {
         const gainedPot = startPot + potAdded;
-        saveBotChips(newPlayerChips + gainedPot);
+        saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot);
         setPlayerChips(newPlayerChips + gainedPot);
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -335,7 +357,7 @@ export default function BotPractice() {
     const toPlayer    = won !== false;
 
     const commitResult = () => {
-      saveBotChips(newPlayerChips);
+      saveBotChips(reserveChipsRef.current + newPlayerChips);
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -353,6 +375,33 @@ export default function BotPractice() {
     } else {
       commitResult();
     }
+  };
+
+  // ── Navigation helpers ────────────────────────────────────────────────────────
+
+  const returnToSetup = () => {
+    const total = loadBotChips().player;
+    setPlayerChips(total);
+    setBuyIn(Math.max(TABLE_MIN, Math.min(100_000, total)));
+    setBots([]);
+    setPlayerHoleCards([]);
+    setFullBoard([]);
+    setPot(0);
+    setTableBet(0);
+    setPlayerStreetBet(0);
+    setShowRaiseMenu(false);
+    setResult(null);
+    setRevealed(false);
+    setStreetPot(0);
+    setBotActing(false);
+    setBotRevealStep(null);
+    reserveChipsRef.current = 0;
+    setPhase('setup');
+  };
+
+  const handleLeave = () => {
+    saveBotChips(reserveChipsRef.current + playerChips);
+    returnToSetup();
   };
 
   // ── Action handlers ───────────────────────────────────────────────────────────
@@ -440,6 +489,13 @@ export default function BotPractice() {
   // ── Render: Setup ─────────────────────────────────────────────────────────────
 
   if (phase === 'setup') {
+    const savedChips  = playerChips; // reflects total bank balance
+    const validPresets = BUY_IN_PRESETS.filter(p => p <= savedChips && p >= TABLE_MIN);
+    const showAllIn    = savedChips >= TABLE_MIN && !validPresets.includes(savedChips);
+    const clampedBuyIn = Math.max(TABLE_MIN, Math.min(buyIn, savedChips));
+    const reserve      = savedChips - clampedBuyIn;
+    const canPlay      = savedChips >= TABLE_MIN;
+
     return (
       <div className="space-y-6 py-4">
         <div className="text-center">
@@ -479,25 +535,84 @@ export default function BotPractice() {
           <p className="text-[10px] text-gray-600 text-center">Bots are assigned random styles each game</p>
         </div>
 
-        <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-2xl px-5 py-3">
-          <span className="text-[10px] uppercase tracking-widest text-gray-500">Starting chips</span>
-          <span className="font-bold text-yellow-400 font-mono">{fmt(STARTING_CHIPS)}</span>
+        {/* Buy-in selector */}
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+          <div className="flex justify-between items-center">
+            <span className="text-[10px] uppercase tracking-widest text-gray-500">Chip Bank</span>
+            <span className="font-bold font-mono" style={{ color: '#f0a500' }}>{fmt(savedChips)}</span>
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">
+              Buy In <span className="text-gray-600 normal-case tracking-normal">· min {fmt(TABLE_MIN)}</span>
+            </p>
+            {canPlay ? (
+              <div className="flex gap-2 flex-wrap">
+                {validPresets.map(amount => (
+                  <button
+                    key={amount}
+                    onClick={() => setBuyIn(amount)}
+                    className="font-bold rounded-xl border-2 transition-all duration-150 active:scale-95"
+                    style={{
+                      fontSize: 12, padding: '6px 12px',
+                      background: clampedBuyIn === amount ? 'rgba(224,48,48,0.2)' : 'rgba(255,255,255,0.05)',
+                      borderColor: clampedBuyIn === amount ? '#e03030' : 'rgba(255,255,255,0.1)',
+                      color: clampedBuyIn === amount ? '#ff7070' : '#888',
+                    }}
+                  >
+                    {fmt(amount)}
+                  </button>
+                ))}
+                {showAllIn && (
+                  <button
+                    onClick={() => setBuyIn(savedChips)}
+                    className="font-bold rounded-xl border-2 transition-all duration-150 active:scale-95"
+                    style={{
+                      fontSize: 12, padding: '6px 12px',
+                      background: clampedBuyIn === savedChips ? 'rgba(224,48,48,0.2)' : 'rgba(255,255,255,0.05)',
+                      borderColor: clampedBuyIn === savedChips ? '#e03030' : 'rgba(255,255,255,0.1)',
+                      color: clampedBuyIn === savedChips ? '#ff7070' : '#888',
+                    }}
+                  >
+                    All In
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs" style={{ color: '#ef4444' }}>
+                Not enough chips. Min buy-in is {fmt(TABLE_MIN)}.
+              </p>
+            )}
+          </div>
+
+          {canPlay && (
+            <div className="flex justify-between text-xs pt-1 border-t border-white/5">
+              <span style={{ color: '#888' }}>
+                Bringing to table: <span className="font-bold text-white">{fmt(clampedBuyIn)}</span>
+              </span>
+              <span style={{ color: '#555' }}>
+                Reserve: {fmt(reserve)}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="text-center">
           <button
+            disabled={!canPlay}
             onClick={() => {
+              const amount = Math.max(TABLE_MIN, Math.min(buyIn, savedChips));
+              reserveChipsRef.current = savedChips - amount;
               const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i));
               setBots(initialBots);
-              saveBotChips(STARTING_CHIPS);
-              dealHand(initialBots, STARTING_CHIPS);
+              dealHand(initialBots, amount);
             }}
             className="w-full text-white font-bold py-4 text-base tracking-widest uppercase
-              transition-all duration-150 active:scale-95"
+              transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
               background: '#e03030',
               borderRadius: 8,
-              boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+              boxShadow: canPlay ? '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' : 'none',
             }}
           >
             ♠ Start Playing
@@ -522,7 +637,7 @@ export default function BotPractice() {
           {playerWon && <p className="text-lg font-bold text-yellow-400 mt-3 font-mono">{fmt(playerChips)}</p>}
         </div>
         <button
-          onClick={() => setPhase('setup')}
+          onClick={returnToSetup}
           className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest
             transition-all duration-150 active:scale-95"
           style={{
@@ -557,18 +672,27 @@ export default function BotPractice() {
 
   return (
     <div className="space-y-2">
-      {/* Street label + active count */}
-      <div className="flex justify-between items-center px-1 h-5">
-        {!isResult && (
-          <>
-            <span className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
-              {STREET_LABEL[phase]}
-            </span>
+      {/* Street label + active count + leave button */}
+      <div className="flex justify-between items-center px-1" style={{ minHeight: 20 }}>
+        <span className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
+          {!isResult ? STREET_LABEL[phase] : ''}
+        </span>
+        <div className="flex items-center gap-3">
+          {!isResult && (
             <span className="text-[10px] text-gray-600">
               {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
-          </>
-        )}
+          )}
+          <button
+            onClick={handleLeave}
+            className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
+            style={{ color: '#666', borderColor: '#2a2a32', background: 'transparent' }}
+            onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#666'; e.currentTarget.style.borderColor = '#2a2a32'; }}
+          >
+            ↩ Stand Up
+          </button>
+        </div>
       </div>
 
       {/* Top-row bots */}
@@ -708,25 +832,36 @@ export default function BotPractice() {
         name="You"
       />
 
-      {/* Action buttons */}
+      {/* Action buttons or all-in indicator */}
       {!isResult && !botActing && !potWinAnim && (
-        <div className="relative">
-          {showRaiseMenu && (
-            <RaiseMenu
-              pot={pot}
-              playerSB={playerStreetBet}
-              oppSB={tableBet}
-              playerChips={playerChips}
-              onRaise={handleRaise}
-              onCancel={() => setShowRaiseMenu(false)}
+        playerChips <= 0 ? (
+          <div className="flex justify-center py-3">
+            <span
+              className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
+              style={{ color: '#f0a500', borderColor: 'rgba(240,165,0,0.3)', background: 'rgba(240,165,0,0.08)' }}
+            >
+              All-In — running it out…
+            </span>
+          </div>
+        ) : (
+          <div className="relative">
+            {showRaiseMenu && (
+              <RaiseMenu
+                pot={pot}
+                playerSB={playerStreetBet}
+                oppSB={tableBet}
+                playerChips={playerChips}
+                onRaise={handleRaise}
+                onCancel={() => setShowRaiseMenu(false)}
+              />
+            )}
+            <ActionButtons
+              onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+              disabled={false}
+              toCall={toCall}
             />
-          )}
-          <ActionButtons
-            onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-            disabled={false}
-            toCall={toCall}
-          />
-        </div>
+          </div>
+        )
       )}
     </div>
   );

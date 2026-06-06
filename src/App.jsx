@@ -1,11 +1,11 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import CardSlot from './components/evaluator/CardSlot';
 import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
-import DealMeIn from './components/trainer/DealMeIn';
+import DealMeIn, { PLAYER_AVATARS, SeatAvatar } from './components/trainer/DealMeIn';
 import BotPractice from './components/botpractice/BotPractice';
 import { evaluateBestHand } from './lib/poker/handEvaluator';
-import { loadBotChips } from './lib/storage';
+import { loadBotChips, loadStats, resetStats, saveBotChips } from './lib/storage';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -33,22 +33,6 @@ const TABS = [
   { id: 'trainer',   label: 'Trainer' },
   { id: 'bots',      label: 'Bots' },
 ];
-
-// Avatar gradient and ring per avatar ID (mirrors PLAYER_AVATARS in DealMeIn)
-const AVATAR_BG = {
-  fox:    'linear-gradient(135deg, #fb923c, #c2410c)',
-  owl:    'linear-gradient(135deg, #92400e, #422006)',
-  cat:    'linear-gradient(135deg, #6b7280, #1f2937)',
-  bear:   'linear-gradient(135deg, #a16207, #422006)',
-  mia:    'linear-gradient(135deg, #be185d, #831843)',
-  jordan: 'linear-gradient(135deg, #047857, #064e3b)',
-  sasha:  'linear-gradient(135deg, #1d4ed8, #1e3a8a)',
-  dex:    'linear-gradient(135deg, #4c1d95, #3b0764)',
-};
-const AVATAR_RING = {
-  fox: '#ea580c', owl: '#b45309', cat: '#4b5563', bear: '#92400e',
-  mia: '#db2777', jordan: '#10b981', sasha: '#3b82f6', dex: '#8b5cf6',
-};
 
 function fmtGC(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -178,25 +162,62 @@ function HandEvaluator() {
 export default function App() {
   const [tab, setTab] = useState('trainer');
   const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
+  const [playerName, setPlayerName] = useState(() => localStorage.getItem('playerName') || '');
+  const [playerAvatar, setPlayerAvatar] = useState(() => localStorage.getItem('playerAvatar') || 'fox');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileStats, setProfileStats] = useState(() => loadStats());
+  const profileRef = useRef(null);
 
-  const playerName   = localStorage.getItem('playerName')   || 'Player';
-  const playerAvatar = localStorage.getItem('playerAvatar') || 'fox';
-  const avatarInitial = (playerName.charAt(0) || '♠').toUpperCase();
-
-  // Keep header chip count in sync when DealMeIn updates chips via storage.js event
   useEffect(() => {
     const handler = (e) => setHeaderChips(e.detail?.player ?? loadBotChips().player);
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
   }, []);
 
+  useEffect(() => {
+    if (!profileOpen) return;
+    setProfileStats(loadStats());
+    const handler = (e) => {
+      if (profileRef.current && !profileRef.current.contains(e.target)) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [profileOpen]);
+
   const handleTabChange = (id) => {
     setTab(id);
     setHeaderChips(loadBotChips().player);
   };
 
-  const avatarBg   = AVATAR_BG[playerAvatar]   || AVATAR_BG.fox;
-  const avatarRing = AVATAR_RING[playerAvatar] || '#ea580c';
+  const handleNameChange = (v) => {
+    setPlayerName(v);
+    localStorage.setItem('playerName', v);
+  };
+
+  const handleAvatarChange = (id) => {
+    setPlayerAvatar(id);
+    localStorage.setItem('playerAvatar', id);
+  };
+
+  const handleAddChips = () => {
+    const next = headerChips + 1_000_000;
+    saveBotChips(next);
+    setHeaderChips(next);
+  };
+
+  const handleResetProgress = () => {
+    resetStats();
+    setProfileStats(loadStats());
+    saveBotChips(1_000_000);
+    setHeaderChips(1_000_000);
+  };
+
+  const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
+  const winRate = profileStats.totalDecisions > 0
+    ? Math.round((profileStats.correctDecisions / profileStats.totalDecisions) * 100)
+    : 0;
 
   return (
     <div className="min-h-screen text-white" style={{ background: '#0d0d0f' }}>
@@ -212,7 +233,7 @@ export default function App() {
       >
         <div className="max-w-xl mx-auto px-3 py-2 flex items-center gap-2">
 
-          {/* Left: logo mark — spade always visible, wordmark at xs+ */}
+          {/* Left: logo mark */}
           <div
             className="flex items-center gap-1.5 shrink-0 select-none"
             style={{ fontFamily: "'Barlow Condensed', 'Impact', sans-serif" }}
@@ -259,7 +280,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right: user HUD — chip count + CTA + avatar */}
+          {/* Right: user HUD */}
           <div className="flex items-center gap-1.5 shrink-0">
 
             {/* Gold chip counter */}
@@ -293,25 +314,137 @@ export default function App() {
               <span className="hidden xs:inline">+ Chips</span>
             </button>
 
-            {/* Player avatar circle */}
-            <div
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: '50%',
-                background: avatarBg,
-                border: `1.5px solid ${avatarRing}`,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 11,
-                fontWeight: 800,
-                color: '#fff',
-                flexShrink: 0,
-                textShadow: '0 1px 2px rgba(0,0,0,0.6)',
-              }}
-            >
-              {avatarInitial}
+            {/* Profile button + dropdown */}
+            <div ref={profileRef} style={{ position: 'relative' }}>
+              <button
+                onClick={() => setProfileOpen(o => !o)}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  padding: 0, flexShrink: 0, borderRadius: '50%',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}
+              >
+                <SeatAvatar avatarId={playerAvatar} size={28} />
+              </button>
+
+              {profileOpen && (
+                <div
+                  style={{
+                    position: 'fixed', top: 60, right: 16, width: 320,
+                    background: '#1a1a1f', border: '1px solid #2a2a32', borderRadius: 12,
+                    boxShadow: '0 8px 32px rgba(0,0,0,0.65)', zIndex: 200, overflow: 'hidden',
+                  }}
+                >
+                  {/* Profile header */}
+                  <div style={{ padding: '16px 16px 12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                      <SeatAvatar avatarId={playerAvatar} size={56} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontWeight: 700, color: '#fff', fontSize: 15, marginBottom: 6 }}>
+                          {playerName || 'Guest'}
+                        </div>
+                        <input
+                          type="text"
+                          value={playerName}
+                          maxLength={18}
+                          placeholder="Display name…"
+                          onChange={e => handleNameChange(e.target.value)}
+                          style={{
+                            width: '100%', background: 'rgba(0,0,0,0.35)',
+                            border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8,
+                            padding: '5px 10px', fontSize: 12, color: '#fff',
+                            outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Avatar picker */}
+                  <div style={{ padding: '0 16px 12px' }}>
+                    <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
+                      Choose Avatar
+                    </p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 6 }}>
+                      {PLAYER_AVATARS.map(av => (
+                        <button
+                          key={av.id}
+                          onClick={() => handleAvatarChange(av.id)}
+                          style={{
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
+                            background: 'none', border: 'none', cursor: 'pointer', padding: 0,
+                          }}
+                          title={av.name}
+                        >
+                          <SeatAvatar avatarId={av.id} size={32} selected={playerAvatar === av.id} />
+                          <span style={{ fontSize: 9, color: '#666', fontWeight: 600 }}>{av.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Divider */}
+                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
+
+                  {/* Stats row */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '12px 16px' }}>
+                    <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
+                      <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
+                        Hands Played
+                      </div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>{profileStats.totalHands}</div>
+                    </div>
+                    <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
+                      <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
+                        Win Rate
+                      </div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981' }}>{winRate}%</div>
+                    </div>
+                  </div>
+
+                  {/* Chip count */}
+                  <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                      <svg width="18" height="18" viewBox="0 0 10 10" fill="none">
+                        <circle cx="5" cy="5" r="4" stroke="#f0a500" strokeWidth="1.2"/>
+                        <circle cx="5" cy="5" r="2" fill="#f0a500" fillOpacity="0.5"/>
+                      </svg>
+                      <span style={{ color: '#f0a500', fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
+                        {fmtGC(headerChips)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Divider */}
+                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
+
+                  {/* Action buttons */}
+                  <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <button
+                      onClick={handleAddChips}
+                      style={{
+                        background: '#e03030', color: '#fff', border: 'none', borderRadius: 8,
+                        padding: '10px 0', fontWeight: 700, fontSize: 13, cursor: 'pointer',
+                        width: '100%', letterSpacing: '0.04em',
+                        boxShadow: '0 2px 8px rgba(224,48,48,0.3)',
+                      }}
+                    >
+                      + Add Chips
+                    </button>
+                    <button
+                      onClick={handleResetProgress}
+                      style={{
+                        background: 'transparent', color: '#888',
+                        border: '1px solid #2a2a32', borderRadius: 8,
+                        padding: '10px 0', fontWeight: 600, fontSize: 13,
+                        cursor: 'pointer', width: '100%',
+                      }}
+                    >
+                      Reset Progress
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -319,7 +452,11 @@ export default function App() {
 
       {/* Tab content */}
       <main className="max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">
-        {tab === 'evaluator' ? <HandEvaluator /> : tab === 'trainer' ? <DealMeIn /> : <BotPractice />}
+        {tab === 'evaluator'
+          ? <HandEvaluator />
+          : tab === 'trainer'
+          ? <DealMeIn playerAvatar={playerAvatar} playerName={playerName} />
+          : <BotPractice />}
       </main>
     </div>
   );
