@@ -1,27 +1,26 @@
 import { useState } from 'react';
-import PlayingCard from '../shared/PlayingCard';
-import CardBack from '../shared/CardBack';
-import ChipStack, { chipColorFor, PokerChip } from '../shared/ChipStack';
+import Card from '../poker/Card';
+import ChipStack, { chipColorFor } from '../poker/ChipStack';
+import PlayerSeat from '../poker/PlayerSeat';
+import PokerTable, { TableBet } from '../poker/PokerTable';
+import ActionButtons from '../poker/ActionButtons';
+import RaiseMenu from '../poker/RaiseMenu';
 import StreetIndicator from './StreetIndicator';
-import ActionButtons from './ActionButtons';
-import RaiseMenu from './RaiseMenu';
 import GameOver from './GameOver';
 import Scorecard from './Scorecard';
 import StatsPanel from './StatsPanel';
-import DecisionFeedback from './DecisionFeedback';
 import {
-  createDeck, getBoardAtStreet,
+  STREETS, STREET_LABEL,
   getOppAction, getOppRaiseResponse, compareHands,
   BIG_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
-} from '../../lib/gtoLogic';
+} from '../../lib/poker/gameState';
+import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
+import { evaluateBestHand } from '../../lib/poker/handEvaluator';
 import { evaluateDecision } from '../../lib/decisionAnalyzer';
 import { loadStats, recordHand, loadChips, saveChips, resetChips } from '../../lib/storage';
-import { evaluateBestHand } from '../../lib/handEvaluator';
 
-const STREETS = ['preflop', 'flop', 'turn', 'river'];
-const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+// ── Bot style options (DealMeIn-specific — includes the "Random" meta-option) ──
 
-// All selectable styles including the special "Random" meta-option
 const STYLE_OPTIONS = [
   { id: 'gto',            name: 'GTO',      description: 'Balanced, unexploitable play',               counter: null,                                color: '#10b981', emoji: '⚖️'  },
   { id: 'callingStation', name: 'Calling',  description: 'Calls almost everything, rarely folds',      counter: 'Value bet big, never bluff',         color: '#f59e0b', emoji: '📞'  },
@@ -74,6 +73,8 @@ function OppActionBadge({ oppAction }) {
     </span>
   );
 }
+
+// ── Player avatar SVGs (DealMeIn profile customization) ───────────────────────
 
 const PLAYER_AVATARS = [
   {
@@ -223,7 +224,6 @@ const PLAYER_AVATARS = [
   },
 ];
 
-// Player avatar — shows the selected illustrated face with optional gold halo
 function SeatAvatar({ avatarId, size = 46, selected = false }) {
   const av = PLAYER_AVATARS.find(a => a.id === avatarId) || PLAYER_AVATARS[0];
   return (
@@ -242,22 +242,7 @@ function SeatAvatar({ avatarId, size = 46, selected = false }) {
   );
 }
 
-// Opponent avatar — dark dealer seat with colored style glow
-function OppAvatar({ emoji, size = 46 }) {
-  return (
-    <div style={{
-      width: size, height: size, borderRadius: '50%', flexShrink: 0,
-      background: 'radial-gradient(circle at 35% 30%, #1e2a3a, #0d1420)',
-      border: '2px solid rgba(100,120,160,0.5)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      boxShadow: '0 0 0 1px rgba(0,0,0,0.7), inset 0 1px 2px rgba(255,255,255,0.08), 0 4px 18px rgba(0,0,0,0.75)',
-      fontSize: size * 0.48,
-      lineHeight: 1,
-    }}>
-      {emoji || '🤖'}
-    </div>
-  );
-}
+// ── Main component ─────────────────────────────────────────────────────────────
 
 export default function DealMeIn() {
   const [phase, setPhase]           = useState('idle');
@@ -271,7 +256,6 @@ export default function DealMeIn() {
   const [playerName, setPlayerName]       = useState(() => localStorage.getItem('playerName') || '');
   const [showSettings, setShowSettings]   = useState(false);
 
-  // Chip / betting state
   const [playerChips, setPlayerChips] = useState(() => loadChips().player);
   const [oppChips, setOppChips]       = useState(() => loadChips().opp);
   const [pot, setPot]                 = useState(0);
@@ -282,11 +266,10 @@ export default function DealMeIn() {
   const [chipDelta, setChipDelta]     = useState(0);
   const [oppGameCtx, setOppGameCtx]   = useState({ didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false });
 
-  // Animation state
   const [dealKey, setDealKey]             = useState(0);
   const [playerBetAnim, setPlayerBetAnim] = useState(null);
   const [oppBetAnim, setOppBetAnim]       = useState(null);
-  const [potWinAnim, setPotWinAnim]       = useState(null); // { id, toPlayer, rim, ins }
+  const [potWinAnim, setPotWinAnim]       = useState(null);
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -300,7 +283,6 @@ export default function DealMeIn() {
     setTimeout(() => setOppBetAnim(null), 950);
   };
 
-  // Ends the hand: awards pot, saves chips, records stats, transitions to showdown.
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions) => {
     let outcome, finalP = pChips, finalO = oChips;
 
@@ -325,7 +307,6 @@ export default function DealMeIn() {
 
     const delta = finalP - loadChips().player;
 
-    // Show full pot in center while the win animation plays, clear current-street bets.
     setPot(currentPot);
     setPlayerSB(0);
     setOppSB(0);
@@ -336,10 +317,8 @@ export default function DealMeIn() {
     saveChips(finalP, finalO);
     setStats(recordHand(allDecisions));
 
-    const toPlayer = outcome === 'win' || outcome === 'opp-folded';
+    const toPlayer  = outcome === 'win' || outcome === 'opp-folded';
     const showWinAnim = currentPot > 0 && outcome !== 'tie';
-
-    // Skip the animation delays when there's nothing to animate (fold with empty pot).
     const outerDelay = showWinAnim ? 700 : 0;
     const innerDelay = showWinAnim ? 850 : 0;
 
@@ -356,9 +335,7 @@ export default function DealMeIn() {
     }, outerDelay);
   };
 
-  // Moves to the next street: gets opp action, updates chips/state, advances phase.
   const goNextStreet = (nextIdx, currentPot, pChips, oChips) => {
-    // Animate current street bets collecting into the pot before the new street.
     if (playerSB > 0) triggerPlayerBet(playerSB);
     if (oppSB > 0) triggerOppBet(oppSB);
 
@@ -372,7 +349,6 @@ export default function DealMeIn() {
       nextO   = oChips - oppAct.amount;
       nextOSB = oppAct.amount;
       nextPot = currentPot + oppAct.amount;
-      // Delay new-street opp bet animation so it doesn't clash with the collection arc.
       setTimeout(() => triggerOppBet(oppAct.amount), 620);
     }
 
@@ -392,14 +368,13 @@ export default function DealMeIn() {
   };
 
   const dealHand = () => {
-    // Resolve the bot style for this hand (random picks one of the 6 actual styles)
     const styleId  = selectedStyle === 'random'
       ? BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]
       : selectedStyle;
     const botStyle = BOT_STYLES[styleId] || BOT_STYLES.gto;
     setActiveStyle(styleId);
 
-    const deck = createDeck();
+    const deck       = createDeck();
     const playerHole = [deck[0], deck[1]];
     const oppHole    = [deck[2], deck[3]];
     const board      = [deck[4], deck[5], deck[6], deck[7], deck[8]];
@@ -485,7 +460,6 @@ export default function DealMeIn() {
       finalPot = newPot + oppExtra;
     }
 
-    // pot/toCall reflect what player faced before raising
     const facedCall = Math.max(0, oppSB - playerSB);
     const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
@@ -523,13 +497,13 @@ export default function DealMeIn() {
     setDecisions([]);
   };
 
-  // Derived values
   const visibleBoard = game ? getBoardAtStreet(game.board, phase) : [];
   const allVisible   = game ? [...game.holeCards, ...visibleBoard] : [];
   const handResult   = allVisible.length > 0 ? evaluateBestHand(allVisible) : null;
   const toCall       = Math.max(0, oppSB - playerSB);
 
-  // Idle screen
+  // ── Idle screen ───────────────────────────────────────────────────────────────
+
   if (phase === 'idle') {
     if (playerChips <= 0 || oppChips <= 0) {
       return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} />;
@@ -566,86 +540,73 @@ export default function DealMeIn() {
           </div>
         </div>
 
-        {/* Collapsible settings — bot style + profile */}
         {showSettings && <>
-        {/* Bot style selector */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
-          <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent Style</p>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {STYLE_OPTIONS.map(opt => (
-              <button
-                key={opt.id}
-                onClick={() => {
-                  localStorage.setItem('botStyle', opt.id);
-                  setSelectedStyle(opt.id);
-                }}
-                style={{ borderColor: selectedStyle === opt.id ? opt.color : 'transparent', flexShrink: 0 }}
-                className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-xl border-2 transition-all duration-150
-                  ${selectedStyle === opt.id ? 'bg-white/10' : 'bg-white/[0.03] hover:bg-white/[0.07]'}`}
-              >
-                <span className="text-base leading-none">{opt.emoji}</span>
-                <span className="text-[10px] font-semibold text-white whitespace-nowrap">{opt.name}</span>
-              </button>
-            ))}
-          </div>
-          {(() => {
-            const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
-            return sel ? (
-              <p className="text-xs leading-relaxed">
-                <span style={{ color: sel.color }} className="font-semibold">{sel.id === 'callingStation' ? 'Calling Station' : sel.id === 'lag' ? 'Loose Aggressive' : sel.name}</span>
-                <span className="text-gray-400"> — {sel.description}</span>
-                {sel.counter && <span className="text-gray-600"> · Counter: {sel.counter}</span>}
-              </p>
-            ) : null;
-          })()}
-        </div>
-
-        {/* Profile settings */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
-          <p className="text-[10px] uppercase tracking-widest text-gray-500">Your Profile</p>
-
-          {/* Avatar preview + name input */}
-          <div className="flex items-center gap-4">
-            <SeatAvatar avatarId={playerAvatar} size={60} />
-            <div className="flex-1 min-w-0">
-              <label className="block text-[10px] uppercase tracking-widest text-gray-500 mb-1.5">
-                Display Name
-              </label>
-              <input
-                type="text"
-                value={playerName}
-                maxLength={18}
-                placeholder="Enter your name…"
-                onChange={e => {
-                  setPlayerName(e.target.value);
-                  localStorage.setItem('playerName', e.target.value);
-                }}
-                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2
-                  text-sm font-semibold text-white placeholder:text-gray-600
-                  focus:outline-none focus:border-emerald-600/60 focus:bg-black/40
-                  transition-colors duration-150"
-              />
-            </div>
-          </div>
-
-          {/* Avatar grid */}
-          <div>
-            <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Choose Avatar</p>
-            <div className="grid grid-cols-8 gap-1.5">
-              {PLAYER_AVATARS.map(av => (
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+            <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent Style</p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {STYLE_OPTIONS.map(opt => (
                 <button
-                  key={av.id}
-                  onClick={() => { localStorage.setItem('playerAvatar', av.id); setPlayerAvatar(av.id); }}
-                  className="flex flex-col items-center gap-1 focus:outline-none hover:scale-105 transition-transform duration-100"
-                  title={av.name}
+                  key={opt.id}
+                  onClick={() => { localStorage.setItem('botStyle', opt.id); setSelectedStyle(opt.id); }}
+                  style={{ borderColor: selectedStyle === opt.id ? opt.color : 'transparent', flexShrink: 0 }}
+                  className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-xl border-2 transition-all duration-150
+                    ${selectedStyle === opt.id ? 'bg-white/10' : 'bg-white/[0.03] hover:bg-white/[0.07]'}`}
                 >
-                  <SeatAvatar avatarId={av.id} size={36} selected={playerAvatar === av.id} />
-                  <span className="text-[9px] font-semibold text-gray-400 leading-none">{av.name}</span>
+                  <span className="text-base leading-none">{opt.emoji}</span>
+                  <span className="text-[10px] font-semibold text-white whitespace-nowrap">{opt.name}</span>
                 </button>
               ))}
             </div>
+            {(() => {
+              const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
+              return sel ? (
+                <p className="text-xs leading-relaxed">
+                  <span style={{ color: sel.color }} className="font-semibold">
+                    {sel.id === 'callingStation' ? 'Calling Station' : sel.id === 'lag' ? 'Loose Aggressive' : sel.name}
+                  </span>
+                  <span className="text-gray-400"> — {sel.description}</span>
+                  {sel.counter && <span className="text-gray-600"> · Counter: {sel.counter}</span>}
+                </p>
+              ) : null;
+            })()}
           </div>
-        </div>
+
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
+            <p className="text-[10px] uppercase tracking-widest text-gray-500">Your Profile</p>
+            <div className="flex items-center gap-4">
+              <SeatAvatar avatarId={playerAvatar} size={60} />
+              <div className="flex-1 min-w-0">
+                <label className="block text-[10px] uppercase tracking-widest text-gray-500 mb-1.5">Display Name</label>
+                <input
+                  type="text"
+                  value={playerName}
+                  maxLength={18}
+                  placeholder="Enter your name…"
+                  onChange={e => { setPlayerName(e.target.value); localStorage.setItem('playerName', e.target.value); }}
+                  className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2
+                    text-sm font-semibold text-white placeholder:text-gray-600
+                    focus:outline-none focus:border-emerald-600/60 focus:bg-black/40
+                    transition-colors duration-150"
+                />
+              </div>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Choose Avatar</p>
+              <div className="grid grid-cols-8 gap-1.5">
+                {PLAYER_AVATARS.map(av => (
+                  <button
+                    key={av.id}
+                    onClick={() => { localStorage.setItem('playerAvatar', av.id); setPlayerAvatar(av.id); }}
+                    className="flex flex-col items-center gap-1 focus:outline-none hover:scale-105 transition-transform duration-100"
+                    title={av.name}
+                  >
+                    <SeatAvatar avatarId={av.id} size={36} selected={playerAvatar === av.id} />
+                    <span className="text-[9px] font-semibold text-gray-400 leading-none">{av.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </>}
 
         <div className="text-center space-y-4 py-4">
@@ -668,9 +629,10 @@ export default function DealMeIn() {
     );
   }
 
-  // Showdown / hand review
+  // ── Showdown / hand review ────────────────────────────────────────────────────
+
   if (phase === 'showdown') {
-    const gameOver = playerChips <= 0 || oppChips <= 0;
+    const gameOver    = playerChips <= 0 || oppChips <= 0;
     const revealedOpt = selectedStyle === 'random' && activeStyle
       ? STYLE_OPTIONS.find(o => o.id === activeStyle)
       : null;
@@ -706,45 +668,17 @@ export default function DealMeIn() {
     );
   }
 
-  // Community card animation: newly-revealed cards get a flip-in on this street.
-  // Key includes revealed/hidden state so the component remounts exactly when a card is first shown.
+  // ── Active hand ───────────────────────────────────────────────────────────────
+
   const communityDelay = (i) => {
     if (phase === 'flop' && i < 3) return i * 150;
     if ((phase === 'turn' && i === 3) || (phase === 'river' && i === 4)) return 0;
-    return undefined; // already visible — no re-animation
+    return undefined;
   };
 
-  // On-table bet — chip icon + amount on the felt with strong drop shadow for legibility.
-  const TableBet = ({ amount }) => (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
-      filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.95))' }}>
-      <PokerChip rim="#92400e" ins="#fcd34d" size={16} />
-      <span style={{ fontSize: 10, fontFamily: 'ui-monospace,monospace', fontWeight: 800, color: '#fbbf24', lineHeight: 1,
-        textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.8)',
-        letterSpacing: '0.03em' }}>
-        {fmt(amount)}
-      </span>
-    </div>
-  );
+  // Chips already collected into the pot from previous streets
+  const collectedPot = pot - playerSB - oppSB;
 
-  // Chip count pill — dark glass with gold numerals
-  const ChipBadge = ({ amount }) => (
-    <div style={{
-      background: 'linear-gradient(135deg, rgba(0,0,0,0.75) 0%, rgba(15,10,5,0.8) 100%)',
-      border: '1px solid rgba(180,130,40,0.3)',
-      borderRadius: 999,
-      padding: '2px 10px',
-      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.05), 0 2px 6px rgba(0,0,0,0.5)',
-      zIndex: 15,
-    }}>
-      <span style={{ fontFamily: 'ui-monospace,monospace', fontWeight: 700, fontSize: 11, color: '#fbbf24',
-        textShadow: '0 0 8px rgba(251,191,36,0.4)' }}>
-        {fmt(amount)}
-      </span>
-    </div>
-  );
-
-  // Active hand — oval poker table with redesigned seats
   return (
     <div className="space-y-1.5">
       {/* Street label + position badge */}
@@ -755,129 +689,76 @@ export default function DealMeIn() {
         <PositionBadge position={game.position} />
       </div>
 
-      {/* ── Opponent seat ───────────────────────────────────────────────────── */}
-      <div className="flex flex-col items-center gap-1">
-        <div className="flex items-center gap-2">
-          <OppAvatar emoji={activeStyle ? BOT_STYLES[activeStyle]?.emoji : '🤖'} />
-          {/* Face-down hole cards beside avatar, vertically centered via items-center */}
-          <div className="flex gap-1">
-            <CardBack size="sm" /><CardBack size="sm" />
-          </div>
-          {oppAction && <OppActionBadge oppAction={oppAction} />}
-        </div>
-        {/* Chip count badge — always below the avatar circle */}
-        <ChipBadge amount={oppChips} />
-        {activeStyle && <BotStyleBadge styleId={activeStyle} isRandom={selectedStyle === 'random'} />}
-      </div>
+      {/* Opponent seat */}
+      <PlayerSeat
+        variant="opp"
+        avatarEmoji={activeStyle ? BOT_STYLES[activeStyle]?.emoji : '🤖'}
+        avatarColor={activeStyle ? BOT_STYLES[activeStyle]?.color : '#6366f1'}
+        faceDown={true}
+        dealKey={dealKey}
+        seatId="opp"
+        chips={oppChips}
+        actionBadge={oppAction && <OppActionBadge oppAction={oppAction} />}
+        badge={activeStyle && (
+          <BotStyleBadge styleId={activeStyle} isRandom={selectedStyle === 'random'} />
+        )}
+      />
 
-      {/* ── Oval poker table — deep mahogany rail, rich casino felt ───────────── */}
-      <div
-        className="relative w-full"
-        style={{
-          height: 200,
-          borderRadius: 100,
-          border: '20px solid #2a0f05',
-          boxShadow: [
-            '0 0 0 1px #0a0200',
-            '0 0 0 3px rgba(100,42,8,0.5)',
-            'inset 0 0 0 2px rgba(170,100,40,0.28)',
-            'inset 0 0 0 3px rgba(0,0,0,0.6)',
-            'inset 0 5px 14px rgba(255,255,255,0.13)',
-            'inset 0 -5px 12px rgba(0,0,0,0.55)',
-            'inset 0 0 70px rgba(0,0,0,0.3)',
-            '0 14px 52px rgba(0,0,0,0.9)',
-            '0 5px 14px rgba(0,0,0,0.6)',
-          ].join(', '),
-          backgroundImage: [
-            'radial-gradient(ellipse at 50% 35%, #2a8a52 0%, #186b3a 38%, #0d4d28 68%, #072c17 100%)',
-            'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)',
-          ].join(', '),
-        }}
+      {/* Oval poker table */}
+      <PokerTable
+        pot={collectedPot > 0 ? collectedPot : 0}
+        playerBetAnim={playerBetAnim}
+        oppBetAnim={oppBetAnim}
+        potWinAnim={potWinAnim}
       >
-        {/* Opponent bet chips — 22px from top (just inside 18px rail), centered */}
+        {/* Opponent bet */}
         {oppSB > 0 && (
           <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 22 }}>
             <TableBet amount={oppSB} />
           </div>
         )}
 
-        {/* Community cards — 44px from top (8px gap below opp bet which ends at ~36px) */}
+        {/* Community cards */}
         <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
           {[0, 1, 2, 3, 4].map(i => {
             const isRevealed = i < visibleBoard.length;
-            const animKey = `${dealKey}-c${i}-${isRevealed ? 'r' : 'h'}`;
-            return isRevealed
-              ? <PlayingCard key={animKey} card={game.board[i]} size="sm" animDelay={communityDelay(i)} />
-              : <CardBack key={animKey} size="sm" />;
+            return (
+              <Card
+                key={`${dealKey}-c${i}-${isRevealed}`}
+                card={isRevealed ? game.board[i] : null}
+                faceDown={!isRevealed}
+                size="sm"
+                animDelay={isRevealed ? communityDelay(i) : undefined}
+              />
+            );
           })}
         </div>
 
-        {/* Pot — only shows chips already collected from previous streets.
-            Current street bets (playerSB/oppSB) sit as TableBet chips on each side
-            and fly into the center when the street ends. */}
-        {(pot - playerSB - oppSB) > 0 && (
-          <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 104 }}>
-            <span style={{ fontSize: 8, letterSpacing: '0.18em', color: 'rgba(110,231,183,0.55)', textTransform: 'uppercase', fontWeight: 600 }}>
-              Pot
-            </span>
-            <ChipStack amount={pot - playerSB - oppSB} size="md" />
-          </div>
-        )}
-
-        {/* Hero bet chips — 162px from top (8px gap below pot which ends at ~154px) */}
+        {/* Player bet */}
         {playerSB > 0 && (
           <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 162 }}>
             <TableBet amount={playerSB} />
           </div>
         )}
+      </PokerTable>
 
-        {/* Chip animation tokens */}
-        {playerBetAnim && (
-          <div key={playerBetAnim.id} className="chip-token chip-fly-player">
-            <PokerChip rim={playerBetAnim.rim} ins={playerBetAnim.ins} size={18} />
-          </div>
-        )}
-        {oppBetAnim && (
-          <div key={oppBetAnim.id} className="chip-token chip-fly-opp">
-            <PokerChip rim={oppBetAnim.rim} ins={oppBetAnim.ins} size={18} />
-          </div>
-        )}
-        {potWinAnim && (
-          <div
-            key={potWinAnim.id}
-            className={`chip-token ${potWinAnim.toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp'}`}
-          >
-            <PokerChip rim={potWinAnim.rim} ins={potWinAnim.ins} size={18} />
-          </div>
-        )}
-      </div>
+      {/* Player seat */}
+      <PlayerSeat
+        variant="hero"
+        avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} />}
+        cards={game.holeCards}
+        faceDown={false}
+        dealKey={dealKey}
+        seatId="player"
+        chips={playerChips}
+        name={playerName || 'You'}
+        label={handResult?.name}
+      />
 
-      {/* ── Player seat ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col items-center gap-1">
-        <div className="flex items-center gap-2">
-          <SeatAvatar avatarId={playerAvatar} />
-          {/* Hole cards beside avatar, vertically centered via items-center */}
-          <div className="flex gap-2 drop-shadow-lg">
-            {game.holeCards.map((c, i) => (
-              <PlayingCard key={`${dealKey}-h${i}`} card={c} size="md" animDelay={i * 150} />
-            ))}
-          </div>
-        </div>
-        {/* Chip count badge — always below the avatar circle */}
-        <ChipBadge amount={playerChips} />
-        {playerName && (
-          <span className="text-[10px] font-semibold text-gray-400 tracking-wide">{playerName}</span>
-        )}
-        {/* Hand name sits below chip count */}
-        {handResult && (
-          <span className="text-[10px] text-emerald-300 font-semibold">{handResult.name}</span>
-        )}
-      </div>
-
-      {/* Street progress — results revealed only at showdown */}
+      {/* Street progress */}
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
 
-      {/* Actions — raise popup floats above, buttons at bottom */}
+      {/* Action buttons */}
       <div className="relative">
         {showRaiseMenu && (
           <RaiseMenu

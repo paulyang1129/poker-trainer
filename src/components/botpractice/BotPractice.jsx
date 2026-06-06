@@ -1,21 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
-import PlayingCard from '../shared/PlayingCard';
-import CardBack from '../shared/CardBack';
-import ChipStack, { chipColorFor, PokerChip } from '../shared/ChipStack';
-import ActionButtons from '../trainer/ActionButtons';
-import RaiseMenu from '../trainer/RaiseMenu';
+import Card from '../poker/Card';
+import ChipStack, { chipColorFor } from '../poker/ChipStack';
+import PlayerSeat from '../poker/PlayerSeat';
+import PokerTable, { TableBet } from '../poker/PokerTable';
+import ActionButtons from '../poker/ActionButtons';
+import RaiseMenu from '../poker/RaiseMenu';
 import {
-  createDeck, getBoardAtStreet,
+  STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
   getOppAction, getOppRaiseResponse, compareHands,
   BIG_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
-} from '../../lib/gtoLogic';
-import { evaluateBestHand } from '../../lib/handEvaluator';
+} from '../../lib/poker/gameState';
+import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
+import { evaluateBestHand } from '../../lib/poker/handEvaluator';
+import { HERO_AVATAR } from '../../lib/poker/theme';
 
-const STREETS = ['preflop', 'flop', 'turn', 'river'];
-const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
-const STARTING_CHIPS = 1_000_000;
-const BOT_ACTION_DELAY = 420; // ms between each bot's action reveal
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -37,8 +36,6 @@ function updCtx(ctx, street, act) {
   };
 }
 
-// Process all bots through one street of betting.
-// Returns { updatedBots, tableBet, potAdded }
 function botStreetAction(street, bots, board, runningPot) {
   let tableBet = bots.reduce((m, b) => (!b.folded ? Math.max(m, b.streetBet) : m), 0);
   const updated = bots.map(b => ({ ...b }));
@@ -51,22 +48,21 @@ function botStreetAction(street, bots, board, runningPot) {
     if (alreadyIn >= tableBet) {
       const act = getOppAction(street, bot.holeCards, board, runningPot, bot.ctx, bot.style);
       if (act.action === 'bet' && act.amount > tableBet) {
-        const extra = Math.min(act.amount - alreadyIn, bot.chips);
+        const extra    = Math.min(act.amount - alreadyIn, bot.chips);
         const newTotal = alreadyIn + extra;
-        tableBet = newTotal;
-        runningPot += extra;
-        updated[i] = { ...bot, chips: bot.chips - extra, streetBet: newTotal, ctx: updCtx(bot.ctx, street, act) };
+        tableBet       = newTotal;
+        runningPot    += extra;
+        updated[i]     = { ...bot, chips: bot.chips - extra, streetBet: newTotal, ctx: updCtx(bot.ctx, street, act) };
       }
-      // check = no change
     } else {
       const toCallAmt = tableBet - alreadyIn;
-      const resp = getOppRaiseResponse(street, bot.holeCards, board, tableBet, alreadyIn, runningPot, bot.ctx, bot.style);
+      const resp      = getOppRaiseResponse(street, bot.holeCards, board, tableBet, alreadyIn, runningPot, bot.ctx, bot.style);
       if (resp.action === 'fold') {
         updated[i] = { ...bot, folded: true };
       } else {
-        const actual = Math.min(toCallAmt, bot.chips);
-        runningPot += actual;
-        updated[i] = { ...bot, chips: bot.chips - actual, streetBet: alreadyIn + actual };
+        const actual  = Math.min(toCallAmt, bot.chips);
+        runningPot   += actual;
+        updated[i]    = { ...bot, chips: bot.chips - actual, streetBet: alreadyIn + actual };
       }
     }
   }
@@ -76,13 +72,13 @@ function botStreetAction(street, bots, board, runningPot) {
     const bot = updated[i];
     if (bot.folded || bot.streetBet >= tableBet) continue;
     const toCallAmt = tableBet - bot.streetBet;
-    const resp = getOppRaiseResponse(street, bot.holeCards, board, tableBet, bot.streetBet, runningPot, bot.ctx, bot.style);
+    const resp      = getOppRaiseResponse(street, bot.holeCards, board, tableBet, bot.streetBet, runningPot, bot.ctx, bot.style);
     if (resp.action === 'fold') {
       updated[i] = { ...bot, folded: true };
     } else {
-      const actual = Math.min(toCallAmt, bot.chips);
-      runningPot += actual;
-      updated[i] = { ...bot, chips: bot.chips - actual, streetBet: bot.streetBet + actual };
+      const actual  = Math.min(toCallAmt, bot.chips);
+      runningPot   += actual;
+      updated[i]    = { ...bot, chips: bot.chips - actual, streetBet: bot.streetBet + actual };
     }
   }
 
@@ -91,15 +87,14 @@ function botStreetAction(street, bots, board, runningPot) {
   return { updatedBots: updated, tableBet, potAdded: newTotal - prevTotal };
 }
 
-// Build a sequence of intermediate bot states, one per bot that visibly changes.
 function computeRevealSteps(startBots, endBots) {
-  const steps = [];
+  const steps   = [];
   const working = startBots.map(b => ({ ...b }));
   for (let i = 0; i < endBots.length; i++) {
     if (
-      endBots[i].folded !== working[i].folded ||
+      endBots[i].folded    !== working[i].folded   ||
       endBots[i].streetBet !== working[i].streetBet ||
-      endBots[i].chips !== working[i].chips
+      endBots[i].chips     !== working[i].chips
     ) {
       working[i] = { ...endBots[i] };
       steps.push(working.map(b => ({ ...b })));
@@ -108,111 +103,13 @@ function computeRevealSteps(startBots, endBots) {
   return steps;
 }
 
-// For 4–5 bots, put one on each side; rest in the top row.
 function getBotArrangement(bots) {
   if (bots.length <= 3) return { topRow: bots, leftBot: null, rightBot: null };
   if (bots.length === 4) return { topRow: [bots[1], bots[2]], leftBot: bots[0], rightBot: bots[3] };
   return { topRow: [bots[1], bots[2], bots[3]], leftBot: bots[0], rightBot: bots[4] };
 }
 
-// ── Seat components ───────────────────────────────────────────────────────────
-
-function BotSeatTop({ bot, revealed, dealKey }) {
-  return (
-    <div
-      className="flex flex-col items-center gap-0.5 transition-opacity duration-300"
-      style={{ minWidth: 56, opacity: bot.folded ? 0.35 : 1 }}
-    >
-      <div style={{
-        width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
-        background: 'linear-gradient(145deg,#1e293b,#374151)',
-        border: `2px solid ${bot.style.color}`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 15, lineHeight: 1,
-        boxShadow: bot.folded ? 'none' : `0 0 8px ${bot.style.color}44`,
-      }}>
-        {bot.style.emoji}
-      </div>
-      <span style={{ fontSize: 9, color: '#9ca3af', fontWeight: 600 }}>{bot.name}</span>
-      <div className="flex gap-0.5">
-        {revealed && !bot.folded
-          ? bot.holeCards.map((c, i) => (
-              <PlayingCard key={`${dealKey}-b${bot.id}-${i}`} card={c} size="sm" flipIn />
-            ))
-          : <><CardBack size="sm" /><CardBack size="sm" /></>
-        }
-      </div>
-      <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 9, fontWeight: 700, color: '#facc15' }}>
-        {fmt(bot.chips)}
-      </span>
-      {bot.folded
-        ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700, letterSpacing: '0.06em' }}>FOLD</span>
-        : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
-      }
-    </div>
-  );
-}
-
-function BotSeatSide({ bot, revealed, dealKey }) {
-  return (
-    <div
-      className="flex flex-col items-center gap-0.5 transition-opacity duration-300"
-      style={{ width: 50, opacity: bot.folded ? 0.35 : 1 }}
-    >
-      <div style={{
-        width: 28, height: 28, borderRadius: '50%', flexShrink: 0,
-        background: 'linear-gradient(145deg,#1e293b,#374151)',
-        border: `2px solid ${bot.style.color}`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 13, lineHeight: 1,
-        boxShadow: bot.folded ? 'none' : `0 0 6px ${bot.style.color}44`,
-      }}>
-        {bot.style.emoji}
-      </div>
-      <span style={{ fontSize: 8, color: '#9ca3af', fontWeight: 600 }}>{bot.name}</span>
-      <div style={{ position: 'relative', width: 38, height: 28, flexShrink: 0 }}>
-        {revealed && !bot.folded ? (
-          <>
-            <div style={{ position: 'absolute', left: 0, top: 0 }}>
-              <PlayingCard key={`${dealKey}-b${bot.id}-0`} card={bot.holeCards[0]} size="sm" flipIn />
-            </div>
-            <div style={{ position: 'absolute', left: 13, top: 0 }}>
-              <PlayingCard key={`${dealKey}-b${bot.id}-1`} card={bot.holeCards[1]} size="sm" flipIn />
-            </div>
-          </>
-        ) : (
-          <>
-            <div style={{ position: 'absolute', left: 0, top: 0 }}><CardBack size="sm" /></div>
-            <div style={{ position: 'absolute', left: 13, top: 0 }}><CardBack size="sm" /></div>
-          </>
-        )}
-      </div>
-      <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 8, fontWeight: 700, color: '#facc15' }}>
-        {fmt(bot.chips)}
-      </span>
-      {bot.folded
-        ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700 }}>FOLD</span>
-        : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
-      }
-    </div>
-  );
-}
-
-function TableBet({ amount }) {
-  return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
-      filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.95))' }}>
-      <PokerChip rim="#92400e" ins="#fcd34d" size={16} />
-      <span style={{ fontSize: 10, fontFamily: 'ui-monospace,monospace', fontWeight: 800, color: '#fbbf24', lineHeight: 1,
-        textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.8)',
-        letterSpacing: '0.03em' }}>
-        {fmt(amount)}
-      </span>
-    </div>
-  );
-}
-
-// ── Main Component ────────────────────────────────────────────────────────────
+// ── Main component ─────────────────────────────────────────────────────────────
 
 export default function BotPractice() {
   const [phase, setPhase]                     = useState('setup');
@@ -228,15 +125,11 @@ export default function BotPractice() {
   const [showRaiseMenu, setShowRaiseMenu]     = useState(false);
   const [result, setResult]                   = useState(null);
   const [revealed, setRevealed]               = useState(false);
-  // Tracks only chips from previous streets (so the ChipStack stays stable while bots bet)
   const [streetPot, setStreetPot]             = useState(0);
 
-  // Bot action animation: reveal one bot at a time
   const [botActing, setBotActing]             = useState(false);
   const [botRevealStep, setBotRevealStep]     = useState(null);
-  // null | { steps: botsArray[], idx: number, initBots: botsArray, onDone: () => void }
 
-  // Chip flying animations
   const [playerBetAnim, setPlayerBetAnim]     = useState(null);
   const [botBetAnim, setBotBetAnim]           = useState(null);
   const [potWinAnim, setPotWinAnim]           = useState(null);
@@ -259,22 +152,17 @@ export default function BotPractice() {
     : [];
   const toCall = Math.max(0, tableBet - playerStreetBet);
 
-  // Drive bot reveal animation: one bot per tick
   useEffect(() => {
     if (!botRevealStep) return;
     const { steps, idx, initBots, onDone } = botRevealStep;
     const timer = setTimeout(() => {
       const prevBots = idx === 0 ? initBots : steps[idx - 1];
-      const curBots = steps[idx];
-      // Trigger a chip flying animation if any bot's streetBet increased
-      let betDelta = 0;
+      const curBots  = steps[idx];
+      let betDelta   = 0;
       for (let i = 0; i < curBots.length; i++) {
-        if (curBots[i].streetBet > prevBots[i].streetBet) {
-          betDelta += curBots[i].streetBet - prevBots[i].streetBet;
-        }
+        if (curBots[i].streetBet > prevBots[i].streetBet) betDelta += curBots[i].streetBet - prevBots[i].streetBet;
       }
       if (betDelta > 0) triggerBotBet(betDelta);
-
       setBots(curBots);
       if (idx + 1 >= steps.length) {
         setBotActing(false);
@@ -287,56 +175,46 @@ export default function BotPractice() {
     return () => clearTimeout(timer);
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-deal next hand after showing result
   useEffect(() => {
     if (phase !== 'result') return;
     const t = setTimeout(() => {
       const alive = bots.filter(b => b.chips > 0);
-      if (playerChips <= 0 || alive.length === 0) {
-        setPhase('gameover');
-      } else {
-        dealHand(alive, playerChips);
-      }
+      if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
+      else dealHand(alive, playerChips);
     }, 2300);
     return () => clearTimeout(t);
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Start a bot reveal animation. If no bots visibly changed, call onDone immediately.
   const animateBots = (startBots, endBots, onDone) => {
     const steps = computeRevealSteps(startBots, endBots);
-    if (steps.length === 0) {
-      onDone();
-      return;
-    }
+    if (steps.length === 0) { onDone(); return; }
     setBotActing(true);
     setBotRevealStep({ steps, idx: 0, initBots: startBots, onDone });
   };
 
-  // ── dealHand ─────────────────────────────────────────────────────────────────
+  // ── dealHand ──────────────────────────────────────────────────────────────────
 
   const dealHand = (botsForHand, currentPlayerChips) => {
     const deck = createDeck();
-    let idx = 0;
+    let idx    = 0;
     const pCards = [deck[idx++], deck[idx++]];
 
     const freshBots = botsForHand.map(bot => ({
       ...bot,
       holeCards: [deck[idx++], deck[idx++]],
-      folded: false,
-      streetBet: BIG_BLIND,
+      folded: false, streetBet: BIG_BLIND,
       ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
       chips: bot.chips - BIG_BLIND,
     }));
-    const community = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
-    const newPlayerChips = currentPlayerChips - BIG_BLIND;
-    const startPot = (botsForHand.length + 1) * BIG_BLIND;
+    const community       = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
+    const newPlayerChips  = currentPlayerChips - BIG_BLIND;
+    const startPot        = (botsForHand.length + 1) * BIG_BLIND;
 
     handStartChipsRef.current = currentPlayerChips;
 
     const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction('preflop', freshBots, [], startPot);
     const activePre = finalBots.filter(b => !b.folded);
 
-    // Show initial deal (bots have cards, haven't acted yet)
     setPlayerChips(newPlayerChips);
     setBots(freshBots);
     setPlayerHoleCards(pCards);
@@ -351,7 +229,6 @@ export default function BotPractice() {
     setResult(null);
     setPhase('preflop');
 
-    // Then animate each bot acting preflop
     animateBots(freshBots, finalBots, () => {
       if (activePre.length === 0) {
         const gainedPot = startPot + potAdded;
@@ -371,13 +248,12 @@ export default function BotPractice() {
 
   const advanceToStreet = (streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard) => {
     const nextStreet = STREETS[streetIdx];
-    const board = getBoardAtStreet(currentFullBoard, nextStreet);
-    const resetBots = currentBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
+    const board      = getBoardAtStreet(currentFullBoard, nextStreet);
+    const resetBots  = currentBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
 
     const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, board, newPot);
     const active = finalBots.filter(b => !b.folded);
 
-    // Show street transition immediately, then animate bot actions
     setBots(resetBots);
     setPot(newPot);
     setStreetPot(newPot);
@@ -399,27 +275,23 @@ export default function BotPractice() {
   // ── doEndHand ─────────────────────────────────────────────────────────────────
 
   const doEndHand = (playerFolded, finalPot, finalPlayerChips, finalBots, currentFullBoard, currentPlayerHoleCards) => {
-    const board = currentFullBoard;
-    const pCards = currentPlayerHoleCards;
+    const board      = currentFullBoard;
+    const pCards     = currentPlayerHoleCards;
     const activeBots = finalBots.filter(b => !b.folded);
     let newPlayerChips = finalPlayerChips;
-    let updatedBots = finalBots.map(b => ({ ...b, streetBet: 0 }));
+    let updatedBots    = finalBots.map(b => ({ ...b, streetBet: 0 }));
     let message, sub, won;
     const startChips = handStartChipsRef.current;
 
     if (playerFolded) {
       const share = activeBots.length > 0 ? Math.floor(finalPot / activeBots.length) : 0;
       updatedBots = updatedBots.map(b => b.folded ? b : { ...b, chips: b.chips + share });
-      const lost = startChips - newPlayerChips;
-      message = `You folded. −${fmt(lost)}`;
-      sub = '';
-      won = false;
+      const lost  = startChips - newPlayerChips;
+      message = `You folded. −${fmt(lost)}`; sub = ''; won = false;
     } else if (activeBots.length === 0) {
       newPlayerChips += finalPot;
       const gain = newPlayerChips - startChips;
-      message = `All folded! +${fmt(gain)}`;
-      sub = '';
-      won = true;
+      message = `All folded! +${fmt(gain)}`; sub = ''; won = true;
     } else {
       let playerResult = 'win';
       for (const bot of activeBots) {
@@ -430,26 +302,23 @@ export default function BotPractice() {
 
       if (playerResult === 'win') {
         newPlayerChips += finalPot;
-        const gain = newPlayerChips - startChips;
+        const gain     = newPlayerChips - startChips;
         const handName = evaluateBestHand([...pCards, ...board])?.name || '';
-        message = `You win! +${fmt(gain)}`;
-        sub = handName;
-        won = true;
+        message = `You win! +${fmt(gain)}`; sub = handName; won = true;
       } else if (playerResult === 'split') {
-        const share = Math.floor(finalPot / (activeBots.length + 1));
+        const share    = Math.floor(finalPot / (activeBots.length + 1));
         newPlayerChips += share;
-        updatedBots = updatedBots.map(b => b.folded ? b : { ...b, chips: b.chips + share });
-        const gain = newPlayerChips - startChips;
+        updatedBots    = updatedBots.map(b => b.folded ? b : { ...b, chips: b.chips + share });
+        const gain     = newPlayerChips - startChips;
         message = gain >= 0 ? `Split pot. +${fmt(gain)}` : `Split. −${fmt(Math.abs(gain))}`;
-        sub = '';
-        won = null;
+        sub = ''; won = null;
       } else {
         let bestBot = activeBots[0];
         for (const bot of activeBots.slice(1)) {
           if (compareHands([...bot.holeCards, ...board], [...bestBot.holeCards, ...board]) === 'win') bestBot = bot;
         }
         updatedBots = updatedBots.map(b => b.id === bestBot.id ? { ...b, chips: b.chips + finalPot } : b);
-        const lost = startChips - newPlayerChips;
+        const lost     = startChips - newPlayerChips;
         const handName = evaluateBestHand([...bestBot.holeCards, ...board])?.name || '';
         message = `${bestBot.name} wins! −${fmt(lost)}`;
         sub = handName ? `${bestBot.name} had ${handName}` : '';
@@ -461,15 +330,12 @@ export default function BotPractice() {
     setShowRaiseMenu(false);
 
     const showWinAnim = !playerFolded && finalPot > 0;
-    const toPlayer = won !== false;
+    const toPlayer    = won !== false;
 
     const commitResult = () => {
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
-      setPot(0);
-      setStreetPot(0);
-      setTableBet(0);
-      setPlayerStreetBet(0);
+      setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
       setPotWinAnim(null);
       setResult({ message, sub, won });
       setPhase('result');
@@ -492,7 +358,7 @@ export default function BotPractice() {
     if (phase === 'result' || botActing || potWinAnim) return;
     const streetIdx = STREETS.indexOf(phase);
     let newPlayerChips = playerChips;
-    let newPot = pot;
+    let newPot         = pot;
 
     if (action === 'fold') {
       doEndHand(true, newPot, newPlayerChips, bots, fullBoard, playerHoleCards);
@@ -502,7 +368,7 @@ export default function BotPractice() {
       const actual = Math.min(toCall, playerChips);
       triggerPlayerBet(actual);
       newPlayerChips -= actual;
-      newPot += actual;
+      newPot         += actual;
     }
 
     const isLast = streetIdx === STREETS.length - 1;
@@ -515,11 +381,11 @@ export default function BotPractice() {
 
   const handleRaise = (raiseTotal) => {
     if (botActing || potWinAnim) return;
-    const board = getBoardAtStreet(fullBoard, phase);
-    const extra = raiseTotal - playerStreetBet;
+    const board    = getBoardAtStreet(fullBoard, phase);
+    const extra    = raiseTotal - playerStreetBet;
     triggerPlayerBet(extra);
     const newPlayerChips = playerChips - extra;
-    let runningPot = pot + extra;
+    let runningPot       = pot + extra;
 
     const updatedBots = bots.map(bot => {
       if (bot.folded) return bot;
@@ -527,27 +393,24 @@ export default function BotPractice() {
       if (toCallAmt <= 0) return bot;
       const resp = getOppRaiseResponse(phase, bot.holeCards, board, raiseTotal, bot.streetBet || 0, runningPot, bot.ctx, bot.style);
       if (resp.action === 'fold') return { ...bot, folded: true };
-      const actual = Math.min(toCallAmt, bot.chips);
-      runningPot += actual;
+      const actual  = Math.min(toCallAmt, bot.chips);
+      runningPot   += actual;
       return { ...bot, chips: bot.chips - actual, streetBet: (bot.streetBet || 0) + actual };
     });
-    const finalPot = runningPot;
+    const finalPot   = runningPot;
+    const streetIdx  = STREETS.indexOf(phase);
+    const isLast     = streetIdx === STREETS.length - 1;
+    const stillActive = updatedBots.filter(b => !b.folded);
 
     setShowRaiseMenu(false);
 
-    const streetIdx = STREETS.indexOf(phase);
-    const isLast = streetIdx === STREETS.length - 1;
-    const stillActive = updatedBots.filter(b => !b.folded);
-
-    // Animate bots responding to the raise
     animateBots(bots, updatedBots, () => {
       if (isLast || stillActive.length === 0) {
         doEndHand(false, finalPot, newPlayerChips, updatedBots, fullBoard, playerHoleCards);
       } else {
-        // Advance to next street, then animate bot actions there
         const nextStreet = STREETS[streetIdx + 1];
-        const nextBoard = getBoardAtStreet(fullBoard, nextStreet);
-        const resetBots = updatedBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
+        const nextBoard  = getBoardAtStreet(fullBoard, nextStreet);
+        const resetBots  = updatedBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
         const { updatedBots: nb, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, nextBoard, finalPot);
         const activeNext = nb.filter(b => !b.folded);
 
@@ -647,9 +510,7 @@ export default function BotPractice() {
           <p className="text-sm text-gray-500 mt-2">
             {playerWon ? 'All bots have been eliminated.' : 'You ran out of chips.'}
           </p>
-          {playerWon && (
-            <p className="text-lg font-bold text-yellow-400 mt-3 font-mono">{fmt(playerChips)}</p>
-          )}
+          {playerWon && <p className="text-lg font-bold text-yellow-400 mt-3 font-mono">{fmt(playerChips)}</p>}
         </div>
         <button
           onClick={() => setPhase('setup')}
@@ -667,9 +528,9 @@ export default function BotPractice() {
 
   const isResult = phase === 'result';
   const { topRow, leftBot, rightBot } = getBotArrangement(bots);
-  const collectedPot = streetPot; // chips from previous streets only, stable during current betting
-  // Horizontal positions for top-row bot chips on the felt; compressed inward when side bots are present
-  const hasSideBots = leftBot !== null || rightBot !== null;
+  const collectedPot = streetPot;
+
+  const hasSideBots  = leftBot !== null || rightBot !== null;
   const topXPositions = hasSideBots
     ? ({ 2: ['36%', '64%'], 3: ['28%', '50%', '72%'] }[topRow.length] || ['50%'])
     : ({ 1: ['50%'], 2: ['33%', '67%'], 3: ['22%', '50%', '78%'] }[topRow.length] || ['50%']);
@@ -697,42 +558,50 @@ export default function BotPractice() {
         )}
       </div>
 
-      {/* Top row bots */}
+      {/* Top-row bots */}
       {topRow.length > 0 && (
         <div className="flex justify-center gap-3">
           {topRow.map(bot => (
-            <BotSeatTop key={bot.id} bot={bot} revealed={revealed} dealKey={dealKey} />
+            <PlayerSeat
+              key={bot.id}
+              variant="top"
+              avatarEmoji={bot.style.emoji}
+              avatarColor={bot.style.color}
+              cards={bot.holeCards}
+              faceDown={!revealed || bot.folded}
+              dealKey={dealKey}
+              seatId={bot.id}
+              chips={bot.chips}
+              name={bot.name}
+              folded={bot.folded}
+            />
           ))}
         </div>
       )}
 
       {/* Middle row: side bots + oval table */}
       <div className="flex items-center gap-2">
-        {leftBot && <BotSeatSide bot={leftBot} revealed={revealed} dealKey={dealKey} />}
+        {leftBot && (
+          <PlayerSeat
+            variant="side"
+            avatarEmoji={leftBot.style.emoji}
+            avatarColor={leftBot.style.color}
+            cards={leftBot.holeCards}
+            faceDown={!revealed || leftBot.folded}
+            dealKey={dealKey}
+            seatId={leftBot.id}
+            chips={leftBot.chips}
+            name={leftBot.name}
+            folded={leftBot.folded}
+          />
+        )}
 
-        {/* Oval felt table */}
-        <div
-          className="relative flex-1 min-w-0"
-          style={{
-            height: 200,
-            borderRadius: 100,
-            border: '20px solid #2a0f05',
-            boxShadow: [
-              '0 0 0 1px #0a0200',
-              '0 0 0 3px rgba(100,42,8,0.5)',
-              'inset 0 0 0 2px rgba(170,100,40,0.28)',
-              'inset 0 0 0 3px rgba(0,0,0,0.6)',
-              'inset 0 5px 14px rgba(255,255,255,0.13)',
-              'inset 0 -5px 12px rgba(0,0,0,0.55)',
-              'inset 0 0 70px rgba(0,0,0,0.3)',
-              '0 14px 52px rgba(0,0,0,0.9)',
-              '0 5px 14px rgba(0,0,0,0.6)',
-            ].join(', '),
-            backgroundImage: [
-              'radial-gradient(ellipse at 50% 35%, #2a8a52 0%, #186b3a 38%, #0d4d28 68%, #072c17 100%)',
-              'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)',
-            ].join(', '),
-          }}
+        <PokerTable
+          flex={true}
+          pot={collectedPot > 0 && !isResult ? collectedPot : 0}
+          playerBetAnim={playerBetAnim}
+          oppBetAnim={botBetAnim}
+          potWinAnim={potWinAnim}
         >
           {/* Per-bot chip stacks on the felt */}
           {!isResult && topRow.map((bot, i) =>
@@ -755,22 +624,12 @@ export default function BotPractice() {
             </div>
           )}
 
-          {/* Community cards — only rendered once actually dealt (none on preflop) */}
+          {/* Community cards */}
           {visibleBoard.length > 0 && (
             <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
               {visibleBoard.map((card, i) => (
-                <PlayingCard key={`${dealKey}-c${i}`} card={card} size="sm" animDelay={communityDelay(i)} />
+                <Card key={`${dealKey}-c${i}`} card={card} size="sm" animDelay={communityDelay(i)} />
               ))}
-            </div>
-          )}
-
-          {/* Collected pot (chips from previous streets only) */}
-          {collectedPot > 0 && !isResult && (
-            <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 104 }}>
-              <span style={{ fontSize: 8, letterSpacing: '0.18em', color: 'rgba(110,231,183,0.55)', textTransform: 'uppercase', fontWeight: 600 }}>
-                Pot
-              </span>
-              <ChipStack amount={collectedPot} size="md" />
             </div>
           )}
 
@@ -778,25 +637,6 @@ export default function BotPractice() {
           {!isResult && playerStreetBet > 0 && (
             <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
               <TableBet amount={playerStreetBet} />
-            </div>
-          )}
-
-          {/* Flying chip animations */}
-          {playerBetAnim && (
-            <div key={playerBetAnim.id} className="chip-token chip-fly-player">
-              <PokerChip rim={playerBetAnim.rim} ins={playerBetAnim.ins} size={18} />
-            </div>
-          )}
-          {botBetAnim && (
-            <div key={botBetAnim.id} className="chip-token chip-fly-opp">
-              <PokerChip rim={botBetAnim.rim} ins={botBetAnim.ins} size={18} />
-            </div>
-          )}
-          {potWinAnim && (
-            <div key={potWinAnim.id}
-              className={`chip-token ${potWinAnim.toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp'}`}
-            >
-              <PokerChip rim={potWinAnim.rim} ins={potWinAnim.ins} size={18} />
             </div>
           )}
 
@@ -823,39 +663,39 @@ export default function BotPractice() {
               </span>
             </div>
           )}
-        </div>
+        </PokerTable>
 
-        {rightBot && <BotSeatSide bot={rightBot} revealed={revealed} dealKey={dealKey} />}
+        {rightBot && (
+          <PlayerSeat
+            variant="side"
+            avatarEmoji={rightBot.style.emoji}
+            avatarColor={rightBot.style.color}
+            cards={rightBot.holeCards}
+            faceDown={!revealed || rightBot.folded}
+            dealKey={dealKey}
+            seatId={rightBot.id}
+            chips={rightBot.chips}
+            name={rightBot.name}
+            folded={rightBot.folded}
+          />
+        )}
       </div>
 
-      {/* Player area */}
-      <div className="flex flex-col items-center gap-1">
-        <div className="flex items-center gap-3">
-          <div style={{
-            width: 38, height: 38, borderRadius: '50%', flexShrink: 0,
-            background: 'radial-gradient(circle at 30% 25%, #10b981, #047857)',
-            border: '2.5px solid #34d399',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 0 10px rgba(16,185,129,0.35), 0 4px 14px rgba(0,0,0,0.65)',
-            fontSize: 18, lineHeight: 1,
-          }}>
-            🧑
-          </div>
-          <div className="flex gap-2 drop-shadow-lg">
-            {playerHoleCards.map((c, i) => (
-              <PlayingCard key={`${dealKey}-h${i}`} card={c} size="md" animDelay={i * 150} />
-            ))}
-          </div>
-        </div>
-        <span style={{ fontFamily: 'ui-monospace,monospace', fontWeight: 700, fontSize: 11, color: '#facc15' }}>
-          {fmt(playerChips)}
-        </span>
-        <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-          You
-        </span>
-      </div>
+      {/* Player hero seat */}
+      <PlayerSeat
+        variant="hero"
+        avatarEmoji={HERO_AVATAR.emoji}
+        avatarColor="#34d399"
+        avatarBg={HERO_AVATAR.bg}
+        cards={playerHoleCards}
+        faceDown={false}
+        dealKey={dealKey}
+        seatId="player"
+        chips={playerChips}
+        name="You"
+      />
 
-      {/* Action buttons — hidden while bots are acting, pot is animating, or during result */}
+      {/* Action buttons */}
       {!isResult && !botActing && !potWinAnim && (
         <div className="relative">
           {showRaiseMenu && (

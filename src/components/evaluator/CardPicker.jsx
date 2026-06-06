@@ -1,6 +1,6 @@
 // Grid of all 52 cards for the Hand Evaluator — lets users pick cards for evaluation.
-import PlayingCard from '../shared/PlayingCard';
-import { RANKS, SUITS } from '../../lib/handEvaluator';
+import Card from '../poker/Card';
+import { RANKS, SUITS } from '../../lib/poker/handEvaluator';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const SUIT_IS_RED = { s: false, h: true, d: true, c: false };
@@ -37,7 +37,7 @@ export default function CardPicker({ usedCards, onCardSelect, activeSlot }) {
               const key = `${rank}${suit}`;
               const used = usedSet.has(key);
               return (
-                <PlayingCard
+                <Card
                   key={key}
                   card={{ rank, suit }}
                   size="sm"

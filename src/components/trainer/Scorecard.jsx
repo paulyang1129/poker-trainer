@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
-import PlayingCard from '../shared/PlayingCard';
-import CardBack from '../shared/CardBack';
-import { evaluateBestHand } from '../../lib/handEvaluator';
-import { fmt } from '../../lib/gtoLogic';
+import Card from '../poker/Card';
+import { evaluateBestHand } from '../../lib/poker/handEvaluator';
+import { fmt } from '../../lib/poker/gameState';
 import { getRating } from '../../lib/decisionAnalyzer';
 import RangeGrid from './RangeGrid';
 
@@ -78,13 +77,17 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
               )}
             </div>
             <div className="flex gap-1 flex-wrap items-center">
-              {oppHoleCards.map((c, i) =>
-                oppRevealed
-                  ? <PlayingCard key={`o${i}`} card={c} size="sm" animDelay={i * 150} />
-                  : <CardBack key={`o${i}`} size="sm" />
-              )}
+              {oppHoleCards.map((c, i) => (
+                <Card
+                  key={`o${i}-${oppRevealed}`}
+                  card={oppRevealed ? c : null}
+                  faceDown={!oppRevealed}
+                  size="sm"
+                  animDelay={oppRevealed ? i * 150 : undefined}
+                />
+              ))}
               <span className="text-gray-600 mx-1 text-sm">|</span>
-              {fullBoard.map((c, i) => <PlayingCard key={`b${i}`} card={c} size="sm" />)}
+              {fullBoard.map((c, i) => <Card key={`b${i}`} card={c} size="sm" />)}
             </div>
           </div>
         </div>
@@ -135,9 +138,9 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
               <p className="text-emerald-300 text-sm">{bestHand.desc}</p>
             </div>
             <div className="flex gap-1 flex-wrap items-center">
-              {holeCards.map((c, i) => <PlayingCard key={`h${i}`} card={c} size="sm" />)}
+              {holeCards.map((c, i) => <Card key={`h${i}`} card={c} size="sm" />)}
               <span className="text-gray-600 mx-1 text-sm">|</span>
-              {fullBoard.map((c, i) => <PlayingCard key={`f${i}`} card={c} size="sm" />)}
+              {fullBoard.map((c, i) => <Card key={`f${i}`} card={c} size="sm" />)}
             </div>
           </div>
         </div>

@@ -1,0 +1,73 @@
+// Shared oval poker table — dark-mahogany rail, deep-green felt.
+// Handles the table shell, chip animations, and optional pot display.
+// Both game modes import this; mode-specific content is passed as children.
+import ChipStack, { PokerChip } from './ChipStack';
+import { TABLE, CHIP_GOLD, TABLE_BET_CONTAINER, TABLE_BET_TEXT, POT_LABEL_STYLE } from '../../lib/poker/theme';
+import { fmt } from '../../lib/poker/gameState';
+
+// TableBet — gold chip icon + amount on the felt. Exported for use in children.
+export function TableBet({ amount }) {
+  return (
+    <div style={TABLE_BET_CONTAINER}>
+      <PokerChip rim={CHIP_GOLD.rim} ins={CHIP_GOLD.ins} size={16} />
+      <span style={TABLE_BET_TEXT}>{fmt(amount)}</span>
+    </div>
+  );
+}
+
+// flex: true adds flex-1 min-w-0 so the table expands inside BotPractice's flex row.
+// pot: renders a "Pot" label + ChipStack at the standard center position (top: 104).
+// playerBetAnim / oppBetAnim / potWinAnim: chip fly animation state objects { id, rim, ins }.
+// children: absolutely-positioned content placed inside the table (bets, community cards, etc.)
+export default function PokerTable({
+  flex = false,
+  height = 200,
+  pot = 0,
+  playerBetAnim = null,
+  oppBetAnim = null,
+  potWinAnim = null,
+  children,
+}) {
+  return (
+    <div
+      className={`relative ${flex ? 'flex-1 min-w-0' : 'w-full'}`}
+      style={{
+        height,
+        borderRadius: 100,
+        border: TABLE.border,
+        boxShadow: TABLE.boxShadow,
+        backgroundImage: TABLE.backgroundImage,
+      }}
+    >
+      {children}
+
+      {/* Collected pot — shown at fixed center position when provided */}
+      {pot > 0 && (
+        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 104 }}>
+          <span style={POT_LABEL_STYLE}>Pot</span>
+          <ChipStack amount={pot} size="md" />
+        </div>
+      )}
+
+      {/* Chip flying animations */}
+      {playerBetAnim && (
+        <div key={playerBetAnim.id} className="chip-token chip-fly-player">
+          <PokerChip rim={playerBetAnim.rim} ins={playerBetAnim.ins} size={18} />
+        </div>
+      )}
+      {oppBetAnim && (
+        <div key={oppBetAnim.id} className="chip-token chip-fly-opp">
+          <PokerChip rim={oppBetAnim.rim} ins={oppBetAnim.ins} size={18} />
+        </div>
+      )}
+      {potWinAnim && (
+        <div
+          key={potWinAnim.id}
+          className={`chip-token ${potWinAnim.toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp'}`}
+        >
+          <PokerChip rim={potWinAnim.rim} ins={potWinAnim.ins} size={18} />
+        </div>
+      )}
+    </div>
+  );
+}

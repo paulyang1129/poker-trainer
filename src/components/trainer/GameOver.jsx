@@ -1,4 +1,4 @@
-import { fmt } from '../../lib/gtoLogic';
+import { fmt } from '../../lib/poker/gameState';
 
 export default function GameOver({ playerChips, oppChips, onRebuy }) {
   const playerBroke = playerChips <= 0;
