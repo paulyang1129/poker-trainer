@@ -13,6 +13,7 @@ import {
 import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
 import { evaluateBestHand } from '../../lib/poker/handEvaluator';
 import { HERO_AVATAR } from '../../lib/poker/theme';
+import { loadBotChips, saveBotChips } from '../../lib/storage';
 
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 
@@ -113,9 +114,9 @@ function getBotArrangement(bots) {
 
 export default function BotPractice() {
   const [phase, setPhase]                     = useState('setup');
-  const [botCount, setBotCount]               = useState(2);
+  const [botCount, setBotCount]               = useState(5);
   const [bots, setBots]                       = useState([]);
-  const [playerChips, setPlayerChips]         = useState(STARTING_CHIPS);
+  const [playerChips, setPlayerChips]         = useState(() => loadBotChips().player);
   const [playerHoleCards, setPlayerHoleCards] = useState([]);
   const [fullBoard, setFullBoard]             = useState([]);
   const [pot, setPot]                         = useState(0);
@@ -232,6 +233,7 @@ export default function BotPractice() {
     animateBots(freshBots, finalBots, () => {
       if (activePre.length === 0) {
         const gainedPot = startPot + potAdded;
+        saveBotChips(newPlayerChips + gainedPot);
         setPlayerChips(newPlayerChips + gainedPot);
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -333,6 +335,7 @@ export default function BotPractice() {
     const toPlayer    = won !== false;
 
     const commitResult = () => {
+      saveBotChips(newPlayerChips);
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -453,9 +456,10 @@ export default function BotPractice() {
                 onClick={() => setBotCount(n)}
                 className={`w-12 h-12 rounded-2xl font-bold text-lg border-2 transition-all duration-150 active:scale-95
                   ${botCount === n
-                    ? 'bg-emerald-700 border-emerald-500 text-white shadow-lg shadow-emerald-900/40'
+                    ? 'text-white shadow-lg'
                     : 'bg-white/5 border-white/15 text-gray-400 hover:bg-white/10 hover:text-white'
                   }`}
+                style={botCount === n ? { background: '#c02020', borderColor: '#e03030' } : {}}
               >
                 {n}
               </button>
@@ -485,13 +489,18 @@ export default function BotPractice() {
             onClick={() => {
               const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i));
               setBots(initialBots);
+              saveBotChips(STARTING_CHIPS);
               dealHand(initialBots, STARTING_CHIPS);
             }}
-            className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400
-              text-white font-bold py-4 px-12 rounded-2xl text-base tracking-wide
-              transition-all duration-150 active:scale-95 shadow-lg shadow-emerald-900/40"
+            className="w-full text-white font-bold py-4 text-base tracking-widest uppercase
+              transition-all duration-150 active:scale-95"
+            style={{
+              background: '#e03030',
+              borderRadius: 8,
+              boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+            }}
           >
-            Start Playing ♠
+            ♠ Start Playing
           </button>
         </div>
       </div>
@@ -514,11 +523,15 @@ export default function BotPractice() {
         </div>
         <button
           onClick={() => setPhase('setup')}
-          className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400
-            text-white font-bold py-4 px-10 rounded-2xl text-base
-            transition-all duration-150 active:scale-95 shadow-lg shadow-emerald-900/40"
+          className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest
+            transition-all duration-150 active:scale-95"
+          style={{
+            background: '#e03030',
+            borderRadius: 8,
+            boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+          }}
         >
-          Play Again
+          ♠ Play Again
         </button>
       </div>
     );
@@ -548,7 +561,7 @@ export default function BotPractice() {
       <div className="flex justify-between items-center px-1 h-5">
         {!isResult && (
           <>
-            <span className="text-xs uppercase tracking-[0.2em] text-emerald-400/70 font-semibold">
+            <span className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
               {STREET_LABEL[phase]}
             </span>
             <span className="text-[10px] text-gray-600">
@@ -650,7 +663,7 @@ export default function BotPractice() {
                 {result.won === true ? '🏆' : result.won === false ? '💸' : '🤝'}
               </span>
               <span className={`text-lg font-black tracking-wide ${
-                result.won === true ? 'text-emerald-400' :
+                result.won === true ? 'text-yellow-400' :
                 result.won === false ? 'text-red-400' : 'text-yellow-400'
               }`}>
                 {result.message}

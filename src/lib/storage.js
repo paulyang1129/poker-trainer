@@ -53,30 +53,24 @@ export function resetStats() {
   return defaults();
 }
 
-// ── Chip persistence ─────────────────────────────────────────────────────────
+// ── Bot Practice chip persistence (separate from Trainer) ────────────────────
 
-const CHIPS_KEY = 'poker-trainer-chips';
-const defaultChips = () => ({ player: 1_000_000, opp: 1_000_000 });
+const BOT_CHIPS_KEY = 'poker-trainer-botpractice-chips';
 
-export function loadChips() {
+export function loadBotChips() {
   try {
-    const raw = localStorage.getItem(CHIPS_KEY);
-    if (!raw) return defaultChips();
+    const raw = localStorage.getItem(BOT_CHIPS_KEY);
+    if (!raw) return { player: 1_000_000 };
     const p = JSON.parse(raw);
-    return { player: p.player ?? 1_000_000, opp: p.opp ?? 1_000_000 };
+    return { player: p.player ?? 1_000_000 };
   } catch {
-    return defaultChips();
+    return { player: 1_000_000 };
   }
 }
 
-export function saveChips(player, opp) {
+export function saveBotChips(player) {
   try {
-    localStorage.setItem(CHIPS_KEY, JSON.stringify({ player, opp }));
-    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, opp } }));
+    localStorage.setItem(BOT_CHIPS_KEY, JSON.stringify({ player }));
+    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player } }));
   } catch {}
-}
-
-export function resetChips() {
-  try { localStorage.removeItem(CHIPS_KEY); } catch {}
-  return defaultChips();
 }

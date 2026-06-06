@@ -10,14 +10,14 @@ import GameOver from './GameOver';
 import Scorecard from './Scorecard';
 import StatsPanel from './StatsPanel';
 import {
-  STREETS, STREET_LABEL,
+  STREETS, STREET_LABEL, STARTING_CHIPS,
   getOppAction, getOppRaiseResponse, compareHands,
   BIG_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
 } from '../../lib/poker/gameState';
 import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
 import { evaluateBestHand } from '../../lib/poker/handEvaluator';
 import { evaluateDecision } from '../../lib/decisionAnalyzer';
-import { loadStats, recordHand, loadChips, saveChips, resetChips } from '../../lib/storage';
+import { loadStats, recordHand } from '../../lib/storage';
 
 // ── Bot style options (DealMeIn-specific — includes the "Random" meta-option) ──
 
@@ -256,8 +256,8 @@ export default function DealMeIn() {
   const [playerName, setPlayerName]       = useState(() => localStorage.getItem('playerName') || '');
   const [showSettings, setShowSettings]   = useState(false);
 
-  const [playerChips, setPlayerChips] = useState(() => loadChips().player);
-  const [oppChips, setOppChips]       = useState(() => loadChips().opp);
+  const [playerChips, setPlayerChips] = useState(STARTING_CHIPS);
+  const [oppChips, setOppChips]       = useState(STARTING_CHIPS);
   const [pot, setPot]                 = useState(0);
   const [playerSB, setPlayerSB]       = useState(0);
   const [oppSB, setOppSB]             = useState(0);
@@ -305,7 +305,7 @@ export default function DealMeIn() {
       }
     }
 
-    const delta = finalP - loadChips().player;
+    const delta = finalP - pChips;
 
     setPot(currentPot);
     setPlayerSB(0);
@@ -314,7 +314,6 @@ export default function DealMeIn() {
     setOppChips(finalO);
     setHandOutcome(outcome);
     setChipDelta(delta);
-    saveChips(finalP, finalO);
     setStats(recordHand(allDecisions));
 
     const toPlayer  = outcome === 'win' || outcome === 'opp-folded';
@@ -379,7 +378,8 @@ export default function DealMeIn() {
     const oppHole    = [deck[2], deck[3]];
     const board      = [deck[4], deck[5], deck[6], deck[7], deck[8]];
 
-    const { player: pChips, opp: oChips } = loadChips();
+    const pChips = playerChips;
+    const oChips = oppChips;
     const startPot  = BIG_BLIND * 2;
     const newP      = pChips - BIG_BLIND;
     const newO      = oChips - BIG_BLIND;
@@ -489,9 +489,8 @@ export default function DealMeIn() {
   };
 
   const handleRebuy = () => {
-    const chips = resetChips();
-    setPlayerChips(chips.player);
-    setOppChips(chips.opp);
+    setPlayerChips(STARTING_CHIPS);
+    setOppChips(STARTING_CHIPS);
     setPhase('idle');
     setGame(null);
     setDecisions([]);

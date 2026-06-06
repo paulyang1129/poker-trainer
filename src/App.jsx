@@ -5,7 +5,7 @@ import HandResult from './components/evaluator/HandResult';
 import DealMeIn from './components/trainer/DealMeIn';
 import BotPractice from './components/botpractice/BotPractice';
 import { evaluateBestHand } from './lib/poker/handEvaluator';
-import { loadChips } from './lib/storage';
+import { loadBotChips } from './lib/storage';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -177,7 +177,7 @@ function HandEvaluator() {
 
 export default function App() {
   const [tab, setTab] = useState('trainer');
-  const [headerChips, setHeaderChips] = useState(() => loadChips().player);
+  const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
 
   const playerName   = localStorage.getItem('playerName')   || 'Player';
   const playerAvatar = localStorage.getItem('playerAvatar') || 'fox';
@@ -185,14 +185,14 @@ export default function App() {
 
   // Keep header chip count in sync when DealMeIn updates chips via storage.js event
   useEffect(() => {
-    const handler = (e) => setHeaderChips(e.detail?.player ?? loadChips().player);
+    const handler = (e) => setHeaderChips(e.detail?.player ?? loadBotChips().player);
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
   }, []);
 
   const handleTabChange = (id) => {
     setTab(id);
-    setHeaderChips(loadChips().player);
+    setHeaderChips(loadBotChips().player);
   };
 
   const avatarBg   = AVATAR_BG[playerAvatar]   || AVATAR_BG.fox;
