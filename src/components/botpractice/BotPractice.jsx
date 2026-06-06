@@ -14,7 +14,7 @@ import { evaluateBestHand } from '../../lib/handEvaluator';
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
 const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
-const STARTING_CHIPS = BIG_BLIND * 20;
+const STARTING_CHIPS = 1_000_000;
 const BOT_ACTION_DELAY = 420; // ms between each bot's action reveal
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -239,6 +239,8 @@ export default function BotPractice() {
   const [showRaiseMenu, setShowRaiseMenu]     = useState(false);
   const [result, setResult]                   = useState(null);
   const [revealed, setRevealed]               = useState(false);
+  // Tracks only chips from previous streets (so the ChipStack stays stable while bots bet)
+  const [streetPot, setStreetPot]             = useState(0);
 
   // Bot action animation: reveal one bot at a time
   const [botActing, setBotActing]             = useState(false);
@@ -351,6 +353,7 @@ export default function BotPractice() {
     setPlayerHoleCards(pCards);
     setFullBoard(community);
     setPot(startPot);
+    setStreetPot(0);
     setTableBet(0);
     setPlayerStreetBet(BIG_BLIND);
     setRevealed(false);
@@ -388,6 +391,7 @@ export default function BotPractice() {
     // Show street transition immediately, then animate bot actions
     setBots(resetBots);
     setPot(newPot);
+    setStreetPot(newPot);
     setTableBet(0);
     setPlayerStreetBet(0);
     setPlayerChips(newPlayerChips);
@@ -474,6 +478,7 @@ export default function BotPractice() {
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0);
+      setStreetPot(0);
       setTableBet(0);
       setPlayerStreetBet(0);
       setPotWinAnim(null);
@@ -559,6 +564,7 @@ export default function BotPractice() {
 
         setBots(resetBots);
         setPot(finalPot);
+        setStreetPot(finalPot);
         setPlayerChips(newPlayerChips);
         setTableBet(0);
         setPlayerStreetBet(0);
@@ -673,7 +679,7 @@ export default function BotPractice() {
   const isResult = phase === 'result';
   const { topRow, leftBot, rightBot } = getBotArrangement(bots);
   const totalBotBets = bots.reduce((s, b) => s + b.streetBet, 0);
-  const collectedPot = Math.max(0, pot - playerStreetBet - totalBotBets);
+  const collectedPot = streetPot; // chips from previous streets only, stable during current betting
 
   const communityDelay = (i) => {
     if (isResult) return undefined;
