@@ -147,9 +147,7 @@ function BotSeatTop({ bot, revealed, dealKey }) {
       </span>
       {bot.folded
         ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700, letterSpacing: '0.06em' }}>FOLD</span>
-        : bot.streetBet > 0
-          ? <span style={{ fontSize: 8, color: '#fb923c', fontWeight: 700 }}>↑{fmt(bot.streetBet)}</span>
-          : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
+        : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
       }
     </div>
   );
@@ -194,9 +192,7 @@ function BotSeatSide({ bot, revealed, dealKey }) {
       </span>
       {bot.folded
         ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700 }}>FOLD</span>
-        : bot.streetBet > 0
-          ? <span style={{ fontSize: 8, color: '#fb923c', fontWeight: 700 }}>↑{fmt(bot.streetBet)}</span>
-          : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
+        : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
       }
     </div>
   );
@@ -678,8 +674,12 @@ export default function BotPractice() {
 
   const isResult = phase === 'result';
   const { topRow, leftBot, rightBot } = getBotArrangement(bots);
-  const totalBotBets = bots.reduce((s, b) => s + b.streetBet, 0);
   const collectedPot = streetPot; // chips from previous streets only, stable during current betting
+  // Horizontal positions for top-row bot chips on the felt; compressed inward when side bots are present
+  const hasSideBots = leftBot !== null || rightBot !== null;
+  const topXPositions = hasSideBots
+    ? ({ 2: ['36%', '64%'], 3: ['28%', '50%', '72%'] }[topRow.length] || ['50%'])
+    : ({ 1: ['50%'], 2: ['33%', '67%'], 3: ['22%', '50%', '78%'] }[topRow.length] || ['50%']);
 
   const communityDelay = (i) => {
     if (isResult) return undefined;
@@ -738,10 +738,24 @@ export default function BotPractice() {
             ].join(', '),
           }}
         >
-          {/* Total bot bets on felt */}
-          {!isResult && totalBotBets > 0 && (
-            <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 22 }}>
-              <TableBet amount={totalBotBets} />
+          {/* Per-bot chip stacks on the felt */}
+          {!isResult && topRow.map((bot, i) =>
+            bot.streetBet > 0 && !bot.folded ? (
+              <div key={`chip-${bot.id}`} className="absolute"
+                style={{ left: topXPositions[i], top: 16, transform: 'translateX(-50%)' }}
+              >
+                <ChipStack amount={bot.streetBet} size="sm" />
+              </div>
+            ) : null
+          )}
+          {!isResult && leftBot && !leftBot.folded && leftBot.streetBet > 0 && (
+            <div className="absolute" style={{ left: '7%', top: 16 }}>
+              <ChipStack amount={leftBot.streetBet} size="sm" />
+            </div>
+          )}
+          {!isResult && rightBot && !rightBot.folded && rightBot.streetBet > 0 && (
+            <div className="absolute" style={{ right: '7%', top: 16 }}>
+              <ChipStack amount={rightBot.streetBet} size="sm" />
             </div>
           )}
 
