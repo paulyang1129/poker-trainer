@@ -759,16 +759,14 @@ export default function BotPractice() {
             </div>
           )}
 
-          {/* Community cards */}
-          <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
-            {[0, 1, 2, 3, 4].map(i => {
-              const isRev = i < visibleBoard.length;
-              const animKey = `${dealKey}-c${i}-${isRev ? 'r' : 'h'}`;
-              return isRev
-                ? <PlayingCard key={animKey} card={fullBoard[i]} size="sm" animDelay={communityDelay(i)} />
-                : <CardBack key={animKey} size="sm" />;
-            })}
-          </div>
+          {/* Community cards — only rendered once actually dealt (none on preflop) */}
+          {visibleBoard.length > 0 && (
+            <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
+              {visibleBoard.map((card, i) => (
+                <PlayingCard key={`${dealKey}-c${i}`} card={card} size="sm" animDelay={communityDelay(i)} />
+              ))}
+            </div>
+          )}
 
           {/* Collected pot (chips from previous streets only) */}
           {collectedPot > 0 && !isResult && (
