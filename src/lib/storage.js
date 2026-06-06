@@ -70,7 +70,10 @@ export function loadChips() {
 }
 
 export function saveChips(player, opp) {
-  try { localStorage.setItem(CHIPS_KEY, JSON.stringify({ player, opp })); } catch {}
+  try {
+    localStorage.setItem(CHIPS_KEY, JSON.stringify({ player, opp }));
+    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, opp } }));
+  } catch {}
 }
 
 export function resetChips() {

@@ -525,11 +525,11 @@ export default function DealMeIn() {
               <button
                 onClick={() => setShowSettings(s => !s)}
                 title="Settings"
-                className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-150
-                  ${showSettings
-                    ? 'bg-emerald-700/40 text-emerald-300 border border-emerald-600/40'
-                    : 'bg-white/[0.06] text-gray-500 border border-white/10 hover:text-gray-300 hover:bg-white/10'
-                  }`}
+                className="w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-150 border"
+                style={showSettings
+                  ? { background: 'rgba(224,48,48,0.15)', color: '#ff7070', borderColor: 'rgba(224,48,48,0.4)' }
+                  : { background: 'rgba(255,255,255,0.06)', color: '#6b7280', borderColor: 'rgba(255,255,255,0.1)' }
+                }
               >
                 <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="3"/>
@@ -618,11 +618,16 @@ export default function DealMeIn() {
           </div>
           <button
             onClick={dealHand}
-            className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400
-              text-white font-bold py-4 px-12 rounded-2xl text-base tracking-wide
-              transition-all duration-150 active:scale-95 shadow-lg shadow-emerald-900/40"
+            className="w-full text-white font-bold py-4 text-base tracking-widest
+              transition-all duration-150 active:scale-95 uppercase"
+            style={{
+              background: '#e03030',
+              borderRadius: 8,
+              letterSpacing: '0.12em',
+              boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+            }}
           >
-            Deal Hand ♠
+            ♠ Deal Hand
           </button>
         </div>
       </div>
@@ -683,7 +688,10 @@ export default function DealMeIn() {
     <div className="space-y-1.5">
       {/* Street label + position badge */}
       <div className="flex justify-between items-center px-1">
-        <span className="text-xs uppercase tracking-[0.2em] text-emerald-400/70 font-semibold">
+        <span
+          className="text-xs uppercase tracking-[0.2em] font-semibold"
+          style={{ color: 'rgba(240,165,0,0.85)' }}
+        >
           {STREET_LABEL[phase]}
         </span>
         <PositionBadge position={game.position} />

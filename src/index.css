@@ -8,7 +8,12 @@
 
 :root {
   /* Page / app shell */
-  --page-bg:            #0a1510;
+  --page-bg:            #0d0d0f;
+  /* Brand palette */
+  --brand-red:          #e03030;
+  --brand-gold:         #f0a500;
+  --surface-hud:        #111114;
+  --border-hud:         #1a1a22;
 
   /* Felt */
   --felt-100:           #2a8a52;
@@ -80,6 +85,16 @@ body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  background-color: #0d0d0f;
+  color: #fff;
+  /* Subtle diagonal noise pattern — barely-visible felt texture */
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0px,
+    transparent 3px,
+    rgba(255,255,255,0.006) 3px,
+    rgba(255,255,255,0.006) 4px
+  );
 }
 
 /* ── Raise popup / range-grid expand ──────────────────────────────────────── */

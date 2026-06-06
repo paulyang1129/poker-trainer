@@ -1,9 +1,9 @@
 import { resetStats } from '../../lib/storage';
 
-const STREET_LABEL = { preflop: 'Pre', flop: 'Flop', turn: 'Turn', river: 'River' };
+const STREET_LABEL = { preflop: 'PREFLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER' };
 
 function pct(correct, total) {
-  return total === 0 ? '—' : `${Math.round((correct / total) * 100)}%`;
+  return total === 0 ? null : Math.round((correct / total) * 100);
 }
 
 export default function StatsPanel({ stats, onReset }) {
@@ -11,61 +11,134 @@ export default function StatsPanel({ stats, onReset }) {
 
   if (totalHands === 0) {
     return (
-      <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-center">
-        <p className="text-gray-500 text-sm">No sessions yet — play your first hand!</p>
+      <div
+        className="p-5 text-center"
+        style={{ background: '#111114', border: '1px solid #1a1a22', borderRadius: 10 }}
+      >
+        <p style={{ color: '#444', fontSize: 13 }}>No sessions yet — play your first hand!</p>
       </div>
     );
   }
 
-  const overallPct = pct(correctDecisions, totalDecisions);
-  const trend = recentHands.slice(0, 5).map(h =>
-    h.total > 0 ? Math.round((h.correct / h.total) * 100) : 0
-  );
+  const overallRaw = pct(correctDecisions, totalDecisions);
+  const overallStr = overallRaw !== null ? `${overallRaw}%` : '—';
+  const recentSlice = recentHands.slice(0, 5);
 
   return (
-    <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
+    <div style={{ background: '#111114', border: '1px solid #1a1a22', borderRadius: 10 }} className="p-4 space-y-4">
+
+      {/* Section header */}
       <div className="flex items-center justify-between">
-        <h3 className="text-xs uppercase tracking-widest text-gray-500">Your Progress</h3>
+        <h3
+          className="uppercase"
+          style={{ fontSize: 10, color: '#e03030', letterSpacing: '0.22em', fontWeight: 700 }}
+        >
+          Performance
+        </h3>
         <button
           onClick={() => { onReset(resetStats()); }}
-          className="text-[10px] text-gray-600 hover:text-red-400 transition-colors"
+          className="transition-colors hover:text-red-400"
+          style={{ fontSize: 10, color: '#3a3a42' }}
         >
           reset
         </button>
       </div>
 
       {/* Overall accuracy */}
-      <div className="flex items-center gap-4">
+      <div className="flex items-end gap-4">
         <div>
-          <p className="text-3xl font-extrabold text-white">{overallPct}</p>
-          <p className="text-xs text-gray-500 mt-0.5">overall accuracy</p>
+          <p
+            style={{
+              fontSize: 40,
+              fontWeight: 800,
+              color: '#fff',
+              lineHeight: 1,
+              fontVariantNumeric: 'tabular-nums',
+              fontFamily: "'Barlow Condensed', sans-serif",
+            }}
+          >
+            {overallStr}
+          </p>
+          <p
+            className="uppercase mt-1"
+            style={{ fontSize: 9, color: '#444', letterSpacing: '0.18em' }}
+          >
+            overall accuracy
+          </p>
         </div>
-        <div className="text-xs text-gray-600 space-y-0.5">
-          <p>{totalHands} hand{totalHands !== 1 ? 's' : ''} played</p>
-          <p>{correctDecisions}/{totalDecisions} correct decisions</p>
+        <div className="pb-1" style={{ color: '#3a3a42', fontSize: 11 }}>
+          <p>{totalHands} hand{totalHands !== 1 ? 's' : ''}</p>
+          <p style={{ marginTop: 2 }}>{correctDecisions}/{totalDecisions} correct</p>
         </div>
       </div>
 
-      {/* By street */}
-      <div className="grid grid-cols-4 gap-2">
-        {Object.entries(byStreet).map(([street, { correct, total }]) => (
-          <div key={street} className="bg-white/5 rounded-lg p-2 text-center">
-            <p className="text-white font-bold text-sm">{pct(correct, total)}</p>
-            <p className="text-gray-600 text-[9px] uppercase tracking-wider mt-0.5">
-              {STREET_LABEL[street]}
-            </p>
-          </div>
-        ))}
+      {/* By-street dashboard tiles */}
+      <div className="grid grid-cols-4 gap-1.5">
+        {Object.entries(byStreet).map(([street, { correct, total }]) => {
+          const p = pct(correct, total);
+          const accentColor = p === null ? '#2a2a32' : p >= 70 ? '#e03030' : p >= 50 ? '#f0a500' : '#374151';
+          return (
+            <div
+              key={street}
+              className="py-2.5 px-1 text-center"
+              style={{
+                background: '#0d0d0f',
+                borderTop: `2px solid ${accentColor}`,
+                border: `1px solid #1a1a22`,
+                borderTopColor: accentColor,
+                borderRadius: '0 0 6px 6px',
+              }}
+            >
+              <p
+                style={{
+                  fontSize: 19,
+                  fontWeight: 800,
+                  color: '#fff',
+                  lineHeight: 1,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {p !== null ? `${p}%` : '—'}
+              </p>
+              <p
+                className="uppercase mt-1"
+                style={{ fontSize: 8, color: '#444', letterSpacing: '0.12em' }}
+              >
+                {STREET_LABEL[street]}
+              </p>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Recent trend sparkline */}
-      {trend.length > 1 && (
-        <div className="space-y-1">
-          <p className="text-[10px] text-gray-600 uppercase tracking-wider">Last {trend.length} hands</p>
-          <div className="flex items-end gap-1 h-8">
-            {trend.reverse().map((v, i) => (
-              <div key={i} className="flex-1 rounded-sm bg-emerald-500/60" style={{ height: `${Math.max(v, 5)}%` }} />
-            ))}
+      {/* Last N hands — W/L result chips */}
+      {recentSlice.length > 0 && (
+        <div className="space-y-2">
+          <p className="uppercase" style={{ fontSize: 9, color: '#3a3a42', letterSpacing: '0.18em' }}>
+            Last {recentSlice.length} hands
+          </p>
+          <div className="flex items-center gap-1.5">
+            {[...recentSlice].reverse().map((h, i) => {
+              const p = h.total > 0 ? Math.round((h.correct / h.total) * 100) : 0;
+              const win = p >= 65;
+              return (
+                <span
+                  key={i}
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '3px 8px',
+                    borderRadius: 4,
+                    background: win ? '#e03030' : '#181820',
+                    color: win ? '#fff' : '#444',
+                    border: `1px solid ${win ? 'rgba(224,48,48,0.5)' : '#2a2a32'}`,
+                    letterSpacing: '0.06em',
+                  }}
+                >
+                  {win ? 'W' : 'L'}
+                </span>
+              );
+            })}
           </div>
         </div>
       )}

@@ -25,7 +25,7 @@ export default function HandResult({ result, cardCount }) {
           <span className="text-2xl">{SCORE_EMOJI[result.score]}</span>
           <h2 className="text-2xl font-extrabold tracking-wide text-white">{result.name}</h2>
         </div>
-        <p className="text-sm text-emerald-300">{result.desc}</p>
+        <p className="text-sm font-medium" style={{ color: '#f0a500' }}>{result.desc}</p>
         {result.partial && remaining > 0 && (
           <p className="text-[11px] text-yellow-500/70 mt-1">
             +{remaining} card{remaining !== 1 ? 's' : ''} for full evaluation

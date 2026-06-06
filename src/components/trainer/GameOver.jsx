@@ -17,13 +17,13 @@ export default function GameOver({ playerChips, oppChips, onRebuy }) {
       <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2 text-left max-w-xs mx-auto">
         <div className="flex justify-between text-sm">
           <span className="text-gray-400">Your chips</span>
-          <span className={`font-bold ${playerBroke ? 'text-red-400' : 'text-emerald-400'}`}>
+          <span className="font-bold" style={{ color: playerBroke ? '#ef4444' : '#f0a500' }}>
             {fmt(Math.max(0, playerChips))}
           </span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="text-gray-400">Opponent chips</span>
-          <span className={`font-bold ${!playerBroke ? 'text-red-400' : 'text-emerald-400'}`}>
+          <span className="font-bold" style={{ color: !playerBroke ? '#ef4444' : '#f0a500' }}>
             {fmt(Math.max(0, oppChips))}
           </span>
         </div>
@@ -31,11 +31,16 @@ export default function GameOver({ playerChips, oppChips, onRebuy }) {
 
       <button
         onClick={onRebuy}
-        className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400
-          text-white font-bold py-4 px-10 rounded-2xl text-base tracking-wide
-          transition-all duration-150 active:scale-95 shadow-lg shadow-emerald-900/40"
+        className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest
+          transition-all duration-150 active:scale-95"
+        style={{
+          background: '#e03030',
+          borderRadius: 8,
+          letterSpacing: '0.1em',
+          boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+        }}
       >
-        Rebuy — 1,000,000 chips ♠
+        ♠ Rebuy — 1,000,000 Chips
       </button>
     </div>
   );

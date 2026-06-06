@@ -29,8 +29,9 @@ export default function DecisionFeedback({ decision }) {
             <span className={`text-[11px] font-bold ${rating.colorClass}`}>
               {rating.icon} {rating.label}
             </span>
-            <span className={`text-[11px] font-mono font-bold tabular-nums
-              ${evDelta < 0 ? 'text-red-400' : 'text-emerald-400'}`}
+            <span
+              className="text-[11px] font-mono font-bold tabular-nums"
+              style={{ color: evDelta < 0 ? '#ef4444' : '#f0a500' }}
             >
               {fmtEV(evDelta)}
             </span>

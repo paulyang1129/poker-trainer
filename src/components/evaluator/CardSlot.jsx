@@ -21,8 +21,9 @@ export default function CardSlot({ card, isActive, onClick }) {
       className={`w-16 h-24 rounded-lg border-2 border-dashed flex items-center justify-center cursor-pointer transition-all duration-200 flex-shrink-0
         ${isActive
           ? 'border-yellow-400 bg-yellow-400/10 shadow-[0_0_16px_rgba(250,204,21,0.45)] scale-105'
-          : 'border-emerald-600/60 bg-black/20 hover:border-emerald-400/80 hover:bg-black/30'
+          : 'bg-black/20 hover:bg-black/30'
         }`}
+      style={!isActive ? { borderColor: 'rgba(52,52,60,0.9)' } : undefined}
     >
       {isActive && <span className="text-yellow-400 text-3xl font-thin">+</span>}
     </div>

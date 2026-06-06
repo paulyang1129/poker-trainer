@@ -35,12 +35,12 @@ const BTN = {
   raise: {
     label: 'Raise', sub: 'bet more',
     style: {
-      background: 'linear-gradient(170deg, #064e3b 0%, #059669 45%, #064e3b 100%)',
-      border: '1px solid rgba(52,211,153,0.4)',
-      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12), 0 4px 18px rgba(5,150,105,0.45)',
+      background: 'linear-gradient(170deg, #78350f 0%, #d97706 45%, #78350f 100%)',
+      border: '1px solid rgba(251,191,36,0.4)',
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12), 0 4px 18px rgba(217,119,6,0.45)',
     },
     hoverCls: 'hover:brightness-125',
-    textColor: '#6ee7b7', subColor: '#34d399',
+    textColor: '#fcd34d', subColor: '#fbbf24',
   },
 };
 

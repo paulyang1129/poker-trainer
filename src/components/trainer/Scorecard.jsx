@@ -103,7 +103,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             </div>
             <div className="border-l border-white/10 pl-4 text-left">
               <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">EV vs Optimal</p>
-              <p className={`text-2xl font-extrabold tabular-nums ${totalEV < 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+              <p className="text-2xl font-extrabold tabular-nums" style={{ color: totalEV < 0 ? '#ef4444' : '#f0a500' }}>
                 {fmtEV(totalEV)}
               </p>
               <p className="text-[10px] text-gray-500 mt-0.5">{correct}/{total} correct decisions</p>
@@ -121,8 +121,8 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           </div>
           <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-400 transition-all duration-700"
-              style={{ width: `${pct}%` }}
+              className="h-full rounded-full transition-all duration-700"
+              style={{ background: 'linear-gradient(90deg, #c02020, #e03030)', width: `${pct}%` }}
             />
           </div>
         </div>
@@ -172,8 +172,10 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className={`text-[11px] font-bold ${r.colorClass}`}>{r.label}</span>
-                    <span className={`text-[11px] font-mono font-bold tabular-nums
-                      ${(d.evDelta ?? 0) < 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                    <span
+                      className="text-[11px] font-mono font-bold tabular-nums"
+                      style={{ color: (d.evDelta ?? 0) < 0 ? '#ef4444' : '#f0a500' }}
+                    >
                       {evStr}
                     </span>
                   </div>
@@ -202,10 +204,16 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
       {/* Deal again */}
       <button
         onClick={onDealAgain}
-        className="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-4 rounded-2xl
-          transition-all duration-150 tracking-wide text-sm active:scale-98"
+        className="w-full text-white font-bold py-4 uppercase tracking-widest text-sm
+          transition-all duration-150 active:scale-95"
+        style={{
+          background: '#e03030',
+          borderRadius: 8,
+          letterSpacing: '0.12em',
+          boxShadow: '0 4px 16px rgba(224,48,48,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
+        }}
       >
-        Deal Again ♠
+        ♠ Deal Again
       </button>
     </div>
   );
