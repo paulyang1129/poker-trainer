@@ -902,19 +902,21 @@ export default function BotPractice() {
       />
 
       {/* Action buttons or all-in indicator */}
-      {!isResult && !botActing && !potWinAnim && (
+      {!isResult && (
         playerChips <= 0 ? (
-          <div className="flex justify-center py-3">
-            <span
-              className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
-              style={{ color: '#f0a500', borderColor: 'rgba(240,165,0,0.3)', background: 'rgba(240,165,0,0.08)' }}
-            >
-              All-In — running it out…
-            </span>
-          </div>
+          !botActing && !potWinAnim && (
+            <div className="flex justify-center py-3">
+              <span
+                className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
+                style={{ color: '#f0a500', borderColor: 'rgba(240,165,0,0.3)', background: 'rgba(240,165,0,0.08)' }}
+              >
+                All-In — running it out…
+              </span>
+            </div>
+          )
         ) : (
           <div className="relative">
-            {showRaiseMenu && (
+            {showRaiseMenu && !botActing && !potWinAnim && (
               <RaiseMenu
                 pot={pot}
                 playerSB={playerStreetBet}
@@ -926,7 +928,7 @@ export default function BotPractice() {
             )}
             <ActionButtons
               onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-              disabled={false}
+              disabled={botActing || !!potWinAnim}
               toCall={toCall}
             />
           </div>
