@@ -5,7 +5,9 @@ import { fmt, BIG_BLIND } from '../../lib/poker/gameState';
 export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, onCancel }) {
   const facingBet = oppSB > playerSB;
   const maxTotal  = playerChips + playerSB;
-  const minTotal  = Math.min(playerSB + BIG_BLIND * 2, maxTotal);
+  // Min raise = call amount + last raise increment (which is at least 1 BB).
+  const lastIncrement = facingBet ? oppSB - playerSB : BIG_BLIND;
+  const minTotal = Math.min(oppSB + Math.max(lastIncrement, BIG_BLIND), maxTotal);
 
   const [custom, setCustom]     = useState(minTotal);
   const [inputVal, setInputVal] = useState(String(minTotal - playerSB));

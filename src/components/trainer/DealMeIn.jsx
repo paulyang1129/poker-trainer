@@ -12,7 +12,7 @@ import StatsPanel from './StatsPanel';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS,
   getOppAction, getOppRaiseResponse, compareHands,
-  BIG_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
+  BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
 } from '../../lib/poker/gameState';
 import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
 import { evaluateBestHand } from '../../lib/poker/handEvaluator';
@@ -269,6 +269,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [oppBetAnim, setOppBetAnim]               = useState(null);
   const [potWinAnim, setPotWinAnim]     = useState(null);
   const [outgoingBets, setOutgoingBets] = useState(null);
+  // When player is BB, they act first on every post-flop street.
+  const [playerActedFirst, setPlayerActedFirst] = useState(false);
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -345,30 +347,45 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
     const nextStreet = STREETS[nextIdx];
     const newBoard   = getBoardAtStreet(game.board, nextStreet);
-    const botStyle   = BOT_STYLES[activeStyle] || BOT_STYLES.gto;
-    const oppAct     = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx, botStyle);
 
-    let nextO = oChips, nextOSB = 0, nextPot = currentPot;
-    if (oppAct.action === 'bet') {
-      nextO   = oChips - oppAct.amount;
-      nextOSB = oppAct.amount;
-      nextPot = currentPot + oppAct.amount;
-      setTimeout(() => triggerOppBet(oppAct.amount), 620);
+    if (game.position === 'BB') {
+      // Player is out of position post-flop — player acts first, bot responds later.
+      setPlayerChips(pChips);
+      setOppChips(oChips);
+      setPot(currentPot);
+      setPlayerSB(0);
+      setOppSB(0);
+      setOppAction(null);
+      setPlayerActedFirst(true);
+      setPhase(nextStreet);
+    } else {
+      // Bot (BB) is out of position — bot acts first (original behavior).
+      const botStyle = BOT_STYLES[activeStyle] || BOT_STYLES.gto;
+      const oppAct   = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx, botStyle);
+
+      let nextO = oChips, nextOSB = 0, nextPot = currentPot;
+      if (oppAct.action === 'bet') {
+        nextO   = oChips - oppAct.amount;
+        nextOSB = oppAct.amount;
+        nextPot = currentPot + oppAct.amount;
+        setTimeout(() => triggerOppBet(oppAct.amount), 620);
+      }
+
+      if (nextStreet === 'flop') {
+        setOppGameCtx(prev => ({ ...prev, flopCbetMade: oppAct.cbetMade ?? false }));
+      } else if (nextStreet === 'turn') {
+        setOppGameCtx(prev => ({ ...prev, turnHadDraw: oppAct.hadDraw ?? false }));
+      }
+
+      setPlayerChips(pChips);
+      setOppChips(nextO);
+      setPot(nextPot);
+      setPlayerSB(0);
+      setOppSB(nextOSB);
+      setOppAction(oppAct);
+      setPlayerActedFirst(false);
+      setPhase(nextStreet);
     }
-
-    if (nextStreet === 'flop') {
-      setOppGameCtx(prev => ({ ...prev, flopCbetMade: oppAct.cbetMade ?? false }));
-    } else if (nextStreet === 'turn') {
-      setOppGameCtx(prev => ({ ...prev, turnHadDraw: oppAct.hadDraw ?? false }));
-    }
-
-    setPlayerChips(pChips);
-    setOppChips(nextO);
-    setPot(nextPot);
-    setPlayerSB(0);
-    setOppSB(nextOSB);
-    setOppAction(oppAct);
-    setPhase(nextStreet);
   };
 
   const dealHand = () => {
@@ -385,25 +402,35 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
     const pChips = playerChips;
     const oChips = oppChips;
-    const startPot  = BIG_BLIND * 2;
-    const newP      = pChips - BIG_BLIND;
-    const newO      = oChips - BIG_BLIND;
-    const playerPos = Math.random() > 0.5 ? 'BTN' : 'BB';
+    const playerPos   = Math.random() > 0.5 ? 'BTN' : 'BB';
+    // In HU: BTN = SB posts 500, BB posts 1000.
+    const playerBlind = playerPos === 'BTN' ? SMALL_BLIND : BIG_BLIND;
+    const oppBlind    = playerPos === 'BTN' ? BIG_BLIND   : SMALL_BLIND;
+    const startPot    = BIG_BLIND + SMALL_BLIND;
+    const newP        = pChips - playerBlind;
+    const newO        = oChips - oppBlind;
 
     const oppAct = getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
+    // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they
+    // limp (call the BB), so we add the call difference to the pot.
     let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
     if (oppAct.action === 'bet') {
-      const extra = oppAct.amount - BIG_BLIND;
+      const extra = oppAct.amount - oppBlind;
       finalOSB = oppAct.amount;
       finalO   = newO - extra;
       finalPot = startPot + extra;
+    } else if (oppBlind === SMALL_BLIND) {
+      // Opp posted SB and limped — they call the BB.
+      const limpExtra = BIG_BLIND - SMALL_BLIND;
+      finalPot = startPot + limpExtra;
+      finalO   = newO - limpExtra;
     }
 
     setOppGameCtx({ didRaisePreflop: oppAct.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
     setPlayerChips(newP);
     setOppChips(finalO);
     setPot(finalPot);
-    setPlayerSB(BIG_BLIND);
+    setPlayerSB(playerBlind);
     setOppSB(finalOSB);
     setOppAction(oppAct);
     setShowRaiseMenu(false);
@@ -411,6 +438,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setChipDelta(0);
     setDecisions([]);
     setOutgoingBets(null);
+    setPlayerActedFirst(false);
     setDealKey(k => k + 1);
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
@@ -428,7 +456,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       newPot = 0;
     } else if (action === 'call' && toCall > 0) {
       const actual    = Math.min(toCall, playerChips);
-      const oppRefund = toCall - actual; // > 0 when player is all-in
+      const oppRefund = toCall - actual;
       newP   = playerChips - actual;
       newO   = oppChips + oppRefund;
       newPot = pot + actual - oppRefund;
@@ -444,8 +472,50 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
 
-    if (action === 'fold' || isLast) {
-      finishHand(action === 'fold', false, newPot, newP, newO, newDec);
+    if (action === 'fold') {
+      finishHand(true, false, newPot, newP, newO, newDec);
+      return;
+    }
+
+    // Player-first mode (player is BB): player just checked — now let bot act on same street.
+    if (playerActedFirst && toCall === 0) {
+      const botStyle = BOT_STYLES[activeStyle] || BOT_STYLES.gto;
+      const oppAct   = getOppAction(phase, game.oppHoleCards, board, newPot, oppGameCtx, botStyle);
+
+      if (phase === 'flop') {
+        setOppGameCtx(prev => ({ ...prev, flopCbetMade: oppAct.cbetMade ?? false }));
+      } else if (phase === 'turn') {
+        setOppGameCtx(prev => ({ ...prev, turnHadDraw: oppAct.hadDraw ?? false }));
+      }
+
+      setPlayerActedFirst(false);
+
+      if (oppAct.action === 'bet') {
+        // Bot bets after player check — player must now respond.
+        const nextO   = newO - oppAct.amount;
+        const nextOSB = oppAct.amount;
+        const nextPot = newPot + oppAct.amount;
+        setTimeout(() => triggerOppBet(oppAct.amount), 300);
+        setPlayerChips(newP);
+        setOppChips(nextO);
+        setPot(nextPot);
+        setPlayerSB(0);
+        setOppSB(nextOSB);
+        setOppAction(oppAct);
+      } else {
+        // Bot also checked — advance to next street or finish.
+        if (isLast) {
+          finishHand(false, false, newPot, newP, newO, newDec);
+        } else {
+          goNextStreet(streetIdx + 1, newPot, newP, newO);
+          setPlayerSB(0);
+        }
+      }
+      return;
+    }
+
+    if (isLast) {
+      finishHand(false, false, newPot, newP, newO, newDec);
     } else {
       goNextStreet(streetIdx + 1, newPot, newP, newO);
       setPlayerSB(0);

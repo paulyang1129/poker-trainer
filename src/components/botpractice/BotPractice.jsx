@@ -8,7 +8,7 @@ import RaiseMenu from '../poker/RaiseMenu';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
   getOppAction, getOppRaiseResponse, compareHands,
-  BIG_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
+  BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
 } from '../../lib/poker/gameState';
 import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
 import { evaluateBestHand } from '../../lib/poker/handEvaluator';
@@ -39,8 +39,8 @@ function updCtx(ctx, street, act) {
   };
 }
 
-function botStreetAction(street, bots, board, runningPot) {
-  let tableBet = bots.reduce((m, b) => (!b.folded ? Math.max(m, b.streetBet) : m), 0);
+function botStreetAction(street, bots, board, runningPot, initialTableBet = 0) {
+  let tableBet = Math.max(initialTableBet, bots.reduce((m, b) => (!b.folded ? Math.max(m, b.streetBet) : m), 0));
   const updated = bots.map(b => ({ ...b }));
 
   for (let i = 0; i < updated.length; i++) {
@@ -143,6 +143,7 @@ export default function BotPractice() {
 
   const handStartChipsRef  = useRef(STARTING_CHIPS);
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
+  const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
   const [buyIn, setBuyIn]  = useState(() => Math.max(TABLE_MIN, loadBotChips().player));
   const [buyInText, setBuyInText] = useState(() => Math.max(TABLE_MIN, loadBotChips().player).toLocaleString());
 
@@ -259,20 +260,39 @@ export default function BotPractice() {
     let idx    = 0;
     const pCards = [deck[idx++], deck[idx++]];
 
-    const freshBots = botsForHand.map(bot => ({
-      ...bot,
-      holeCards: [deck[idx++], deck[idx++]],
-      folded: false, streetBet: BIG_BLIND,
-      ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
-      chips: bot.chips - BIG_BLIND,
-    }));
-    const community       = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
-    const newPlayerChips  = currentPlayerChips - BIG_BLIND;
-    const startPot        = (botsForHand.length + 1) * BIG_BLIND;
+    // Rotate dealer button among [player=0, bot0=1, bot1=2, ...].
+    // In HU (2 seats) the dealer is also SB (standard HU rules).
+    const numSeats  = botsForHand.length + 1;
+    const dealerIdx = dealerIdxRef.current % numSeats;
+    dealerIdxRef.current++;
+
+    // SB is left of dealer; in HU dealer IS the SB.
+    const sbSeatIdx = numSeats === 2 ? dealerIdx : (dealerIdx + 1) % numSeats;
+    const bbSeatIdx = (sbSeatIdx + 1) % numSeats;
+
+    // Seat 0 = player, seats 1..N = bots[i-1].
+    const playerBlind = sbSeatIdx === 0 ? SMALL_BLIND : bbSeatIdx === 0 ? BIG_BLIND : 0;
+
+    const freshBots = botsForHand.map((bot, i) => {
+      const seatIdx = i + 1;
+      const blind   = seatIdx === sbSeatIdx ? SMALL_BLIND : seatIdx === bbSeatIdx ? BIG_BLIND : 0;
+      return {
+        ...bot,
+        holeCards: [deck[idx++], deck[idx++]],
+        folded: false, streetBet: blind,
+        ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
+        chips: bot.chips - blind,
+      };
+    });
+    const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
+    const newPlayerChips = currentPlayerChips - playerBlind;
+    const startPot       = SMALL_BLIND + BIG_BLIND;
 
     handStartChipsRef.current = currentPlayerChips;
 
-    const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction('preflop', freshBots, [], startPot);
+    // Pass BIG_BLIND as the minimum table bet so bots who didn't post a blind
+    // (or only posted SB) still face the correct amount to call.
+    const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction('preflop', freshBots, [], startPot, BIG_BLIND);
     const activePre = finalBots.filter(b => !b.folded);
 
     setPlayerChips(newPlayerChips);
@@ -282,7 +302,7 @@ export default function BotPractice() {
     setPot(startPot);
     setStreetPot(0);
     setTableBet(0);
-    setPlayerStreetBet(BIG_BLIND);
+    setPlayerStreetBet(playerBlind);
     setRevealed(false);
     setDealKey(k => k + 1);
     setShowRaiseMenu(false);
@@ -445,6 +465,7 @@ export default function BotPractice() {
     setBotActing(false);
     setBotRevealStep(null);
     reserveChipsRef.current = 0;
+    dealerIdxRef.current    = 0;
     setPhase('setup');
   };
 
