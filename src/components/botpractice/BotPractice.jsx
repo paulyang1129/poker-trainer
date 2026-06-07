@@ -16,7 +16,6 @@ import { HERO_AVATAR } from '../../lib/poker/theme';
 import { loadBotChips, saveBotChips } from '../../lib/storage';
 
 const TABLE_MIN = STARTING_CHIPS; // 1,000,000 — same as bots
-const BUY_IN_PRESETS = [1_000_000, 2_000_000, 5_000_000];
 
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 
@@ -140,10 +139,8 @@ export default function BotPractice() {
 
   const handStartChipsRef  = useRef(STARTING_CHIPS);
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
-  const [buyIn, setBuyIn]  = useState(() => {
-    const saved = loadBotChips().player;
-    return Math.max(TABLE_MIN, Math.min(100_000, saved));
-  });
+  const [buyIn, setBuyIn]  = useState(() => Math.max(TABLE_MIN, loadBotChips().player));
+  const [buyInText, setBuyInText] = useState(() => Math.max(TABLE_MIN, loadBotChips().player).toLocaleString());
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -381,8 +378,10 @@ export default function BotPractice() {
 
   const returnToSetup = () => {
     const total = loadBotChips().player;
+    const defaultBuyIn = Math.max(TABLE_MIN, total);
     setPlayerChips(total);
-    setBuyIn(Math.max(TABLE_MIN, Math.min(100_000, total)));
+    setBuyIn(defaultBuyIn);
+    setBuyInText(defaultBuyIn.toLocaleString());
     setBots([]);
     setPlayerHoleCards([]);
     setFullBoard([]);
@@ -489,9 +488,7 @@ export default function BotPractice() {
   // ── Render: Setup ─────────────────────────────────────────────────────────────
 
   if (phase === 'setup') {
-    const savedChips  = playerChips; // reflects total bank balance
-    const validPresets = BUY_IN_PRESETS.filter(p => p <= savedChips && p >= TABLE_MIN);
-    const showAllIn    = savedChips >= TABLE_MIN && !validPresets.includes(savedChips);
+    const savedChips   = playerChips;
     const clampedBuyIn = Math.max(TABLE_MIN, Math.min(buyIn, savedChips));
     const reserve      = savedChips - clampedBuyIn;
     const canPlay      = savedChips >= TABLE_MIN;
@@ -539,48 +536,80 @@ export default function BotPractice() {
         <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
           <div className="flex justify-between items-center">
             <span className="text-[10px] uppercase tracking-widest text-gray-500">Chip Bank</span>
-            <span className="font-bold font-mono" style={{ color: '#f0a500' }}>{fmt(savedChips)}</span>
+            <span className="font-bold font-mono" style={{ color: '#f0a500', fontSize: 13 }}>
+              {savedChips.toLocaleString()}
+            </span>
           </div>
 
-          <div>
-            <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">
-              Buy In <span className="text-gray-600 normal-case tracking-normal">· min {fmt(TABLE_MIN)}</span>
+          <div className="space-y-3">
+            <p className="text-[10px] uppercase tracking-widest text-gray-500">
+              Buy In <span className="text-gray-600 normal-case tracking-normal">· min {TABLE_MIN.toLocaleString()}</span>
             </p>
             {canPlay ? (
-              <div className="flex gap-2 flex-wrap">
-                {validPresets.map(amount => (
-                  <button
-                    key={amount}
-                    onClick={() => setBuyIn(amount)}
-                    className="font-bold rounded-xl border-2 transition-all duration-150 active:scale-95"
-                    style={{
-                      fontSize: 12, padding: '6px 12px',
-                      background: clampedBuyIn === amount ? 'rgba(224,48,48,0.2)' : 'rgba(255,255,255,0.05)',
-                      borderColor: clampedBuyIn === amount ? '#e03030' : 'rgba(255,255,255,0.1)',
-                      color: clampedBuyIn === amount ? '#ff7070' : '#888',
+              <>
+                {/* Text input */}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={buyInText}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^0-9]/g, '');
+                    if (raw === '') { setBuyInText(''); return; }
+                    const n = parseInt(raw, 10);
+                    if (!isNaN(n)) {
+                      setBuyIn(n);
+                      setBuyInText(n.toLocaleString());
+                    }
+                  }}
+                  onBlur={() => {
+                    const raw = buyInText.replace(/[^0-9]/g, '');
+                    const n = parseInt(raw, 10) || TABLE_MIN;
+                    const clamped = Math.max(TABLE_MIN, Math.min(n, savedChips));
+                    setBuyIn(clamped);
+                    setBuyInText(clamped.toLocaleString());
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                  className="w-full font-bold rounded-xl border text-center focus:outline-none transition-colors"
+                  style={{
+                    background: 'rgba(0,0,0,0.3)',
+                    borderColor: 'rgba(255,255,255,0.12)',
+                    color: '#fff',
+                    fontSize: 18,
+                    padding: '8px 12px',
+                    fontVariantNumeric: 'tabular-nums',
+                    caretColor: '#e03030',
+                  }}
+                  onFocus={(e) => { e.currentTarget.style.borderColor = 'rgba(224,48,48,0.5)'; }}
+                  onBlurCapture={(e) => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)'; }}
+                />
+
+                {/* Slider */}
+                <div className="space-y-1">
+                  <input
+                    type="range"
+                    min={TABLE_MIN}
+                    max={savedChips}
+                    step={100_000}
+                    value={clampedBuyIn}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10);
+                      setBuyIn(n);
+                      setBuyInText(n.toLocaleString());
                     }}
-                  >
-                    {fmt(amount)}
-                  </button>
-                ))}
-                {showAllIn && (
-                  <button
-                    onClick={() => setBuyIn(savedChips)}
-                    className="font-bold rounded-xl border-2 transition-all duration-150 active:scale-95"
-                    style={{
-                      fontSize: 12, padding: '6px 12px',
-                      background: clampedBuyIn === savedChips ? 'rgba(224,48,48,0.2)' : 'rgba(255,255,255,0.05)',
-                      borderColor: clampedBuyIn === savedChips ? '#e03030' : 'rgba(255,255,255,0.1)',
-                      color: clampedBuyIn === savedChips ? '#ff7070' : '#888',
-                    }}
-                  >
-                    All In
-                  </button>
-                )}
-              </div>
+                    className="w-full h-2 rounded-full appearance-none cursor-pointer"
+                    style={{ accentColor: '#e03030' }}
+                  />
+                  <div className="flex justify-between text-[10px]" style={{ color: '#444' }}>
+                    <span>{TABLE_MIN.toLocaleString()}</span>
+                    <span>{savedChips.toLocaleString()}</span>
+                  </div>
+                </div>
+              </>
             ) : (
               <p className="text-xs" style={{ color: '#ef4444' }}>
-                Not enough chips. Min buy-in is {fmt(TABLE_MIN)}.
+                Not enough chips. Min buy-in is {TABLE_MIN.toLocaleString()}.
               </p>
             )}
           </div>
@@ -588,10 +617,10 @@ export default function BotPractice() {
           {canPlay && (
             <div className="flex justify-between text-xs pt-1 border-t border-white/5">
               <span style={{ color: '#888' }}>
-                Bringing to table: <span className="font-bold text-white">{fmt(clampedBuyIn)}</span>
+                Bringing to table: <span className="font-bold text-white">{clampedBuyIn.toLocaleString()}</span>
               </span>
               <span style={{ color: '#555' }}>
-                Reserve: {fmt(reserve)}
+                Reserve: {reserve.toLocaleString()}
               </span>
             </div>
           )}

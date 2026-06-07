@@ -293,7 +293,7 @@ export default function App() {
                 <circle cx="5" cy="5" r="2" fill="#f0a500" fillOpacity="0.5"/>
               </svg>
               <span style={{ color: '#f0a500', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {fmtGC(headerChips)}
+                {headerChips.toLocaleString()}
               </span>
             </div>
 
@@ -410,7 +410,7 @@ export default function App() {
                         <circle cx="5" cy="5" r="2" fill="#f0a500" fillOpacity="0.5"/>
                       </svg>
                       <span style={{ color: '#f0a500', fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
-                        {fmtGC(headerChips)}
+                        {headerChips.toLocaleString()}
                       </span>
                     </div>
                   </div>
