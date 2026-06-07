@@ -181,12 +181,16 @@ export default function BotPractice() {
     return () => clearTimeout(timer);
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // When the header +Chips button fires, update the player pool so rebuying works immediately.
   useEffect(() => {
-    const handler = () => {
-      setBots(prev => prev.map(b => ({ ...b, chips: Math.max(b.chips, 1_000_000) })));
+    const handler = (e) => {
+      const newTotal = e.detail?.player ?? 1_000_000;
+      setPlayerChips(newTotal);
+      setBuyIn(Math.max(TABLE_MIN, newTotal));
+      setBuyInText(Math.max(TABLE_MIN, newTotal).toLocaleString());
     };
-    window.addEventListener('poker-topup-bots', handler);
-    return () => window.removeEventListener('poker-topup-bots', handler);
+    window.addEventListener('poker-chips-changed', handler);
+    return () => window.removeEventListener('poker-chips-changed', handler);
   }, []);
 
   useEffect(() => {

@@ -205,7 +205,6 @@ export default function App() {
     const next = Math.max(headerChips, 1_000_000);
     saveBotChips(next);
     setHeaderChips(next);
-    window.dispatchEvent(new CustomEvent('poker-topup-bots'));
   };
 
   const handleResetProgress = () => {
