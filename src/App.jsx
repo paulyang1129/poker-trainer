@@ -160,7 +160,7 @@ function HandEvaluator() {
 // ── Root App ─────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [tab, setTab] = useState('trainer');
+  const [tab, setTab] = useState(() => localStorage.getItem('poker-trainer-tab') || 'trainer');
   const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('playerName') || '');
   const [playerAvatar, setPlayerAvatar] = useState(() => localStorage.getItem('playerAvatar') || 'fox');
@@ -188,6 +188,7 @@ export default function App() {
 
   const handleTabChange = (id) => {
     setTab(id);
+    localStorage.setItem('poker-trainer-tab', id);
     setHeaderChips(loadBotChips().player);
   };
 
