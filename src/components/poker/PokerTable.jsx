@@ -50,15 +50,19 @@ export default function PokerTable({
         </div>
       )}
 
-      {/* Per-action bet chips */}
+      {/* Per-action bet chips — outer wrapper pins to the static bet position; inner div animates */}
       {playerBetAnim && (
-        <div key={playerBetAnim.id} className="chip-token chip-fly-player">
-          <PokerChip rim={playerBetAnim.rim} ins={playerBetAnim.ins} size={18} />
+        <div style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+          <div key={playerBetAnim.id} style={{ animation: 'chip-arc-player var(--dur-chip) var(--ease-out-soft) both' }}>
+            <TableBet amount={playerBetAnim.amount} />
+          </div>
         </div>
       )}
       {oppBetAnim && (
-        <div key={oppBetAnim.id} className="chip-token chip-fly-opp">
-          <PokerChip rim={oppBetAnim.rim} ins={oppBetAnim.ins} size={18} />
+        <div style={{ position: 'absolute', left: '50%', top: 22, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+          <div key={oppBetAnim.id} style={{ animation: 'chip-arc-opp var(--dur-chip) var(--ease-out-soft) both' }}>
+            <TableBet amount={oppBetAnim.amount} />
+          </div>
         </div>
       )}
 

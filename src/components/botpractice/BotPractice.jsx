@@ -149,12 +149,12 @@ export default function BotPractice() {
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
-    setPlayerBetAnim({ id: Date.now(), rim, ins });
+    setPlayerBetAnim({ id: Date.now(), rim, ins, amount });
     setTimeout(() => setPlayerBetAnim(null), 950);
   };
   const triggerBotBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
-    setBotBetAnim({ id: Date.now() + 1, rim, ins });
+    setBotBetAnim({ id: Date.now() + 1, rim, ins, amount });
     setTimeout(() => setBotBetAnim(null), 950);
   };
 
@@ -553,6 +553,8 @@ export default function BotPractice() {
     const stillActive = updatedBots.filter(b => !b.folded);
 
     setShowRaiseMenu(false);
+    setPlayerStreetBet(raiseTotal);
+    setTableBet(raiseTotal);
 
     animateBots(bots, updatedBots, () => {
       if (isLast || stillActive.length === 0) {
@@ -576,7 +578,7 @@ export default function BotPractice() {
 
         animateBots(resetBots, nb, () => {
           if (activeNext.length === 0) {
-            doEndHand(false, finalPot + potAdded, newPlayerChips, nb, fullBoard, playerHoleCards);
+            doEndHand(false, finalPot + potAdded, finalPlayerChips, nb, fullBoard, playerHoleCards);
           } else {
             setPot(finalPot + potAdded);
             setTableBet(tBet);
@@ -867,7 +869,7 @@ export default function BotPractice() {
           flex={true}
           pot={collectedPot > 0 && !isResult ? collectedPot : 0}
           playerBetAnim={playerBetAnim}
-          oppBetAnim={botBetAnim}
+          oppBetAnim={null}
           potWinAnim={potWinAnim}
         >
           {/* Per-bot chip stacks on the felt */}
@@ -900,8 +902,8 @@ export default function BotPractice() {
             </div>
           )}
 
-          {/* Player street bet */}
-          {!isResult && playerStreetBet > 0 && (
+          {/* Player street bet — hidden while the bet ghost is mid-flight to avoid duplication */}
+          {!isResult && playerStreetBet > 0 && !playerBetAnim && (
             <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
               <TableBet amount={playerStreetBet} />
             </div>

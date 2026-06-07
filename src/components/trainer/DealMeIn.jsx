@@ -274,13 +274,13 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
-    setPlayerBetAnim({ id: Date.now(), rim, ins });
+    setPlayerBetAnim({ id: Date.now(), rim, ins, amount });
     setTimeout(() => setPlayerBetAnim(null), 950);
   };
 
   const triggerOppBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
-    setOppBetAnim({ id: Date.now() + 1, rim, ins });
+    setOppBetAnim({ id: Date.now() + 1, rim, ins, amount });
     setTimeout(() => setOppBetAnim(null), 950);
   };
 
