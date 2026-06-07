@@ -299,7 +299,7 @@ export default function App() {
 
             {/* Get Chips — compact label on narrow screens */}
             <button
-              onClick={() => handleTabChange('trainer')}
+              onClick={handleAddChips}
               className="font-bold rounded transition-all duration-150 active:scale-95 whitespace-nowrap"
               style={{
                 background: '#e03030',
