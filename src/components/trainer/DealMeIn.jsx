@@ -419,10 +419,13 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       newO   = oppChips + pot;
       newPot = 0;
     } else if (action === 'call' && toCall > 0) {
-      newP   = playerChips - toCall;
-      newPot = pot + toCall;
-      newPSB = oppSB;
-      triggerPlayerBet(toCall);
+      const actual    = Math.min(toCall, playerChips);
+      const oppRefund = toCall - actual; // > 0 when player is all-in
+      newP   = playerChips - actual;
+      newO   = oppChips + oppRefund;
+      newPot = pot + actual - oppRefund;
+      newPSB = playerSB + actual;
+      triggerPlayerBet(actual);
     }
 
     const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
@@ -442,26 +445,30 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const handleRaise = (raiseTotal) => {
-    const board = getBoardAtStreet(game.board, phase);
-    const extra = raiseTotal - playerSB;
-    const newP  = playerChips - extra;
+    const board  = getBoardAtStreet(game.board, phase);
+    const extra  = raiseTotal - playerSB;
     const newPot = pot + extra;
 
-    const resp = getOppRaiseResponse(phase, game.oppHoleCards, board, raiseTotal, oppSB, newPot, oppGameCtx, BOT_STYLES[activeStyle]);
+    const resp      = getOppRaiseResponse(phase, game.oppHoleCards, board, raiseTotal, oppSB, newPot, oppGameCtx, BOT_STYLES[activeStyle]);
     const oppFolded = resp.action === 'fold';
 
-    let finalO = oppChips, finalOSB = oppSB, finalPot = newPot;
+    // Hoist oppExtra so the triggerOppBet closure can capture it.
+    let oppExtra = 0;
+    let finalP   = playerChips - extra;
+    let finalO   = oppChips, finalOSB = oppSB, finalPot = newPot;
     if (!oppFolded) {
-      const oppExtra = Math.min(raiseTotal - oppSB, oppChips);
-      finalO   = oppChips - oppExtra;
-      finalOSB = oppSB + oppExtra;
-      finalPot = newPot + oppExtra;
+      oppExtra        = Math.min(raiseTotal - oppSB, oppChips);
+      const shortfall = (raiseTotal - oppSB) - oppExtra; // > 0 when opp is all-in
+      finalP   += shortfall;          // return uncallable portion to player
+      finalO    = oppChips - oppExtra;
+      finalOSB  = oppSB + oppExtra;
+      finalPot  = newPot + oppExtra - shortfall;
     }
 
     const facedCall = Math.max(0, oppSB - playerSB);
     const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
-    const newDec   = [...decisions, decision];
+    const newDec    = [...decisions, decision];
     setDecisions(newDec);
     setShowRaiseMenu(false);
 
@@ -472,9 +479,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     const isLast    = streetIdx === STREETS.length - 1;
 
     if (oppFolded || isLast) {
-      finishHand(false, oppFolded, finalPot, newP, finalO, newDec);
+      finishHand(false, oppFolded, finalPot, finalP, finalO, newDec);
     } else {
-      goNextStreet(streetIdx + 1, finalPot, newP, finalO);
+      goNextStreet(streetIdx + 1, finalPot, finalP, finalO);
     }
   };
 

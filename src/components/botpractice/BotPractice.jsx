@@ -410,9 +410,10 @@ export default function BotPractice() {
     const streetIdx = STREETS.indexOf(phase);
     let newPlayerChips = playerChips;
     let newPot         = pot;
+    let currentBots    = bots;
 
     if (action === 'fold') {
-      doEndHand(true, newPot, newPlayerChips, bots, fullBoard, playerHoleCards);
+      doEndHand(true, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
       return;
     }
     if (action === 'call' && toCall > 0) {
@@ -420,13 +421,27 @@ export default function BotPractice() {
       triggerPlayerBet(actual);
       newPlayerChips -= actual;
       newPot         += actual;
+
+      // If player went all-in, refund bots whose bets exceed the effective level.
+      if (actual < toCall) {
+        const effectiveBet = playerStreetBet + actual;
+        currentBots = bots.map(bot => {
+          if (bot.folded) return bot;
+          const refund = Math.max(0, bot.streetBet - effectiveBet);
+          if (refund > 0) {
+            newPot -= refund;
+            return { ...bot, chips: bot.chips + refund, streetBet: effectiveBet };
+          }
+          return bot;
+        });
+      }
     }
 
     const isLast = streetIdx === STREETS.length - 1;
     if (isLast) {
-      doEndHand(false, newPot, newPlayerChips, bots, fullBoard, playerHoleCards);
+      doEndHand(false, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
     } else {
-      advanceToStreet(streetIdx + 1, newPot, newPlayerChips, bots, fullBoard);
+      advanceToStreet(streetIdx + 1, newPot, newPlayerChips, currentBots, fullBoard);
     }
   };
 
@@ -435,7 +450,7 @@ export default function BotPractice() {
     const board    = getBoardAtStreet(fullBoard, phase);
     const extra    = raiseTotal - playerStreetBet;
     triggerPlayerBet(extra);
-    const newPlayerChips = playerChips - extra;
+    let finalPlayerChips = playerChips - extra;
     let runningPot       = pot + extra;
 
     const updatedBots = bots.map(bot => {
@@ -448,16 +463,29 @@ export default function BotPractice() {
       runningPot   += actual;
       return { ...bot, chips: bot.chips - actual, streetBet: (bot.streetBet || 0) + actual };
     });
-    const finalPot   = runningPot;
-    const streetIdx  = STREETS.indexOf(phase);
-    const isLast     = streetIdx === STREETS.length - 1;
+
+    // If every active bot is all-in below raiseTotal, return the uncoverable
+    // excess to the player (no one can contest that portion of the pot).
+    const activeBots = updatedBots.filter(b => !b.folded);
+    if (activeBots.length > 0) {
+      const maxBotBet = Math.max(...activeBots.map(b => b.streetBet));
+      if (maxBotBet < raiseTotal) {
+        const refund     = raiseTotal - maxBotBet;
+        finalPlayerChips += refund;
+        runningPot       -= refund;
+      }
+    }
+
+    const finalPot    = runningPot;
+    const streetIdx   = STREETS.indexOf(phase);
+    const isLast      = streetIdx === STREETS.length - 1;
     const stillActive = updatedBots.filter(b => !b.folded);
 
     setShowRaiseMenu(false);
 
     animateBots(bots, updatedBots, () => {
       if (isLast || stillActive.length === 0) {
-        doEndHand(false, finalPot, newPlayerChips, updatedBots, fullBoard, playerHoleCards);
+        doEndHand(false, finalPot, finalPlayerChips, updatedBots, fullBoard, playerHoleCards);
       } else {
         const nextStreet = STREETS[streetIdx + 1];
         const nextBoard  = getBoardAtStreet(fullBoard, nextStreet);
@@ -468,7 +496,7 @@ export default function BotPractice() {
         setBots(resetBots);
         setPot(finalPot);
         setStreetPot(finalPot);
-        setPlayerChips(newPlayerChips);
+        setPlayerChips(finalPlayerChips);
         setTableBet(0);
         setPlayerStreetBet(0);
         setPhase(nextStreet);

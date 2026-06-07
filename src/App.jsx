@@ -202,7 +202,7 @@ export default function App() {
   };
 
   const handleAddChips = () => {
-    const next = headerChips + 1_000_000;
+    const next = Math.max(headerChips, 1_000_000);
     saveBotChips(next);
     setHeaderChips(next);
   };
