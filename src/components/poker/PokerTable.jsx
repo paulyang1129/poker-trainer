@@ -17,8 +17,9 @@ export function TableBet({ amount }) {
 
 // flex: true adds flex-1 min-w-0 so the table expands inside BotPractice's flex row.
 // pot: renders a "Pot" label + ChipStack at the standard center position (top: 104).
-// playerBetAnim / oppBetAnim / potWinAnim: chip fly animation state objects { id, rim, ins }.
-// children: absolutely-positioned content placed inside the table (bets, community cards, etc.)
+// playerBetAnim / oppBetAnim: per-action chip fly (fires when a bet is made mid-street).
+// potWinAnim: fired at hand end — chip arcs from pot center to the winning player/opp seat.
+// children: absolutely-positioned content — bet stacks, community cards, collect ghosts, etc.
 export default function PokerTable({
   flex = false,
   height = 200,
@@ -49,7 +50,7 @@ export default function PokerTable({
         </div>
       )}
 
-      {/* Chip flying animations */}
+      {/* Per-action bet chips */}
       {playerBetAnim && (
         <div key={playerBetAnim.id} className="chip-token chip-fly-player">
           <PokerChip rim={playerBetAnim.rim} ins={playerBetAnim.ins} size={18} />
@@ -60,12 +61,14 @@ export default function PokerTable({
           <PokerChip rim={oppBetAnim.rim} ins={oppBetAnim.ins} size={18} />
         </div>
       )}
+
+      {/* Pot-win arc — chip slides from center to winner's seat */}
       {potWinAnim && (
         <div
           key={potWinAnim.id}
           className={`chip-token ${potWinAnim.toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp'}`}
         >
-          <PokerChip rim={potWinAnim.rim} ins={potWinAnim.ins} size={18} />
+          <PokerChip rim={potWinAnim.rim} ins={potWinAnim.ins} size={22} />
         </div>
       )}
     </div>

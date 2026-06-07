@@ -127,15 +127,19 @@ export default function BotPractice() {
   const [dealKey, setDealKey]                 = useState(0);
   const [showRaiseMenu, setShowRaiseMenu]     = useState(false);
   const [result, setResult]                   = useState(null);
+  const [chipFlash, setChipFlash]             = useState(null);
   const [revealed, setRevealed]               = useState(false);
   const [streetPot, setStreetPot]             = useState(0);
 
   const [botActing, setBotActing]             = useState(false);
   const [botRevealStep, setBotRevealStep]     = useState(null);
 
-  const [playerBetAnim, setPlayerBetAnim]     = useState(null);
-  const [botBetAnim, setBotBetAnim]           = useState(null);
-  const [potWinAnim, setPotWinAnim]           = useState(null);
+  const [playerBetAnim, setPlayerBetAnim] = useState(null);
+  const [botBetAnim, setBotBetAnim]       = useState(null);
+  const [potWinAnim, setPotWinAnim]       = useState(null);
+  // Snapshot of bet stacks being collected into the pot — rendered as ghost elements
+  // with CSS collect animations so the actual stacks visually slide toward center.
+  const [outgoingBets, setOutgoingBets]   = useState(null);
 
   const handStartChipsRef  = useRef(STARTING_CHIPS);
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
@@ -151,6 +155,30 @@ export default function BotPractice() {
     const { rim, ins } = chipColorFor(amount);
     setBotBetAnim({ id: Date.now() + 1, rim, ins });
     setTimeout(() => setBotBetAnim(null), 950);
+  };
+
+  // Snapshot the current bet stacks before clearing state so they can animate toward pot.
+  const captureOutgoingBets = (currentBots) => {
+    const { topRow, leftBot, rightBot } = getBotArrangement(currentBots);
+    const hasSideBots  = leftBot !== null || rightBot !== null;
+    const xPositions   = hasSideBots
+      ? ({ 2: ['36%', '64%'], 3: ['28%', '50%', '72%'] }[topRow.length] || ['50%'])
+      : ({ 1: ['50%'], 2: ['33%', '67%'], 3: ['22%', '50%', '78%'] }[topRow.length] || ['50%']);
+
+    const botBets = [];
+    topRow.forEach((bot, i) => {
+      if (!bot.folded && bot.streetBet > 0)
+        botBets.push({ id: bot.id, style: { left: xPositions[i], top: 16, transform: 'translateX(-50%)' }, anim: 'chip-collect-down', amount: bot.streetBet });
+    });
+    if (leftBot  && !leftBot.folded  && leftBot.streetBet  > 0)
+      botBets.push({ id: leftBot.id  + '_l', style: { left: '7%', top: 16 }, anim: 'chip-collect-from-left',  amount: leftBot.streetBet  });
+    if (rightBot && !rightBot.folded && rightBot.streetBet > 0)
+      botBets.push({ id: rightBot.id + '_r', style: { right: '7%', top: 16 }, anim: 'chip-collect-from-right', amount: rightBot.streetBet });
+
+    const playerBet = playerStreetBet;
+    if (playerBet <= 0 && botBets.length === 0) return;
+    setOutgoingBets({ id: Date.now(), playerBet, botBets });
+    setTimeout(() => setOutgoingBets(null), 550);
   };
 
   const visibleBoard = phase !== 'setup' && phase !== 'gameover'
@@ -199,7 +227,7 @@ export default function BotPractice() {
       const alive = bots.filter(b => b.chips > 0);
       if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
       else dealHand(alive, playerChips);
-    }, 2300);
+    }, 600);
     return () => clearTimeout(t);
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -259,6 +287,8 @@ export default function BotPractice() {
     setDealKey(k => k + 1);
     setShowRaiseMenu(false);
     setResult(null);
+    setChipFlash(null);
+    setOutgoingBets(null);
     setPhase('preflop');
 
     animateBots(freshBots, finalBots, () => {
@@ -269,6 +299,7 @@ export default function BotPractice() {
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
         setResult({ message: `All folded! +${fmt(gainedPot)}`, sub: '', won: true });
+        setChipFlash('win');
         setPhase('result');
       } else {
         setPot(startPot + potAdded);
@@ -280,6 +311,8 @@ export default function BotPractice() {
   // ── advanceToStreet ───────────────────────────────────────────────────────────
 
   const advanceToStreet = (streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard) => {
+    captureOutgoingBets(currentBots);
+
     const nextStreet = STREETS[streetIdx];
     const board      = getBoardAtStreet(currentFullBoard, nextStreet);
     const resetBots  = currentBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
@@ -362,7 +395,9 @@ export default function BotPractice() {
     setRevealed(!playerFolded && activeBots.length > 0);
     setShowRaiseMenu(false);
 
-    const showWinAnim = !playerFolded && finalPot > 0;
+    captureOutgoingBets(finalBots);
+
+    const showWinAnim = finalPot > 0;
     const toPlayer    = won !== false;
 
     const commitResult = () => {
@@ -372,6 +407,7 @@ export default function BotPractice() {
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
       setPotWinAnim(null);
       setResult({ message, sub, won });
+      setChipFlash(won === true ? 'win' : won === false ? 'lose' : null);
       setPhase('result');
     };
 
@@ -379,8 +415,8 @@ export default function BotPractice() {
       setTimeout(() => {
         const { rim, ins } = chipColorFor(finalPot);
         setPotWinAnim({ id: Date.now(), toPlayer, rim, ins });
-        setTimeout(commitResult, 850);
-      }, 700);
+        setTimeout(commitResult, 800);
+      }, 100);
     } else {
       commitResult();
     }
@@ -402,6 +438,8 @@ export default function BotPractice() {
     setPlayerStreetBet(0);
     setShowRaiseMenu(false);
     setResult(null);
+    setChipFlash(null);
+    setOutgoingBets(null);
     setRevealed(false);
     setStreetPot(0);
     setBotActing(false);
@@ -504,6 +542,8 @@ export default function BotPractice() {
         const resetBots  = updatedBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
         const { updatedBots: nb, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, nextBoard, finalPot);
         const activeNext = nb.filter(b => !b.folded);
+
+        captureOutgoingBets(updatedBots);
 
         setBots(resetBots);
         setPot(finalPot);
@@ -846,29 +886,22 @@ export default function BotPractice() {
             </div>
           )}
 
-          {/* Result banner */}
-          {isResult && result && (
-            <div
-              className="absolute inset-0 flex flex-col items-center justify-center"
-              style={{ borderRadius: 80, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(3px)' }}
-            >
-              <span className="text-3xl mb-1">
-                {result.won === true ? '🏆' : result.won === false ? '💸' : '🤝'}
-              </span>
-              <span className={`text-lg font-black tracking-wide ${
-                result.won === true ? 'text-yellow-400' :
-                result.won === false ? 'text-red-400' : 'text-yellow-400'
-              }`}>
-                {result.message}
-              </span>
-              {result.sub && (
-                <span className="text-xs text-gray-400 mt-0.5 italic">{result.sub}</span>
-              )}
-              <span className="text-[9px] text-gray-600 mt-2 uppercase tracking-[0.2em]">
-                Dealing next hand…
-              </span>
+          {/* Outgoing bet ghosts — snapshot of bet stacks sliding toward pot center */}
+          {outgoingBets?.botBets.map(bet => (
+            <div key={`out-${outgoingBets.id}-${bet.id}`}
+                 className={`absolute ${bet.anim}`}
+                 style={bet.style}>
+              <ChipStack amount={bet.amount} size="sm" />
+            </div>
+          ))}
+          {outgoingBets?.playerBet > 0 && (
+            <div key={`out-${outgoingBets.id}-player`}
+                 className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
+                 style={{ bottom: 14 }}>
+              <TableBet amount={outgoingBets.playerBet} />
             </div>
           )}
+
         </PokerTable>
 
         {rightBot && (
@@ -899,6 +932,7 @@ export default function BotPractice() {
         seatId="player"
         chips={playerChips}
         name="You"
+        chipFlash={chipFlash}
       />
 
       {/* Action buttons or all-in indicator */}

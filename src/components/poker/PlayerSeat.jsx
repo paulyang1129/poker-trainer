@@ -48,6 +48,7 @@ export default function PlayerSeat({
   folded = false,
   badge = null,
   actionBadge = null,
+  chipFlash = null,
 }) {
   const avatarSizes = { hero: HERO_AVATAR.size, opp: 46, top: 32, side: 28 };
   const avSize = avatarSizes[variant] ?? HERO_AVATAR.size;
@@ -80,7 +81,11 @@ export default function PlayerSeat({
             ))}
           </div>
         </div>
-        <span style={CHIP_TEXT.lg}>{fmt(chips)}</span>
+        <span
+          key={chipFlash || 'none'}
+          style={CHIP_TEXT.lg}
+          className={chipFlash === 'win' ? 'chip-flash-win' : chipFlash === 'lose' ? 'chip-flash-lose' : ''}
+        >{fmt(chips)}</span>
         {name && (
           <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
             {name}

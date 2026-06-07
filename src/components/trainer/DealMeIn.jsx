@@ -264,10 +264,11 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [chipDelta, setChipDelta]     = useState(0);
   const [oppGameCtx, setOppGameCtx]   = useState({ didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false });
 
-  const [dealKey, setDealKey]             = useState(0);
-  const [playerBetAnim, setPlayerBetAnim] = useState(null);
-  const [oppBetAnim, setOppBetAnim]       = useState(null);
-  const [potWinAnim, setPotWinAnim]       = useState(null);
+  const [dealKey, setDealKey]                     = useState(0);
+  const [playerBetAnim, setPlayerBetAnim]         = useState(null);
+  const [oppBetAnim, setOppBetAnim]               = useState(null);
+  const [potWinAnim, setPotWinAnim]     = useState(null);
+  const [outgoingBets, setOutgoingBets] = useState(null);
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -279,6 +280,12 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     const { rim, ins } = chipColorFor(amount);
     setOppBetAnim({ id: Date.now() + 1, rim, ins });
     setTimeout(() => setOppBetAnim(null), 950);
+  };
+
+  const captureOutgoingBets = (pSB, oSB) => {
+    if (pSB <= 0 && oSB <= 0) return;
+    setOutgoingBets({ id: Date.now(), playerBet: pSB, oppBet: oSB });
+    setTimeout(() => setOutgoingBets(null), 550);
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions) => {
@@ -314,10 +321,10 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
 
-    const toPlayer  = outcome === 'win' || outcome === 'opp-folded';
+    const toPlayer    = outcome === 'win' || outcome === 'opp-folded';
     const showWinAnim = currentPot > 0 && outcome !== 'tie';
-    const outerDelay = showWinAnim ? 700 : 0;
-    const innerDelay = showWinAnim ? 850 : 0;
+
+    captureOutgoingBets(playerSB, oppSB);
 
     setTimeout(() => {
       if (showWinAnim) {
@@ -327,14 +334,14 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       setTimeout(() => {
         setPot(0);
         setPotWinAnim(null);
+        setOutgoingBets(null);
         setPhase('showdown');
-      }, innerDelay);
-    }, outerDelay);
+      }, showWinAnim ? 800 : 0);
+    }, showWinAnim ? 100 : 0);
   };
 
   const goNextStreet = (nextIdx, currentPot, pChips, oChips) => {
-    if (playerSB > 0) triggerPlayerBet(playerSB);
-    if (oppSB > 0) triggerOppBet(oppSB);
+    captureOutgoingBets(playerSB, oppSB);
 
     const nextStreet = STREETS[nextIdx];
     const newBoard   = getBoardAtStreet(game.board, nextStreet);
@@ -403,6 +410,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setHandOutcome(null);
     setChipDelta(0);
     setDecisions([]);
+    setOutgoingBets(null);
     setDealKey(k => k + 1);
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
@@ -715,6 +723,22 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         {playerSB > 0 && (
           <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 162 }}>
             <TableBet amount={playerSB} />
+          </div>
+        )}
+
+        {/* Outgoing bet ghosts — slide toward pot center on street/hand end */}
+        {outgoingBets?.oppBet > 0 && (
+          <div key={`out-${outgoingBets.id}-opp`}
+               className="absolute left-1/2 -translate-x-1/2 chip-collect-down"
+               style={{ top: 22 }}>
+            <TableBet amount={outgoingBets.oppBet} />
+          </div>
+        )}
+        {outgoingBets?.playerBet > 0 && (
+          <div key={`out-${outgoingBets.id}-player`}
+               className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
+               style={{ top: 162 }}>
+            <TableBet amount={outgoingBets.playerBet} />
           </div>
         )}
       </PokerTable>

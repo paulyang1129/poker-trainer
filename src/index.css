@@ -189,6 +189,47 @@ body {
   100% { transform: translateY(0);    opacity: 1; }
 }
 
+/* Bet stack collect — actual ChipStack/TableBet elements slide toward pot center */
+@keyframes collect-to-pot-up {
+  0%   { opacity: 1;   transform: translateY(0)      scale(1);    }
+  65%  { opacity: 0.55; transform: translateY(-52px)  scale(0.55); }
+  100% { opacity: 0;   transform: translateY(-82px)  scale(0.08); }
+}
+@keyframes collect-to-pot-down {
+  0%   { opacity: 1;   transform: translateY(0)     scale(1);    }
+  65%  { opacity: 0.55; transform: translateY(56px)  scale(0.55); }
+  100% { opacity: 0;   transform: translateY(88px)  scale(0.08); }
+}
+/* left/right side bots also move toward center horizontally */
+@keyframes collect-to-pot-from-left {
+  0%   { opacity: 1;   transform: translate(0, 0)         scale(1);    }
+  65%  { opacity: 0.55; transform: translate(8%, 56px)    scale(0.55); }
+  100% { opacity: 0;   transform: translate(16%, 88px)   scale(0.08); }
+}
+@keyframes collect-to-pot-from-right {
+  0%   { opacity: 1;   transform: translate(0, 0)          scale(1);    }
+  65%  { opacity: 0.55; transform: translate(-8%, 56px)    scale(0.55); }
+  100% { opacity: 0;   transform: translate(-16%, 88px)   scale(0.08); }
+}
+.chip-collect-up         { animation: collect-to-pot-up         0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-down       { animation: collect-to-pot-down       0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-from-left  { animation: collect-to-pot-from-left  0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-from-right { animation: collect-to-pot-from-right 0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+
+/* Chip count win/lose flash on hand end */
+@keyframes chip-count-win {
+  0%   { color: #ffffff; text-shadow: 0 0 16px rgba(250,204,21,1), 0 0 6px rgba(250,204,21,0.8); transform: scale(1.22); }
+  55%  { color: #fde68a; text-shadow: 0 0 8px rgba(250,204,21,0.5);  transform: scale(1.06); }
+  100% { color: #facc15; text-shadow: none;  transform: scale(1); }
+}
+@keyframes chip-count-lose {
+  0%   { color: #ef4444; text-shadow: 0 0 12px rgba(239,68,68,0.8); transform: scale(0.86); }
+  55%  { color: #fca5a5; text-shadow: 0 0 4px rgba(239,68,68,0.3);  transform: scale(0.95); }
+  100% { color: #facc15; text-shadow: none;  transform: scale(1); }
+}
+.chip-flash-win  { animation: chip-count-win  1s var(--ease-out-soft) both; }
+.chip-flash-lose { animation: chip-count-lose 1s var(--ease-out-soft) both; }
+
 /* ── Thin scrollbar for card picker rows ─────────────────────────────────── */
 .picker-row::-webkit-scrollbar        { height: 4px; }
 .picker-row::-webkit-scrollbar-track  { background: transparent; }
