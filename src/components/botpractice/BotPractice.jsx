@@ -182,6 +182,14 @@ export default function BotPractice() {
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    const handler = () => {
+      setBots(prev => prev.map(b => ({ ...b, chips: Math.max(b.chips, 1_000_000) })));
+    };
+    window.addEventListener('poker-topup-bots', handler);
+    return () => window.removeEventListener('poker-topup-bots', handler);
+  }, []);
+
+  useEffect(() => {
     if (phase !== 'result') return;
     const t = setTimeout(() => {
       const alive = bots.filter(b => b.chips > 0);
