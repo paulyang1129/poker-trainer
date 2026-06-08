@@ -168,13 +168,13 @@ export default function BotPractice() {
 
     const botBets = [];
     topRow.forEach((bot, i) => {
-      if (!bot.folded && bot.streetBet > 0)
-        botBets.push({ id: bot.id, style: { left: xPositions[i], top: 16, transform: 'translateX(-50%)' }, anim: 'chip-collect-down', amount: bot.streetBet });
+      if (bot.streetBet > 0)
+        botBets.push({ id: bot.id, style: { left: xPositions[i], top: 12, transform: 'translateX(-50%)' }, anim: 'chip-collect-down', amount: bot.streetBet });
     });
-    if (leftBot  && !leftBot.folded  && leftBot.streetBet  > 0)
-      botBets.push({ id: leftBot.id  + '_l', style: { left: '7%', top: 16 }, anim: 'chip-collect-from-left',  amount: leftBot.streetBet  });
-    if (rightBot && !rightBot.folded && rightBot.streetBet > 0)
-      botBets.push({ id: rightBot.id + '_r', style: { right: '7%', top: 16 }, anim: 'chip-collect-from-right', amount: rightBot.streetBet });
+    if (leftBot  && leftBot.streetBet  > 0)
+      botBets.push({ id: leftBot.id  + '_l', style: { left: '7%', top: 12 }, anim: 'chip-collect-from-left',  amount: leftBot.streetBet  });
+    if (rightBot && rightBot.streetBet > 0)
+      botBets.push({ id: rightBot.id + '_r', style: { right: '7%', top: 12 }, anim: 'chip-collect-from-right', amount: rightBot.streetBet });
 
     const playerBet = playerStreetBet;
     if (playerBet <= 0 && botBets.length === 0) return;
@@ -874,28 +874,28 @@ export default function BotPractice() {
         >
           {/* Per-bot chip stacks on the felt */}
           {!isResult && topRow.map((bot, i) =>
-            bot.streetBet > 0 && !bot.folded ? (
+            bot.streetBet > 0 ? (
               <div key={`chip-${bot.id}`} className="absolute"
-                style={{ left: topXPositions[i], top: 16, transform: 'translateX(-50%)' }}
+                style={{ left: topXPositions[i], top: 12, transform: 'translateX(-50%)' }}
               >
                 <ChipStack amount={bot.streetBet} size="sm" />
               </div>
             ) : null
           )}
-          {!isResult && leftBot && !leftBot.folded && leftBot.streetBet > 0 && (
-            <div className="absolute" style={{ left: '7%', top: 16 }}>
+          {!isResult && leftBot && leftBot.streetBet > 0 && (
+            <div className="absolute" style={{ left: '7%', top: 12 }}>
               <ChipStack amount={leftBot.streetBet} size="sm" />
             </div>
           )}
-          {!isResult && rightBot && !rightBot.folded && rightBot.streetBet > 0 && (
-            <div className="absolute" style={{ right: '7%', top: 16 }}>
+          {!isResult && rightBot && rightBot.streetBet > 0 && (
+            <div className="absolute" style={{ right: '7%', top: 12 }}>
               <ChipStack amount={rightBot.streetBet} size="sm" />
             </div>
           )}
 
           {/* Community cards */}
           {visibleBoard.length > 0 && (
-            <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
+            <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 52 }}>
               {visibleBoard.map((card, i) => (
                 <Card key={`${dealKey}-c${i}`} card={card} size="sm" animDelay={communityDelay(i)} />
               ))}

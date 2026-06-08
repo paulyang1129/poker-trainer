@@ -275,7 +275,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
     setPlayerBetAnim({ id: Date.now(), rim, ins, amount });
-    setTimeout(() => setPlayerBetAnim(null), 950);
+    setTimeout(() => setPlayerBetAnim(null), 380);
   };
 
   const triggerOppBet = (amount) => {
@@ -290,7 +290,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setTimeout(() => setOutgoingBets(null), 550);
   };
 
-  const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions) => {
+  const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
     let outcome, finalP = pChips, finalO = oChips;
 
     if (playerFolded) {
@@ -326,7 +326,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     const toPlayer    = outcome === 'win' || outcome === 'opp-folded';
     const showWinAnim = currentPot > 0 && outcome !== 'tie';
 
-    captureOutgoingBets(playerSB, oppSB);
+    captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
 
     setTimeout(() => {
       if (showWinAnim) {
@@ -342,8 +342,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     }, showWinAnim ? 100 : 0);
   };
 
-  const goNextStreet = (nextIdx, currentPot, pChips, oChips) => {
-    captureOutgoingBets(playerSB, oppSB);
+  const goNextStreet = (nextIdx, currentPot, pChips, oChips, pSBOverride, oSBOverride) => {
+    captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
 
     const nextStreet = STREETS[nextIdx];
     const newBoard   = getBoardAtStreet(game.board, nextStreet);
@@ -550,17 +550,38 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setDecisions(newDec);
     setShowRaiseMenu(false);
 
+    // Place player chips at the betting line immediately; deduct from stack.
+    // Also update pot so collectedPot = pot - playerSB - oppSB stays correct.
+    setPlayerSB(raiseTotal);
+    setPlayerChips(finalP);
+    setPot(newPot);
     triggerPlayerBet(extra);
-    if (!oppFolded) setTimeout(() => triggerOppBet(oppExtra), 310);
 
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
 
-    if (oppFolded || isLast) {
-      finishHand(false, oppFolded, finalPot, finalP, finalO, newDec);
-    } else {
-      goNextStreet(streetIdx + 1, finalPot, finalP, finalO);
+    // Snapshot bet amounts now — avoids stale-closure issues in the delayed callbacks.
+    const pSBSnap = raiseTotal;
+    const oSBSnap = finalOSB;
+
+    if (!oppFolded) {
+      // Show opponent's response after the player's chips have settled.
+      setTimeout(() => {
+        triggerOppBet(oppExtra);
+        setOppChips(finalO);
+        setOppSB(finalOSB);
+        setPot(finalPot);
+      }, 310);
     }
+
+    // After both bet stacks are visible, sweep to pot and advance game state.
+    setTimeout(() => {
+      if (oppFolded || isLast) {
+        finishHand(false, oppFolded, finalPot, finalP, finalO, newDec, pSBSnap, oppFolded ? oppSB : oSBSnap);
+      } else {
+        goNextStreet(streetIdx + 1, finalPot, finalP, finalO, pSBSnap, oSBSnap);
+      }
+    }, 700);
   };
 
   const handleDealAgain = () => {
@@ -768,13 +789,13 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       >
         {/* Opponent bet */}
         {oppSB > 0 && (
-          <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 22 }}>
+          <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 14 }}>
             <TableBet amount={oppSB} />
           </div>
         )}
 
         {/* Community cards */}
-        <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
+        <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 52 }}>
           {[0, 1, 2, 3, 4].map(i => {
             const isRevealed = i < visibleBoard.length;
             return (
@@ -789,9 +810,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
           })}
         </div>
 
-        {/* Player bet */}
-        {playerSB > 0 && (
-          <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 162 }}>
+        {/* Player bet — hidden while arrival animation is playing to avoid overlap */}
+        {playerSB > 0 && !playerBetAnim && (
+          <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
             <TableBet amount={playerSB} />
           </div>
         )}
@@ -800,14 +821,14 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         {outgoingBets?.oppBet > 0 && (
           <div key={`out-${outgoingBets.id}-opp`}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-down"
-               style={{ top: 22 }}>
+               style={{ top: 14 }}>
             <TableBet amount={outgoingBets.oppBet} />
           </div>
         )}
         {outgoingBets?.playerBet > 0 && (
           <div key={`out-${outgoingBets.id}-player`}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
-               style={{ top: 162 }}>
+               style={{ bottom: 14 }}>
             <TableBet amount={outgoingBets.playerBet} />
           </div>
         )}
