@@ -1,7 +1,11 @@
 import { fmt } from '../../lib/poker/gameState';
 
-export default function GameOver({ playerChips, oppChips, onRebuy }) {
+export default function GameOver({ playerChips, oppChips, onRebuy, stats }) {
   const playerBroke = playerChips <= 0;
+  const accuracy = stats?.totalDecisions > 0
+    ? Math.round((stats.correctDecisions / stats.totalDecisions) * 100)
+    : null;
+
   return (
     <div className="text-center space-y-6 py-8">
       <div className="text-6xl">{playerBroke ? '💸' : '🏆'}</div>
@@ -27,6 +31,21 @@ export default function GameOver({ playerChips, oppChips, onRebuy }) {
             {fmt(Math.max(0, oppChips))}
           </span>
         </div>
+        {stats && (
+          <>
+            <div className="border-t border-white/10 pt-2 mt-1" />
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-400">Hands played</span>
+              <span className="font-bold text-white">{stats.totalHands}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-400">Decision accuracy</span>
+              <span className="font-bold" style={{ color: accuracy === null ? '#6b7280' : accuracy >= 70 ? '#10b981' : accuracy >= 50 ? '#f0a500' : '#ef4444' }}>
+                {accuracy !== null ? `${accuracy}%` : '—'}
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
       <button

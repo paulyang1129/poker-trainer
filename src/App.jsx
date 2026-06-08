@@ -334,9 +334,10 @@ export default function App() {
               {profileOpen && (
                 <div
                   style={{
-                    position: 'fixed', top: 60, right: 16, width: 320,
+                    position: 'absolute', top: '100%', right: 0, marginTop: 8, width: 320,
                     background: '#1a1a1f', border: '1px solid #2a2a32', borderRadius: 12,
-                    boxShadow: '0 8px 32px rgba(0,0,0,0.65)', zIndex: 200, overflow: 'hidden',
+                    boxShadow: '0 8px 32px rgba(0,0,0,0.65)', zIndex: 200,
+                    maxHeight: 'calc(100vh - 80px)', overflowY: 'auto',
                   }}
                 >
                   {/* Profile header */}

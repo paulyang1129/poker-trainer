@@ -63,13 +63,27 @@ function OppActionBadge({ oppAction }) {
   if (!oppAction) return null;
   const isBet = oppAction.action === 'bet';
   return (
-    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border
+    <span className={`raise-popup text-[10px] font-bold px-2 py-0.5 rounded-full border
       ${isBet
         ? 'bg-orange-500/15 text-orange-400 border-orange-600/30'
         : 'bg-gray-700/40 text-gray-500 border-gray-600/30'
       }`}
     >
       {isBet ? `↑ Bet ${fmt(oppAction.amount)}` : '✓ Check'}
+    </span>
+  );
+}
+
+function OppThinkingBadge() {
+  return (
+    <span className="flex items-center gap-[3px] px-2 py-0.5">
+      {[0, 1, 2].map(i => (
+        <span
+          key={i}
+          className="block w-1 h-1 rounded-full bg-gray-500"
+          style={{ animation: `opp-dot-pulse 1.2s ease-in-out ${i * 0.2}s infinite` }}
+        />
+      ))}
     </span>
   );
 }
@@ -271,6 +285,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [outgoingBets, setOutgoingBets] = useState(null);
   // When player is BB, they act first on every post-flop street.
   const [playerActedFirst, setPlayerActedFirst] = useState(false);
+  const [isOppThinking, setIsOppThinking]       = useState(false);
+  const [showingOutcome, setShowingOutcome]     = useState(false);
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -291,6 +307,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
+    setShowingOutcome(true);
+    setIsOppThinking(false);
     let outcome, finalP = pChips, finalO = oChips;
 
     if (playerFolded) {
@@ -337,6 +355,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         setPot(0);
         setPotWinAnim(null);
         setOutgoingBets(null);
+        setShowingOutcome(false);
         setPhase('showdown');
       }, showWinAnim ? 800 : 0);
     }, showWinAnim ? 100 : 0);
@@ -439,6 +458,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setDecisions([]);
     setOutgoingBets(null);
     setPlayerActedFirst(false);
+    setIsOppThinking(false);
+    setShowingOutcome(false);
     setDealKey(k => k + 1);
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
@@ -495,7 +516,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         const nextO   = newO - oppAct.amount;
         const nextOSB = oppAct.amount;
         const nextPot = newPot + oppAct.amount;
-        setTimeout(() => triggerOppBet(oppAct.amount), 300);
+        setIsOppThinking(true);
+        setTimeout(() => { setIsOppThinking(false); triggerOppBet(oppAct.amount); }, 300);
         setPlayerChips(newP);
         setOppChips(nextO);
         setPot(nextPot);
@@ -549,6 +571,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     const newDec    = [...decisions, decision];
     setDecisions(newDec);
     setShowRaiseMenu(false);
+    setIsOppThinking(true);
 
     // Place player chips at the betting line immediately; deduct from stack.
     // Also update pot so collectedPot = pot - playerSB - oppSB stays correct.
@@ -567,6 +590,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     if (!oppFolded) {
       // Show opponent's response after the player's chips have settled.
       setTimeout(() => {
+        setIsOppThinking(false);
         triggerOppBet(oppExtra);
         setOppChips(finalO);
         setOppSB(finalOSB);
@@ -590,6 +614,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setDecisions([]);
     setShowRaiseMenu(false);
     setHandOutcome(null);
+    setIsOppThinking(false);
+    setShowingOutcome(false);
   };
 
   const handleRebuy = () => {
@@ -609,7 +635,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
   if (phase === 'idle') {
     if (playerChips <= 0 || oppChips <= 0) {
-      return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} />;
+      return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     }
     return (
       <div className="space-y-4">
@@ -646,6 +672,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         {showSettings && <>
           <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
             <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent Style</p>
+            <div className="relative">
             <div className="flex gap-2 overflow-x-auto pb-1">
               {STYLE_OPTIONS.map(opt => (
                 <button
@@ -659,6 +686,8 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
                   <span className="text-[10px] font-semibold text-white whitespace-nowrap">{opt.name}</span>
                 </button>
               ))}
+            </div>
+            <div className="absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-gray-950 to-transparent pointer-events-none" />
             </div>
             {(() => {
               const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
@@ -706,12 +735,12 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
   if (phase === 'showdown') {
     const gameOver    = playerChips <= 0 || oppChips <= 0;
+    if (gameOver) return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     const revealedOpt = selectedStyle === 'random' && activeStyle
       ? STYLE_OPTIONS.find(o => o.id === activeStyle)
       : null;
     return (
       <div className="space-y-6">
-        {gameOver && <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} />}
         {revealedOpt && (
           <div className="bg-indigo-950/40 border border-indigo-500/20 rounded-2xl p-3 text-center space-y-1">
             <p className="text-[10px] uppercase tracking-widest text-indigo-400/60">Bot Revealed</p>
@@ -753,7 +782,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const collectedPot = pot - playerSB - oppSB;
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-3 pt-2">
       {/* Street label + position badge */}
       <div className="flex justify-between items-center px-1">
         <span
@@ -774,7 +803,11 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         dealKey={dealKey}
         seatId="opp"
         chips={oppChips}
-        actionBadge={oppAction && <OppActionBadge oppAction={oppAction} />}
+        actionBadge={
+          isOppThinking
+            ? <OppThinkingBadge />
+            : oppAction && <OppActionBadge key={`${oppAction.action}-${oppAction.amount ?? 0}`} oppAction={oppAction} />
+        }
         badge={activeStyle && (
           <BotStyleBadge styleId={activeStyle} isRandom={selectedStyle === 'random'} />
         )}
@@ -795,7 +828,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         )}
 
         {/* Community cards */}
-        <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 52 }}>
+        <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
           {[0, 1, 2, 3, 4].map(i => {
             const isRevealed = i < visibleBoard.length;
             return (
@@ -803,7 +836,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
                 key={`${dealKey}-c${i}-${isRevealed}`}
                 card={isRevealed ? game.board[i] : null}
                 faceDown={!isRevealed}
-                size="sm"
+                size="md"
                 animDelay={isRevealed ? communityDelay(i) : undefined}
               />
             );
@@ -825,14 +858,24 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
             <TableBet amount={outgoingBets.playerBet} />
           </div>
         )}
-      </PokerTable>
 
-      {/* Player's current street bet — sits directly under hole cards, no pot overlap */}
-      {playerSB > 0 && (
-        <div className="flex justify-center">
-          <ChipStack amount={playerSB} size="sm" />
-        </div>
-      )}
+        {/* Player bet — mirrors opponent bet at bottom: 14 */}
+        {playerSB > 0 && (
+          <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
+            <TableBet amount={playerSB} />
+          </div>
+        )}
+
+        {/* Showdown transition overlay — shown while finishHand plays out */}
+        {showingOutcome && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none"
+               style={{ borderRadius: 100, background: 'rgba(0,0,0,0.38)' }}>
+            <span className="raise-popup text-white text-[11px] font-bold uppercase tracking-[0.3em] opacity-80">
+              Showdown
+            </span>
+          </div>
+        )}
+      </PokerTable>
 
       {/* Player seat */}
       <PlayerSeat
@@ -851,7 +894,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
 
       {/* Action buttons */}
-      <div className="relative">
+      <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
         {showRaiseMenu && (
           <RaiseMenu
             pot={pot}

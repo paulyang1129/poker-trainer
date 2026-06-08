@@ -103,7 +103,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             </div>
             <div className="border-l border-white/10 pl-4 text-left">
               <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">EV vs Optimal</p>
-              <p className="text-2xl font-extrabold tabular-nums" style={{ color: totalEV < 0 ? '#ef4444' : '#f0a500' }}>
+              <p className="text-2xl font-extrabold tabular-nums" style={{ color: totalEV < 0 ? '#ef4444' : totalEV > 0 ? '#10b981' : '#9ca3af' }}>
                 {fmtEV(totalEV)}
               </p>
               <p className="text-[10px] text-gray-500 mt-0.5">{correct}/{total} correct decisions</p>
@@ -122,7 +122,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
             <div
               className="h-full rounded-full transition-all duration-700"
-              style={{ background: 'linear-gradient(90deg, #c02020, #e03030)', width: `${pct}%` }}
+              style={{ background: pct >= 75 ? '#10b981' : pct >= 50 ? '#f0a500' : '#e03030', width: `${pct}%` }}
             />
           </div>
         </div>

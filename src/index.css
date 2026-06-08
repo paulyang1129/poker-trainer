@@ -229,6 +229,27 @@ body {
 .chip-flash-win  { animation: chip-count-win  1s var(--ease-out-soft) both; }
 .chip-flash-lose { animation: chip-count-lose 1s var(--ease-out-soft) both; }
 
+/* ── Opponent thinking dots ───────────────────────────────────────────────── */
+@keyframes opp-dot-pulse {
+  0%, 80%, 100% { transform: scale(0.6); opacity: 0.3; }
+  40%           { transform: scale(1);   opacity: 1;   }
+}
+
+/* ── Action button group entrance + turn-to-act glow ─────────────────────── */
+@keyframes action-entrance {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes action-glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(250,204,21,0); }
+  50%       { box-shadow: 0 0 0 2px rgba(250,204,21,0.22), 0 0 20px rgba(250,204,21,0.08); }
+}
+.action-ready {
+  animation: action-entrance 0.28s var(--ease-out-soft) both,
+             action-glow-pulse 1.8s ease-in-out 0.28s infinite;
+  border-radius: 16px;
+}
+
 /* ── Thin scrollbar for card picker rows ─────────────────────────────────── */
 .picker-row::-webkit-scrollbar        { height: 4px; }
 .picker-row::-webkit-scrollbar-track  { background: transparent; }

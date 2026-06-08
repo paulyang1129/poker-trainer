@@ -15,7 +15,7 @@ export default function StatsPanel({ stats, onReset }) {
         className="p-5 text-center"
         style={{ background: '#111114', border: '1px solid #1a1a22', borderRadius: 10 }}
       >
-        <p style={{ color: '#444', fontSize: 13 }}>No sessions yet — play your first hand!</p>
+        <p style={{ color: '#6b7280', fontSize: 13 }}>No sessions yet — play your first hand!</p>
       </div>
     );
   }
@@ -38,7 +38,7 @@ export default function StatsPanel({ stats, onReset }) {
         <button
           onClick={() => { onReset(resetStats()); }}
           className="transition-colors hover:text-red-400"
-          style={{ fontSize: 10, color: '#3a3a42' }}
+          style={{ fontSize: 10, color: '#6b7280' }}
         >
           reset
         </button>
@@ -61,12 +61,12 @@ export default function StatsPanel({ stats, onReset }) {
           </p>
           <p
             className="uppercase mt-1"
-            style={{ fontSize: 9, color: '#444', letterSpacing: '0.18em' }}
+            style={{ fontSize: 9, color: '#6b7280', letterSpacing: '0.18em' }}
           >
             overall accuracy
           </p>
         </div>
-        <div className="pb-1" style={{ color: '#3a3a42', fontSize: 11 }}>
+        <div className="pb-1" style={{ color: '#6b7280', fontSize: 11 }}>
           <p>{totalHands} hand{totalHands !== 1 ? 's' : ''}</p>
           <p style={{ marginTop: 2 }}>{correctDecisions}/{totalDecisions} correct</p>
         </div>
@@ -76,7 +76,7 @@ export default function StatsPanel({ stats, onReset }) {
       <div className="grid grid-cols-4 gap-1.5">
         {Object.entries(byStreet).map(([street, { correct, total }]) => {
           const p = pct(correct, total);
-          const accentColor = p === null ? '#2a2a32' : p >= 70 ? '#e03030' : p >= 50 ? '#f0a500' : '#374151';
+          const accentColor = p === null ? '#2a2a32' : p >= 70 ? '#10b981' : p >= 50 ? '#f0a500' : '#e03030';
           return (
             <div
               key={street}
@@ -102,7 +102,7 @@ export default function StatsPanel({ stats, onReset }) {
               </p>
               <p
                 className="uppercase mt-1"
-                style={{ fontSize: 8, color: '#444', letterSpacing: '0.12em' }}
+                style={{ fontSize: 8, color: '#6b7280', letterSpacing: '0.12em' }}
               >
                 {STREET_LABEL[street]}
               </p>
@@ -114,7 +114,7 @@ export default function StatsPanel({ stats, onReset }) {
       {/* Last N hands — W/L result chips */}
       {recentSlice.length > 0 && (
         <div className="space-y-2">
-          <p className="uppercase" style={{ fontSize: 9, color: '#3a3a42', letterSpacing: '0.18em' }}>
+          <p className="uppercase" style={{ fontSize: 9, color: '#6b7280', letterSpacing: '0.18em' }}>
             Last {recentSlice.length} hands
           </p>
           <div className="flex items-center gap-1.5">
@@ -130,7 +130,7 @@ export default function StatsPanel({ stats, onReset }) {
                     padding: '3px 8px',
                     borderRadius: 4,
                     background: win ? '#e03030' : '#181820',
-                    color: win ? '#fff' : '#444',
+                    color: win ? '#fff' : '#6b7280',
                     border: `1px solid ${win ? 'rgba(224,48,48,0.5)' : '#2a2a32'}`,
                     letterSpacing: '0.06em',
                   }}

@@ -93,6 +93,9 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
           <input
             type="number"
             value={inputVal}
+            min={minTotal - playerSB}
+            max={playerChips}
+            inputMode="numeric"
             onChange={(e) => setInputVal(e.target.value)}
             onBlur={commitInput}
             onKeyDown={(e) => e.key === 'Enter' && commitInput()}

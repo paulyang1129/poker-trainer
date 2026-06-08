@@ -54,7 +54,8 @@ export default function ActionButtons({ onAction, disabled, toCall = 0 }) {
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {
           const btn = BTN[id];
-          const sub = id === 'call' ? fmt(toCall) : btn.sub;
+          const label = id === 'raise' && !facingBet ? 'Bet' : btn.label;
+          const sub = id === 'call' ? fmt(toCall) : id === 'raise' && !facingBet ? 'open bet' : btn.sub;
           return (
             <button
               key={id}
@@ -67,7 +68,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0 }) {
               style={btn.style}
             >
               <span style={{ color: btn.textColor }} className="font-black text-base tracking-wide">
-                {btn.label}
+                {label}
               </span>
               {sub && (
                 <span style={{ color: btn.subColor, fontSize: 10 }} className="uppercase tracking-widest font-semibold">

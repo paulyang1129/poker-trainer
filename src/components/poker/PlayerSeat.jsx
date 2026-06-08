@@ -91,7 +91,7 @@ export default function PlayerSeat({
             {name}
           </span>
         )}
-        {label && <span className="text-[10px] font-semibold" style={{ color: '#f0a500' }}>{label}</span>}
+        {label && <span className="text-xs font-semibold bg-yellow-900/30 px-2 py-0.5 rounded" style={{ color: '#f0a500' }}>{label}</span>}
       </div>
     );
   }
