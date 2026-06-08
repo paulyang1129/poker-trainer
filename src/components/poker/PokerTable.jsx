@@ -1,8 +1,8 @@
 // Shared oval poker table — dark-mahogany rail, deep-green felt.
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
-import ChipStack, { PokerChip } from './ChipStack';
-import { TABLE, CHIP_GOLD, TABLE_BET_CONTAINER, TABLE_BET_TEXT, POT_LABEL_STYLE } from '../../lib/poker/theme';
+import { PokerChip } from './ChipStack';
+import { TABLE, CHIP_GOLD, TABLE_BET_CONTAINER, TABLE_BET_TEXT } from '../../lib/poker/theme';
 import { fmt } from '../../lib/poker/gameState';
 
 // TableBet — gold chip icon + amount on the felt. Exported for use in children.
@@ -17,9 +17,9 @@ export function TableBet({ amount }) {
 
 // Layout zones (220px table height):
 //   top: 14        opp bet anim anchor
-//   top: 52        community cards (52px tall → bottom 104)
-//   top: 118       pot display (14px below cards; max 68px tall → bottom 186)
-//   bottom: 14     player bet anchor (= top 206; 20px above max pot bottom)
+//   top: 44        community cards (md size, 70px tall → bottom 114)
+//   top: 118       pot pill (4px below cards; pill ~28px tall → bottom ~146)
+//   bottom: 14     player bet anchor (= top 206)
 //
 // flex: true adds flex-1 min-w-0 so the table expands inside BotPractice's flex row.
 // pot: renders a "Pot" label + ChipStack at the standard center position.
@@ -48,11 +48,21 @@ export default function PokerTable({
     >
       {children}
 
-      {/* Collected pot — sits between community cards and player bet zone */}
+      {/* Collected pot pill — prominent between community cards and player bet zone */}
       {pot > 0 && (
-        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 118 }}>
-          <span style={{ ...POT_LABEL_STYLE, color: 'rgba(255,255,255,0.55)' }}>Pot</span>
-          <ChipStack amount={pot} size="md" />
+        <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 118 }}>
+          <div
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+            style={{
+              background: 'rgba(0,0,0,0.60)',
+              border: '1px solid rgba(250,204,21,0.30)',
+              boxShadow: '0 0 10px rgba(250,204,21,0.12), inset 0 1px 0 rgba(255,255,255,0.04)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span style={{ color: 'rgba(250,204,21,0.65)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.15em' }}>Pot</span>
+            <span style={{ color: '#ffffff', fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>{fmt(pot)}</span>
+          </div>
         </div>
       )}
 
