@@ -284,17 +284,20 @@ export default function App() {
           {/* Right: user HUD */}
           <div className="flex items-center gap-1.5 shrink-0">
 
-            {/* Gold chip counter */}
+            {/* Chip balance counter */}
             <div
-              className="flex items-center gap-1 px-2 py-1 rounded"
+              className="flex items-center gap-1.5 px-2 py-1 rounded"
               style={{ background: '#141416', border: '1px solid #222228' }}
             >
-              <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
-                <circle cx="5" cy="5" r="4" stroke="#f0a500" strokeWidth="1.2"/>
-                <circle cx="5" cy="5" r="2" fill="#f0a500" fillOpacity="0.5"/>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <circle cx="6" cy="6" r="5" fill="#f0a500" opacity="0.9"/>
+                <circle cx="6" cy="6" r="5" stroke="rgba(0,0,0,0.3)" strokeWidth="0.8"/>
+                <ellipse cx="6" cy="5.5" rx="2.8" ry="2.8" fill="rgba(255,255,255,0.18)"/>
+                <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
+                  fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
               </svg>
-              <span style={{ color: '#f0a500', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {headerChips.toLocaleString()}
+              <span style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>
+                ${headerChips.toLocaleString()}
               </span>
             </div>
 
@@ -406,12 +409,15 @@ export default function App() {
                   {/* Chip count */}
                   <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                      <svg width="18" height="18" viewBox="0 0 10 10" fill="none">
-                        <circle cx="5" cy="5" r="4" stroke="#f0a500" strokeWidth="1.2"/>
-                        <circle cx="5" cy="5" r="2" fill="#f0a500" fillOpacity="0.5"/>
+                      <svg width="22" height="22" viewBox="0 0 12 12" fill="none">
+                        <circle cx="6" cy="6" r="5" fill="#f0a500" opacity="0.9"/>
+                        <circle cx="6" cy="6" r="5" stroke="rgba(0,0,0,0.3)" strokeWidth="0.8"/>
+                        <ellipse cx="6" cy="5.5" rx="2.8" ry="2.8" fill="rgba(255,255,255,0.18)"/>
+                        <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
+                          fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
                       </svg>
-                      <span style={{ color: '#f0a500', fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
-                        {headerChips.toLocaleString()}
+                      <span style={{ color: '#ffffff', fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
+                        ${headerChips.toLocaleString()}
                       </span>
                     </div>
                   </div>

@@ -21,7 +21,7 @@ export const TABLE = {
 };
 
 // Gold chip used for on-felt bet amount labels
-export const CHIP_GOLD = { rim: '#92400e', ins: '#fcd34d' };
+export const CHIP_GOLD = { rim: '#6b4f16', ins: '#fde68a' };
 
 // Pot label on felt
 export const POT_LABEL_STYLE = {
@@ -37,13 +37,13 @@ export const TABLE_BET_CONTAINER = {
   display: 'inline-flex',
   alignItems: 'center',
   gap: 5,
-  filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.95))',
+  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.95))',
 };
 export const TABLE_BET_TEXT = {
   fontSize: 10,
   fontFamily: 'ui-monospace,monospace',
   fontWeight: 800,
-  color: '#fbbf24',
+  color: '#ffffff',
   lineHeight: 1,
   textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.8)',
   letterSpacing: '0.03em',
@@ -77,9 +77,9 @@ export function botAvatarStyle(color, size = 32, folded = false) {
   };
 }
 
-// Chip amount displayed in seats — gold monospace text (Bot Practice standard)
+// Chip amount displayed in player seats — gold bold monospace (HUD standard)
 export const CHIP_TEXT = {
-  lg: { fontFamily: 'ui-monospace,monospace', fontSize: 11, fontWeight: 700, color: '#facc15' },
-  md: { fontFamily: 'ui-monospace,monospace', fontSize: 9,  fontWeight: 700, color: '#facc15' },
-  sm: { fontFamily: 'ui-monospace,monospace', fontSize: 8,  fontWeight: 700, color: '#facc15' },
+  lg: { fontFamily: 'ui-monospace,monospace', fontSize: 12, fontWeight: 800, color: '#facc15', textShadow: '0 1px 3px rgba(0,0,0,0.8)' },
+  md: { fontFamily: 'ui-monospace,monospace', fontSize: 10, fontWeight: 800, color: '#facc15', textShadow: '0 1px 3px rgba(0,0,0,0.8)' },
+  sm: { fontFamily: 'ui-monospace,monospace', fontSize: 9,  fontWeight: 800, color: '#facc15', textShadow: '0 1px 3px rgba(0,0,0,0.8)' },
 };

@@ -44,8 +44,8 @@ export default function PokerTable({
 
       {/* Collected pot — shown at fixed center position when provided */}
       {pot > 0 && (
-        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 104 }}>
-          <span style={POT_LABEL_STYLE}>Pot</span>
+        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5" style={{ top: 100 }}>
+          <span style={{ ...POT_LABEL_STYLE, color: 'rgba(255,255,255,0.55)' }}>Pot</span>
           <ChipStack amount={pot} size="md" />
         </div>
       )}

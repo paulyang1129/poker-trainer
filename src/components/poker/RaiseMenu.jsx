@@ -74,7 +74,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
       <div className="px-4 pt-1 pb-4 space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] text-gray-500 uppercase tracking-wider">Custom</span>
-          <span className="text-white font-semibold text-xs">{fmt(customExtra)} chips</span>
+          <span className="text-white font-semibold text-xs">{fmt(customExtra)}</span>
         </div>
         <input
           type="range"

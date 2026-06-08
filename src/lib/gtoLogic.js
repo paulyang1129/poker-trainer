@@ -13,10 +13,7 @@ export const BIG_BLIND   = 1000;
 export const SMALL_BLIND = 500;
 
 export function fmt(n) {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 10_000)    return `${Math.round(n / 1_000)}K`;
-  if (n >= 1_000)     return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
+  return '$' + Math.round(n || 0).toLocaleString();
 }
 
 // ── Bot Personality Styles ────────────────────────────────────────────────────
