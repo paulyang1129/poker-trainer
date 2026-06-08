@@ -810,13 +810,6 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
           })}
         </div>
 
-        {/* Player bet — hidden while arrival animation is playing to avoid overlap */}
-        {playerSB > 0 && !playerBetAnim && (
-          <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
-            <TableBet amount={playerSB} />
-          </div>
-        )}
-
         {/* Outgoing bet ghosts — slide toward pot center on street/hand end */}
         {outgoingBets?.oppBet > 0 && (
           <div key={`out-${outgoingBets.id}-opp`}
@@ -833,6 +826,13 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
           </div>
         )}
       </PokerTable>
+
+      {/* Player's current street bet — sits directly under hole cards, no pot overlap */}
+      {playerSB > 0 && (
+        <div className="flex justify-center">
+          <ChipStack amount={playerSB} size="sm" />
+        </div>
+      )}
 
       {/* Player seat */}
       <PlayerSeat
