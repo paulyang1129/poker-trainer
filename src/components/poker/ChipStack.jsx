@@ -70,7 +70,7 @@ export function PokerChip({ rim, ins, size }) {
   );
 }
 
-export default function ChipStack({ amount, size = 'md' }) {
+export default function ChipStack({ amount, size = 'md', hideLabel = false }) {
   const chipPx = { sm: 13, md: 18, lg: 22 }[size] ?? 18;
   const step   = Math.max(2, Math.floor(chipPx * 0.24));
   const textSz = { sm: 9, md: 10, lg: 11 }[size] ?? 10;
@@ -113,17 +113,19 @@ export default function ChipStack({ amount, size = 'md' }) {
           );
         })}
       </div>
-      <span style={{
-        fontSize: textSz,
-        fontFamily: 'ui-monospace, monospace',
-        fontVariantNumeric: 'tabular-nums',
-        fontWeight: 700,
-        color: '#facc15',
-        letterSpacing: '0.02em',
-        lineHeight: 1,
-      }}>
-        {fmt(amount)}
-      </span>
+      {!hideLabel && (
+        <span style={{
+          fontSize: textSz,
+          fontFamily: 'ui-monospace, monospace',
+          fontVariantNumeric: 'tabular-nums',
+          fontWeight: 700,
+          color: '#facc15',
+          letterSpacing: '0.02em',
+          lineHeight: 1,
+        }}>
+          {fmt(amount)}
+        </span>
+      )}
     </div>
   );
 }

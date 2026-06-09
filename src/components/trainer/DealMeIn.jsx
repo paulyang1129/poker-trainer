@@ -313,6 +313,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
     if (playerFolded) {
       outcome = 'player-folded';
+      finalO  = oChips + currentPot;
     } else if (oppFolded) {
       outcome = 'opp-folded';
       finalP  = pChips + currentPot;
@@ -473,8 +474,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
     let newP = playerChips, newO = oppChips, newPot = pot, newPSB = playerSB;
     if (action === 'fold') {
-      newO   = oppChips + pot;
-      newPot = 0;
+      // keep newPot = pot so finishHand can fire the win-arc animation to opp
     } else if (action === 'call' && toCall > 0) {
       const actual    = Math.min(toCall, playerChips);
       const oppRefund = toCall - actual;

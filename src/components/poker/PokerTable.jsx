@@ -1,7 +1,7 @@
 // Shared oval poker table — dark-mahogany rail, deep-green felt.
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
-import { PokerChip, chipColorFor } from './ChipStack';
+import ChipStack, { PokerChip } from './ChipStack';
 import { TABLE, CHIP_GOLD, TABLE_BET_CONTAINER, TABLE_BET_TEXT } from '../../lib/poker/theme';
 import { fmt } from '../../lib/poker/gameState';
 
@@ -51,7 +51,7 @@ export default function PokerTable({
       {/* Collected pot pill — prominent between community cards and player bet zone */}
       {pot > 0 && (
         <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1" style={{ top: 118 }}>
-          <PokerChip rim={chipColorFor(pot).rim} ins={chipColorFor(pot).ins} size={16} />
+          <ChipStack amount={pot} size="sm" hideLabel />
           <div
             className="flex items-center gap-1.5 px-2 py-1 rounded-full"
             style={{
