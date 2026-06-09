@@ -1,7 +1,7 @@
 // Shared oval poker table — dark-mahogany rail, deep-green felt.
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
-import { PokerChip } from './ChipStack';
+import { PokerChip, chipColorFor } from './ChipStack';
 import { TABLE, CHIP_GOLD, TABLE_BET_CONTAINER, TABLE_BET_TEXT } from '../../lib/poker/theme';
 import { fmt } from '../../lib/poker/gameState';
 
@@ -50,9 +50,10 @@ export default function PokerTable({
 
       {/* Collected pot pill — prominent between community cards and player bet zone */}
       {pot > 0 && (
-        <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 118 }}>
+        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1" style={{ top: 118 }}>
+          <PokerChip rim={chipColorFor(pot).rim} ins={chipColorFor(pot).ins} size={16} />
           <div
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-full"
             style={{
               background: 'rgba(0,0,0,0.60)',
               border: '1px solid rgba(250,204,21,0.30)',
@@ -60,8 +61,7 @@ export default function PokerTable({
               whiteSpace: 'nowrap',
             }}
           >
-            <span style={{ color: 'rgba(250,204,21,0.65)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.15em' }}>Pot</span>
-            <span style={{ color: '#ffffff', fontSize: 14, fontWeight: 800, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>{fmt(pot)}</span>
+<span style={{ color: '#ffffff', fontSize: 11, fontWeight: 800, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>{fmt(pot)}</span>
           </div>
         </div>
       )}
