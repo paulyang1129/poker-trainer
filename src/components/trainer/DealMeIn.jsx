@@ -287,6 +287,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [playerActedFirst, setPlayerActedFirst] = useState(false);
   const [isOppThinking, setIsOppThinking]       = useState(false);
   const [showingOutcome, setShowingOutcome]     = useState(false);
+  const [handEndPhase, setHandEndPhase]         = useState(null);
+  const [chipFlash, setChipFlash]               = useState(null);
+  const [isAllInRunout, setIsAllInRunout]       = useState(false);
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -309,6 +312,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
     setShowingOutcome(true);
     setIsOppThinking(false);
+    setHandEndPhase(phase);
     let outcome, finalP = pChips, finalO = oChips;
 
     if (playerFolded) {
@@ -331,7 +335,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       }
     }
 
-    const delta = finalP - pChips;
+    const delta    = finalP - pChips;
+    const toPlayer = outcome === 'win' || outcome === 'opp-folded';
+    const showWinAnim = currentPot > 0 && outcome !== 'tie';
 
     setPot(currentPot);
     setPlayerSB(0);
@@ -342,28 +348,62 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
 
-    const toPlayer    = outcome === 'win' || outcome === 'opp-folded';
-    const showWinAnim = currentPot > 0 && outcome !== 'tie';
-
     captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
 
-    setTimeout(() => {
-      if (showWinAnim) {
+    if (showWinAnim) {
+      // Let bets finish collecting (480ms), then launch the pot-win arc (800ms),
+      // flash the winner's chip count when chips arrive, then cut to scorecard.
+      setTimeout(() => {
         const { rim, ins } = chipColorFor(currentPot);
         setPotWinAnim({ id: Date.now(), toPlayer, rim, ins });
-      }
-      setTimeout(() => {
-        setPot(0);
-        setPotWinAnim(null);
-        setOutgoingBets(null);
-        setShowingOutcome(false);
-        setPhase('showdown');
-      }, showWinAnim ? 800 : 0);
-    }, showWinAnim ? 100 : 0);
+
+        setTimeout(() => {
+          // Arc has landed — flash the winner's stack
+          setChipFlash(toPlayer ? 'win' : 'lose');
+
+          setTimeout(() => {
+            setPot(0);
+            setPotWinAnim(null);
+            setOutgoingBets(null);
+            setShowingOutcome(false);
+            setPhase('showdown');
+          }, 380);
+        }, 800); // arc duration = --dur-chip
+      }, 480);  // bets collect animation
+    } else {
+      setPot(0);
+      setOutgoingBets(null);
+      setShowingOutcome(false);
+      setPhase('showdown');
+    }
   };
 
-  const goNextStreet = (nextIdx, currentPot, pChips, oChips, pSBOverride, oSBOverride) => {
+  const goNextStreet = (nextIdx, currentPot, pChips, oChips, pSBOverride, oSBOverride, allDec) => {
     captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
+
+    // All-in: neither player can bet — run out remaining streets automatically.
+    // Use <= 0 to handle negative values if getOppAction returned more than available chips.
+    if (pChips <= 0 || oChips <= 0) {
+      setShowingOutcome(true);
+      setIsAllInRunout(true);
+      const runStreets = STREETS.slice(nextIdx);
+      runStreets.forEach((street, i) => {
+        setTimeout(() => {
+          setPlayerChips(pChips);
+          setOppChips(oChips);
+          setPot(currentPot);
+          setPlayerSB(0);
+          setOppSB(0);
+          setOppAction(null);
+          setPhase(street);
+        }, 550 + i * 700);
+      });
+      setTimeout(() => {
+        setIsAllInRunout(false);
+        finishHand(false, false, currentPot, pChips, oChips, allDec ?? decisions);
+      }, 550 + runStreets.length * 700);
+      return;
+    }
 
     const nextStreet = STREETS[nextIdx];
     const newBoard   = getBoardAtStreet(game.board, nextStreet);
@@ -384,11 +424,12 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       const oppAct   = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx, botStyle);
 
       let nextO = oChips, nextOSB = 0, nextPot = currentPot;
-      if (oppAct.action === 'bet') {
-        nextO   = oChips - oppAct.amount;
-        nextOSB = oppAct.amount;
-        nextPot = currentPot + oppAct.amount;
-        setTimeout(() => triggerOppBet(oppAct.amount), 620);
+      if (oppAct.action === 'bet' && oChips > 0) {
+        const betAmt = Math.min(oppAct.amount, oChips); // cap to available chips
+        nextO   = oChips - betAmt;
+        nextOSB = betAmt;
+        nextPot = currentPot + betAmt;
+        setTimeout(() => triggerOppBet(betAmt), 620);
       }
 
       if (nextStreet === 'flop') {
@@ -461,6 +502,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setPlayerActedFirst(false);
     setIsOppThinking(false);
     setShowingOutcome(false);
+    setHandEndPhase(null);
+    setChipFlash(null);
+    setIsAllInRunout(false);
     setDealKey(k => k + 1);
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
@@ -529,7 +573,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         if (isLast) {
           finishHand(false, false, newPot, newP, newO, newDec);
         } else {
-          goNextStreet(streetIdx + 1, newPot, newP, newO);
+          goNextStreet(streetIdx + 1, newPot, newP, newO, undefined, undefined, newDec);
           setPlayerSB(0);
         }
       }
@@ -539,7 +583,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     if (isLast) {
       finishHand(false, false, newPot, newP, newO, newDec);
     } else {
-      goNextStreet(streetIdx + 1, newPot, newP, newO);
+      goNextStreet(streetIdx + 1, newPot, newP, newO, undefined, undefined, newDec);
       setPlayerSB(0);
     }
   };
@@ -603,7 +647,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       if (oppFolded || isLast) {
         finishHand(false, oppFolded, finalPot, finalP, finalO, newDec, pSBSnap, oppFolded ? oppSB : oSBSnap);
       } else {
-        goNextStreet(streetIdx + 1, finalPot, finalP, finalO, pSBSnap, oSBSnap);
+        goNextStreet(streetIdx + 1, finalPot, finalP, finalO, pSBSnap, oSBSnap, newDec);
       }
     }, 700);
   };
@@ -616,6 +660,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setHandOutcome(null);
     setIsOppThinking(false);
     setShowingOutcome(false);
+    setHandEndPhase(null);
+    setChipFlash(null);
+    setIsAllInRunout(false);
   };
 
   const handleRebuy = () => {
@@ -759,7 +806,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         <Scorecard
           decisions={decisions}
           holeCards={game.holeCards}
-          fullBoard={game.board}
+          fullBoard={handEndPhase ? getBoardAtStreet(game.board, handEndPhase) : game.board}
           oppHoleCards={game.oppHoleCards}
           handOutcome={handOutcome}
           chipDelta={chipDelta}
@@ -871,7 +918,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none"
                style={{ borderRadius: 100, background: 'rgba(0,0,0,0.38)' }}>
             <span className="raise-popup text-white text-[11px] font-bold uppercase tracking-[0.3em] opacity-80">
-              Showdown
+              {handOutcome?.includes('folded') ? 'Folded' : 'Showdown'}
             </span>
           </div>
         )}
@@ -888,6 +935,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         chips={playerChips}
         name={playerName || 'You'}
         label={handResult?.name}
+        chipFlash={chipFlash}
       />
 
       {/* Street progress */}
@@ -907,7 +955,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
         )}
         <ActionButtons
           onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-          disabled={!!handOutcome}
+          disabled={!!handOutcome || showingOutcome}
           toCall={toCall}
         />
       </div>
