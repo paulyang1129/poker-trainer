@@ -245,8 +245,8 @@ export default function BotPractice() {
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
     const t = setTimeout(() => {
-      if (isLast) doEndHand(false, pot, 0, bots, fullBoard, playerHoleCards);
-      else advanceToStreet(streetIdx + 1, pot, 0, bots, fullBoard);
+      if (isLast) doEndHand(false, pot, playerChips, bots, fullBoard, playerHoleCards);
+      else advanceToStreet(streetIdx + 1, pot, playerChips, bots, fullBoard);
     }, 700);
     return () => clearTimeout(t);
   }, [phase, playerChips, botActing, potWinAnim]); // eslint-disable-line react-hooks/exhaustive-deps
