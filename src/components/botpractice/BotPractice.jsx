@@ -186,6 +186,11 @@ export default function BotPractice() {
     ? getBoardAtStreet(fullBoard, phase === 'result' ? 'river' : phase)
     : [];
   const toCall = Math.max(0, tableBet - playerStreetBet);
+  const activeBots    = bots.filter(b => !b.folded);
+  const allBotsAllIn  = activeBots.length > 0 && activeBots.every(b => b.chips <= 0);
+  // Only auto-run when all bots are at 0 chips AND the betting round is settled
+  // (toCall === 0 means the player has already matched — or there's nothing to match).
+  const allInRunout   = allBotsAllIn && toCall === 0;
 
   useEffect(() => {
     if (!botRevealStep) return;
@@ -232,9 +237,9 @@ export default function BotPractice() {
     return () => clearTimeout(t);
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-advance through remaining streets when player is all-in (0 chips).
+  // Auto-advance when player is all-in OR all active bots are at 0 chips and betting is settled.
   useEffect(() => {
-    if (playerChips > 0) return;
+    if (playerChips > 0 && !allInRunout) return;
     if (!STREETS.includes(phase)) return;
     if (botActing || potWinAnim) return;
     const streetIdx = STREETS.indexOf(phase);
@@ -960,7 +965,7 @@ export default function BotPractice() {
 
       {/* Action buttons or all-in indicator */}
       {!isResult && (
-        playerChips <= 0 ? (
+        (playerChips <= 0 || allInRunout) ? (
           !botActing && !potWinAnim && (
             <div className="flex justify-center py-3">
               <span
