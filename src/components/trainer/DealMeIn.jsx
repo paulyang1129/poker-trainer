@@ -476,10 +476,11 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     // limp (call the BB), so we add the call difference to the pot.
     let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
     if (oppAct.action === 'bet') {
-      const extra = oppAct.amount - oppBlind;
-      finalOSB = oppAct.amount;
-      finalO   = newO - extra;
-      finalPot = startPot + extra;
+      const raiseAmt = Math.min(oppAct.amount, oChips); // cap to available chips
+      const extra    = raiseAmt - oppBlind;
+      finalOSB       = raiseAmt;
+      finalO         = newO - extra;
+      finalPot       = startPot + extra;
     } else if (oppBlind === SMALL_BLIND) {
       // Opp posted SB and limped — they call the BB.
       const limpExtra = BIG_BLIND - SMALL_BLIND;
@@ -557,17 +558,19 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
 
       if (oppAct.action === 'bet') {
         // Bot bets after player check — player must now respond.
-        const nextO   = newO - oppAct.amount;
-        const nextOSB = oppAct.amount;
-        const nextPot = newPot + oppAct.amount;
+        // Cap to available chips (mirrors goNextStreet logic) so oppChips never goes negative.
+        const betAmt  = Math.min(oppAct.amount, newO);
+        const nextO   = newO - betAmt;
+        const nextOSB = betAmt;
+        const nextPot = newPot + betAmt;
         setIsOppThinking(true);
-        setTimeout(() => { setIsOppThinking(false); triggerOppBet(oppAct.amount); }, 300);
+        setTimeout(() => { setIsOppThinking(false); triggerOppBet(betAmt); }, 300);
         setPlayerChips(newP);
         setOppChips(nextO);
         setPot(nextPot);
         setPlayerSB(0);
         setOppSB(nextOSB);
-        setOppAction(oppAct);
+        setOppAction({ ...oppAct, amount: betAmt });
       } else {
         // Bot also checked — advance to next street or finish.
         if (isLast) {
