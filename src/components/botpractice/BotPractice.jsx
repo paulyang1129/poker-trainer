@@ -133,6 +133,7 @@ export default function BotPractice() {
 
   const [botActing, setBotActing]             = useState(false);
   const [botRevealStep, setBotRevealStep]     = useState(null);
+  const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
   const [playerBetAnim, setPlayerBetAnim] = useState(null);
   const [botBetAnim, setBotBetAnim]       = useState(null);
@@ -183,7 +184,7 @@ export default function BotPractice() {
   };
 
   const visibleBoard = phase !== 'setup' && phase !== 'gameover'
-    ? getBoardAtStreet(fullBoard, phase === 'result' ? 'river' : phase)
+    ? getBoardAtStreet(fullBoard, phase === 'result' ? resultBoardStreet : phase)
     : [];
   const toCall = Math.max(0, tableBet - playerStreetBet);
   const activeBots    = bots.filter(b => !b.folded);
@@ -309,6 +310,7 @@ export default function BotPractice() {
     setTableBet(0);
     setPlayerStreetBet(playerBlind);
     setRevealed(false);
+    setResultBoardStreet('river');
     setDealKey(k => k + 1);
     setShowRaiseMenu(false);
     setResult(null);
@@ -418,6 +420,8 @@ export default function BotPractice() {
     }
 
     setRevealed(!playerFolded && activeBots.length > 0);
+    // On a fold, only show community cards that were actually dealt; on showdown always show the river.
+    setResultBoardStreet(playerFolded ? phase : 'river');
     setShowRaiseMenu(false);
 
     captureOutgoingBets(finalBots);
@@ -560,6 +564,7 @@ export default function BotPractice() {
     setShowRaiseMenu(false);
     setPlayerStreetBet(raiseTotal);
     setTableBet(raiseTotal);
+    setPlayerChips(finalPlayerChips);
 
     animateBots(bots, updatedBots, () => {
       if (isLast || stillActive.length === 0) {
