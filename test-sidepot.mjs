@@ -275,6 +275,132 @@ check('  [FIXED] opp chips = 0 (all-in)', fixedNewO, 0);
 check('  [FIXED] pot = prev_pot + 400k (2 × 200k)', fixedNewPot, 800_000);
 checkChipsConserved('  Part B fixed', 700_000 + pot, { playerChips: fixedNewP, oppChips: fixedNewO, pot: fixedNewPot });
 
+// ═════════════════════════════════════════════════════════════════════════════
+// PART C — THE REPORTED BUG: player raises all-in $3M, bot has $1M and calls
+//
+// Code path traced:
+//   handleRaise(raiseTotal)                   DealMeIn.jsx ~line 594
+//     extra    = raiseTotal - playerSB        player's NEW chips entering pot
+//     newPot   = pot + extra                  pot BEFORE shortfall correction
+//     oppExtra = Math.min(raiseTotal - oppSB, oppChips)  what opp can actually put in
+//     shortfall= (raiseTotal - oppSB) - oppExtra         what opp CANNOT cover → return to player
+//     finalP   = (playerChips - extra) + shortfall       ← THE CRITICAL LINE (line 609)
+//     finalO   = oppChips - oppExtra                     opp goes to 0
+//     finalPot = newPot + oppExtra - shortfall           effective 2-sided pot
+//   setPlayerChips(finalP)  ← immediately at raise time (line 626)
+//   setPot(finalPot)        ← corrected at 310ms (line 644)
+//   goNextStreet / finishHand receive finalPot, finalP, finalO from closure (line 651-653)
+//
+// BUGGY (shortfall NOT added back): finalP = 0  → player ends with $0 after losing
+// FIXED (shortfall returned):       finalP = $2M → player keeps $2M refund regardless of outcome
+// ═════════════════════════════════════════════════════════════════════════════
+
+console.log(`\n${B('═'.repeat(64))}`);
+console.log(B('  PART C — REPORTED BUG: player raises all-in $3M, bot has $1M'));
+console.log(B('  Expected: pot=$2M, player keeps $2M refund, bot puts in $1M'));
+console.log(B('  Actual (buggy): player ends with $0 — lost all $3M'));
+console.log(`${B('═'.repeat(64))}`);
+
+// ── scenario setup (clean street, no prior bets this street) ──────────────
+const C_playerChips = 3_000_000;
+const C_oppChips    = 1_000_000;
+const C_playerSB    = 0;          // post-flop: bets from prior streets swept into pot
+const C_oppSB       = 0;
+const C_pot         = 500_000;    // existing pot from earlier streets
+const C_raiseTotal  = C_playerChips + C_playerSB;  // = 3,000,000 (All-In button: maxTotal = chips + playerSB)
+
+console.log(D(`  playerChips=${fmt(C_playerChips)}  oppChips=${fmt(C_oppChips)}  pot=${fmt(C_pot)}`));
+console.log(D(`  playerSB=${fmt(C_playerSB)}  oppSB=${fmt(C_oppSB)}  raiseTotal=${fmt(C_raiseTotal)}`));
+
+// ── BUGGY: shortfall computed but NOT returned to player ──────────────────
+console.log(Y('\n  [BUGGY — handleRaise without shortfall refund]:'));
+{
+  const extra    = C_raiseTotal - C_playerSB;                       // 3,000,000
+  const newPot   = C_pot + extra;                                   // 3,500,000
+  const oppExtra = Math.min(C_raiseTotal - C_oppSB, C_oppChips);   // min(3M, 1M) = 1M
+  const shortfall = (C_raiseTotal - C_oppSB) - oppExtra;           // 3M - 1M = 2M
+  const finalP_bug = C_playerChips - extra;                         // 3M - 3M = 0  ← NO refund
+  const finalO   = C_oppChips - oppExtra;                           // 0
+  const finalPot = newPot + oppExtra - shortfall;                   // 3.5M + 1M - 2M = 2.5M
+
+  console.log(D(`    extra=${fmt(extra)}  newPot=${fmt(newPot)}`));
+  console.log(D(`    oppExtra=${fmt(oppExtra)}  shortfall=${fmt(shortfall)}`));
+  console.log(R(`    finalP = playerChips - extra = ${fmt(C_playerChips)} - ${fmt(extra)} = ${fmt(finalP_bug)}  ← refund NOT applied!`));
+  console.log(D(`    finalO=${fmt(finalO)}  finalPot=${fmt(finalPot)}`));
+
+  const afterLoss = { playerChips: finalP_bug, oppChips: finalO + finalPot, pot: 0 };
+  const afterWin  = { playerChips: finalP_bug + finalPot, oppChips: finalO, pot: 0 };
+  console.log(R(`    If player loses: player=${fmt(afterLoss.playerChips)}  opp=${fmt(afterLoss.oppChips)}  ← player lost ALL $3M!`));
+  console.log(D(`    If player wins:  player=${fmt(afterWin.playerChips)}  opp=${fmt(afterWin.oppChips)}`));
+  checkBuggy('  [C-BUGGY] player has chips after losing (should keep $2M refund)', afterLoss.playerChips, 2_000_000);
+  checkBuggy('  [C-BUGGY] finalP is 0 (the bug)', finalP_bug, 2_000_000);  // expects 2M, gets 0 → confirms bug
+}
+
+// ── FIXED: shortfall returned to player (DealMeIn.jsx line 609: finalP += shortfall) ──
+console.log(Y('\n  [FIXED — handleRaise WITH shortfall refund (line 609 finalP += shortfall)]:'));
+{
+  const extra    = C_raiseTotal - C_playerSB;
+  const newPot   = C_pot + extra;
+  const oppExtra = Math.min(C_raiseTotal - C_oppSB, C_oppChips);
+  const shortfall = (C_raiseTotal - C_oppSB) - oppExtra;
+  let finalP     = C_playerChips - extra;             // 0 before refund
+  finalP        += shortfall;                          // += 2M  ← DealMeIn line 609
+  const finalO   = C_oppChips - oppExtra;
+  const finalPot = newPot + oppExtra - shortfall;
+
+  console.log(D(`    extra=${fmt(extra)}  newPot=${fmt(newPot)}`));
+  console.log(D(`    oppExtra=${fmt(oppExtra)}  shortfall=${fmt(shortfall)}`));
+  console.log(G(`    finalP = (${fmt(C_playerChips)} - ${fmt(extra)}) + ${fmt(shortfall)} = ${fmt(finalP)}  ← refund applied`));
+  console.log(D(`    finalO=${fmt(finalO)}  finalPot=${fmt(finalPot)}`));
+
+  // finishHand receives (currentPot=finalPot, pChips=finalP, oChips=finalO)
+  // If player loses: finalO = oChips + currentPot; finalP stays at pChips
+  const afterLoss_P = finalP;                     // player keeps refund regardless
+  const afterLoss_O = finalO + finalPot;          // opp wins effective pot
+  const afterWin_P  = finalP + finalPot;
+  const afterWin_O  = finalO;
+
+  console.log(G(`    If player loses: player=${fmt(afterLoss_P)}  opp=${fmt(afterLoss_O)}  ← player keeps $2M refund ✓`));
+  console.log(G(`    If player wins:  player=${fmt(afterWin_P)}  opp=${fmt(afterWin_O)}`));
+
+  check('  [C] finalP = $2M refund (uncoverable excess returned)', finalP, 2_000_000);
+  check('  [C] finalO = $0 (bot is all-in)', finalO, 0);
+  check('  [C] finalPot = $2.5M (matched bets only: $1M×2 + $0.5M existing)', finalPot, 2_500_000);
+  check('  [C] player keeps $2M after losing', afterLoss_P, 2_000_000);
+  check('  [C] opp wins $2.5M pot after winning', afterLoss_O, 2_500_000);
+  check('  [C] player ends with $4.5M after winning', afterWin_P, 4_500_000);
+  checkChipsConserved('  C (loss)', C_playerChips + C_oppChips + C_pot,
+    { playerChips: afterLoss_P, oppChips: afterLoss_O, pot: 0 });
+  checkChipsConserved('  C (win)', C_playerChips + C_oppChips + C_pot,
+    { playerChips: afterWin_P, oppChips: afterWin_O, pot: 0 });
+}
+
+// ── Preflop variant: non-zero blinds (the actual game start state) ─────────
+console.log(Y('\n  [C2 — preflop: player $2,999,500 chips, playerSB=500, oppChips=$999,000, oppSB=1000]:'));
+{
+  const playerChips2 = 2_999_500, oppChips2 = 999_000;
+  const playerSB2 = 500, oppSB2 = 1000, pot2 = 1500;
+  const raiseTotal2 = playerChips2 + playerSB2;  // 3,000,000
+
+  const extra    = raiseTotal2 - playerSB2;
+  const newPot   = pot2 + extra;
+  const oppExtra = Math.min(raiseTotal2 - oppSB2, oppChips2);
+  const shortfall = (raiseTotal2 - oppSB2) - oppExtra;
+  let finalP     = playerChips2 - extra;
+  finalP        += shortfall;
+  const finalO   = oppChips2 - oppExtra;
+  const finalPot = newPot + oppExtra - shortfall;
+
+  console.log(D(`    raiseTotal=${fmt(raiseTotal2)}  extra=${fmt(extra)}  oppExtra=${fmt(oppExtra)}  shortfall=${fmt(shortfall)}`));
+  console.log(G(`    finalP=${fmt(finalP)}  finalO=${fmt(finalO)}  finalPot=${fmt(finalPot)}`));
+
+  check('  [C2] finalP ≈ $2M (preflop: blinds reduce shortfall slightly)', finalP, 2_000_000);
+  check('  [C2] finalO = $0', finalO, 0);
+  check('  [C2] finalPot = $2M (pot = 2 × bot_total = 2 × $1M)', finalPot, 2_000_000);
+  checkChipsConserved('  C2', playerChips2 + oppChips2 + pot2,
+    { playerChips: finalP, oppChips: finalO, pot: finalPot });
+}
+
 // ─── Final summary ────────────────────────────────────────────────────────────
 console.log(`\n${'═'.repeat(64)}`);
 console.log(B('  SUMMARY'));
