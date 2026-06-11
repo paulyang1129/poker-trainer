@@ -44,7 +44,7 @@ const BTN = {
   },
 };
 
-export default function ActionButtons({ onAction, disabled, toCall = 0 }) {
+export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLocked = false }) {
   const facingBet = toCall > 0;
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 
@@ -56,11 +56,12 @@ export default function ActionButtons({ onAction, disabled, toCall = 0 }) {
           const btn = BTN[id];
           const label = id === 'raise' && !facingBet ? 'Bet' : btn.label;
           const sub = id === 'call' ? fmt(toCall) : id === 'raise' && !facingBet ? 'open bet' : btn.sub;
+          const isDisabled = disabled || (id === 'raise' && raiseLocked);
           return (
             <button
               key={id}
-              onClick={() => !disabled && onAction(id)}
-              disabled={disabled}
+              onClick={() => !isDisabled && onAction(id)}
+              disabled={isDisabled}
               className={`rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
                 transition-all duration-150 active:scale-95 active:brightness-90
                 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer

@@ -15,17 +15,19 @@ import { evaluateBestHand } from '../../lib/poker/handEvaluator';
 import { HERO_AVATAR } from '../../lib/poker/theme';
 import { loadBotChips, saveBotChips } from '../../lib/storage';
 
-const TABLE_MIN = STARTING_CHIPS; // 1,000,000 — same as bots
+const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
 
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function makeBot(i) {
+  const testChips = typeof window !== 'undefined' ? window.__POKER_TEST_CHIPS__ : null;
   return {
     id: i, name: BOT_NAMES[i],
     style: BOT_STYLES[BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]],
-    chips: STARTING_CHIPS, holeCards: [], folded: false, streetBet: 0,
+    chips: (testChips && testChips[i] !== undefined) ? testChips[i] : STARTING_CHIPS,
+    holeCards: [], folded: false, streetBet: 0,
     ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
   };
 }
@@ -59,6 +61,8 @@ function botStreetAction(street, bots, board, runningPot, initialTableBet = 0) {
       }
     } else {
       const toCallAmt = tableBet - alreadyIn;
+      // Bot is all-in with 0 chips — already committed; cannot fold or call more.
+      if (bot.chips <= 0) continue;
       const resp      = getOppRaiseResponse(street, bot.holeCards, board, tableBet, alreadyIn, runningPot, bot.ctx, bot.style);
       if (resp.action === 'fold') {
         updated[i] = { ...bot, folded: true };
@@ -73,7 +77,7 @@ function botStreetAction(street, bots, board, runningPot, initialTableBet = 0) {
   // Second pass: catch bots who checked before a later raise
   for (let i = 0; i < updated.length; i++) {
     const bot = updated[i];
-    if (bot.folded || bot.streetBet >= tableBet) continue;
+    if (bot.folded || bot.streetBet >= tableBet || bot.chips <= 0) continue;
     const toCallAmt = tableBet - bot.streetBet;
     const resp      = getOppRaiseResponse(street, bot.holeCards, board, tableBet, bot.streetBet, runningPot, bot.ctx, bot.style);
     if (resp.action === 'fold') {
@@ -132,6 +136,10 @@ export default function BotPractice() {
   const [streetPot, setStreetPot]             = useState(0);
 
   const [botActing, setBotActing]             = useState(false);
+  const [playerActedThisStreet, setPlayerActedThisStreet] = useState(false);
+  // True when the last aggressive action facing the player was an incomplete all-in (< BIG_BLIND),
+  // which per poker rules does not reopen the betting.
+  const [raiseLocked, setRaiseLocked]         = useState(false);
   const [botRevealStep, setBotRevealStep]     = useState(null);
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
@@ -190,8 +198,8 @@ export default function BotPractice() {
   const activeBots    = bots.filter(b => !b.folded);
   const allBotsAllIn  = activeBots.length > 0 && activeBots.every(b => b.chips <= 0);
   // Only auto-run when all bots are at 0 chips AND the betting round is settled
-  // (toCall === 0 means the player has already matched — or there's nothing to match).
-  const allInRunout   = allBotsAllIn && toCall === 0;
+  // AND the player has already taken their action (prevents skipping player turn on incomplete blind).
+  const allInRunout   = allBotsAllIn && toCall === 0 && playerActedThisStreet;
 
   useEffect(() => {
     if (!botRevealStep) return;
@@ -277,11 +285,14 @@ export default function BotPractice() {
     const bbSeatIdx = (sbSeatIdx + 1) % numSeats;
 
     // Seat 0 = player, seats 1..N = bots[i-1].
-    const playerBlind = sbSeatIdx === 0 ? SMALL_BLIND : bbSeatIdx === 0 ? BIG_BLIND : 0;
+    // Cap blinds at the actual chip count to handle short-stack all-ins.
+    const rawPlayerBlind = sbSeatIdx === 0 ? SMALL_BLIND : bbSeatIdx === 0 ? BIG_BLIND : 0;
+    const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
 
     const freshBots = botsForHand.map((bot, i) => {
-      const seatIdx = i + 1;
-      const blind   = seatIdx === sbSeatIdx ? SMALL_BLIND : seatIdx === bbSeatIdx ? BIG_BLIND : 0;
+      const seatIdx  = i + 1;
+      const rawBlind = seatIdx === sbSeatIdx ? SMALL_BLIND : seatIdx === bbSeatIdx ? BIG_BLIND : 0;
+      const blind    = Math.min(rawBlind, bot.chips); // cap to actual chips
       return {
         ...bot,
         holeCards: [deck[idx++], deck[idx++]],
@@ -292,13 +303,14 @@ export default function BotPractice() {
     });
     const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
     const newPlayerChips = currentPlayerChips - playerBlind;
-    const startPot       = SMALL_BLIND + BIG_BLIND;
+    const startPot       = playerBlind + freshBots.reduce((s, b) => s + b.streetBet, 0);
 
     handStartChipsRef.current = currentPlayerChips;
 
-    // Pass BIG_BLIND as the minimum table bet so bots who didn't post a blind
-    // (or only posted SB) still face the correct amount to call.
-    const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction('preflop', freshBots, [], startPot, BIG_BLIND);
+    // Use the actual maximum blind as the initial table bet (not the declared BIG_BLIND),
+    // so short-stack all-in blinds don't inflate the calling price.
+    const actualMaxBlind = Math.max(playerBlind, ...freshBots.map(b => b.streetBet), 0);
+    const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction('preflop', freshBots, [], startPot, actualMaxBlind);
     const activePre = finalBots.filter(b => !b.folded);
 
     setPlayerChips(newPlayerChips);
@@ -316,6 +328,8 @@ export default function BotPractice() {
     setResult(null);
     setChipFlash(null);
     setOutgoingBets(null);
+    setPlayerActedThisStreet(false);
+    setRaiseLocked(false);
     setPhase('preflop');
 
     animateBots(freshBots, finalBots, () => {
@@ -331,6 +345,9 @@ export default function BotPractice() {
       } else {
         setPot(startPot + potAdded);
         setTableBet(tBet);
+        // An incomplete all-in blind (< BIG_BLIND) does not reopen betting.
+        const isIncompleteBlind = tBet > 0 && tBet < BIG_BLIND;
+        setRaiseLocked(isIncompleteBlind);
       }
     });
   };
@@ -518,6 +535,7 @@ export default function BotPractice() {
     }
 
     const isLast = streetIdx === STREETS.length - 1;
+    setPlayerActedThisStreet(true);
     if (isLast) {
       doEndHand(false, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
     } else {
@@ -527,6 +545,7 @@ export default function BotPractice() {
 
   const handleRaise = (raiseTotal) => {
     if (botActing || potWinAnim) return;
+    setPlayerActedThisStreet(true);
     const board    = getBoardAtStreet(fullBoard, phase);
     const extra    = raiseTotal - playerStreetBet;
     triggerPlayerBet(extra);
@@ -597,6 +616,23 @@ export default function BotPractice() {
       }
     });
   };
+
+  // ── Dev-only test state exposure ─────────────────────────────────────────────
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const snap = {
+      phase, playerChips, pot, streetPot, tableBet, playerStreetBet,
+      toCall: Math.max(0, tableBet - playerStreetBet),
+      revealed, result, botActing,
+      bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
+      handStartChips: handStartChipsRef.current,
+    };
+    window.__POKER_STATE__ = snap;
+    if (result !== null && phase === 'result') {
+      window.__POKER_LAST_RESULT__ = { ...snap, timestamp: Date.now() };
+    }
+  });
 
   // ── Render: Setup ─────────────────────────────────────────────────────────────
 
@@ -816,7 +852,7 @@ export default function BotPractice() {
     <div className="space-y-2">
       {/* Street label + active count + leave button */}
       <div className="flex justify-between items-center px-1" style={{ minHeight: 20 }}>
-        <span className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
+        <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
           {!isResult ? STREET_LABEL[phase] : ''}
         </span>
         <div className="flex items-center gap-3">
@@ -997,6 +1033,7 @@ export default function BotPractice() {
               onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
               disabled={botActing || !!potWinAnim}
               toCall={toCall}
+              raiseLocked={raiseLocked}
             />
           </div>
         )

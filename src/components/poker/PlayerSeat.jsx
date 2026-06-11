@@ -83,6 +83,7 @@ export default function PlayerSeat({
         </div>
         <span
           key={chipFlash || 'none'}
+          data-testid="chip-player"
           style={CHIP_TEXT.lg}
           className={chipFlash === 'win' ? 'chip-flash-win' : chipFlash === 'lose' ? 'chip-flash-lose' : ''}
         >{fmt(chips)}</span>
@@ -141,7 +142,7 @@ export default function PlayerSeat({
             />
           ))}
         </div>
-        <span style={CHIP_TEXT.md}>{fmt(chips)}</span>
+        <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>
         {folded
           ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700, letterSpacing: '0.06em' }}>FOLD</span>
           : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
@@ -171,7 +172,7 @@ export default function PlayerSeat({
             </div>
           ))}
         </div>
-        <span style={CHIP_TEXT.sm}>{fmt(chips)}</span>
+        <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.sm}>{fmt(chips)}</span>
         {folded
           ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700 }}>FOLD</span>
           : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>

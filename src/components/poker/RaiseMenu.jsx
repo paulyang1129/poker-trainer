@@ -6,7 +6,9 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
   const facingBet = oppSB > playerSB;
   const maxTotal  = playerChips + playerSB;
   // Min raise = call amount + last raise increment (which is at least 1 BB).
-  const lastIncrement = facingBet ? oppSB - playerSB : BIG_BLIND;
+  // When player has less than a full BB committed (only the forced SB or nothing),
+  // the raise increment equals the full opponent bet (2× rule from the SB seat).
+  const lastIncrement = facingBet ? (playerSB < BIG_BLIND ? oppSB : oppSB - playerSB) : BIG_BLIND;
   const minTotal = Math.min(oppSB + Math.max(lastIncrement, BIG_BLIND), maxTotal);
 
   const [custom, setCustom]     = useState(minTotal);
@@ -21,7 +23,8 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
       { label: '3×',     total: threeX,  extra: threeX - playerSB },
       { label: 'All In', total: maxTotal, extra: playerChips },
     ];
-    presets = raw.filter((o, i, arr) => i === 0 || o.total > arr[i - 1].total);
+    // Always keep All In (last); deduplicate middle entries only.
+    presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
   } else {
     const halfPot = Math.max(BIG_BLIND, Math.round(pot / 2));
     const fullPot = Math.max(BIG_BLIND * 2, pot);
@@ -30,7 +33,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
       { label: 'Pot',    total: fullPot,  extra: fullPot },
       { label: 'All In', total: maxTotal, extra: playerChips },
     ];
-    presets = raw.filter((o, i, arr) => i === 0 || o.total > arr[i - 1].total);
+    presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
   }
 
   const applyTotal = (total) => {
@@ -86,7 +89,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
           className="w-full accent-emerald-500 cursor-pointer"
         />
         <div className="flex items-center justify-between text-[10px] text-gray-600 -mt-1">
-          <span>{fmt(minTotal - playerSB)}</span>
+          <span data-testid="raise-min">{fmt(minTotal - playerSB)}</span>
           <span>{fmt(playerChips)} all in</span>
         </div>
         <div className="flex gap-2 pt-1">

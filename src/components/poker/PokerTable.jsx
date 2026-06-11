@@ -61,7 +61,7 @@ export default function PokerTable({
               whiteSpace: 'nowrap',
             }}
           >
-<span style={{ color: '#ffffff', fontSize: 11, fontWeight: 800, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>{fmt(pot)}</span>
+<span data-testid="pot-display" style={{ color: '#ffffff', fontSize: 11, fontWeight: 800, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>{fmt(pot)}</span>
           </div>
         </div>
       )}
