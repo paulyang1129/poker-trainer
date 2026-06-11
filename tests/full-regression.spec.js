@@ -105,6 +105,10 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     delete window.__POKER_TEST_CHIPS__;
     delete window.__POKER_LAST_RESULT__;
+    delete window.__POKER_TEST_BOT_PREFLOP_RAISE__;
+    delete window.__POKER_TEST_BOT_STYLE__;
+    delete window.__POKER_TEST_BOT_FOLD__;
+    delete window.__POKER_TEST_BOT_CALL__;
   });
   // Reset localStorage to clean defaults
   await page.addInitScript(() => {
@@ -149,51 +153,29 @@ test('01 · side-pot: chip conservation with 3 different stacks', async ({ page 
 });
 
 test('02 · player wins: chips added correctly, not double-counted', async ({ page }) => {
-  test.setTimeout(60_000);
+  // Force bot to fold on the player's raise so the player wins deterministically.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_FOLD__ = true;
+  });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  let wonSnap = null;
+  await waitForMyTurn(page);
+  const ts = Date.now();
+  await doAllIn(page);
+  const snap = await waitForHandResult(page, ts - 100);
 
-  for (let hand = 0; hand < 20 && !wonSnap; hand++) {
-    const stCheck = await gs(page);
-    if (!stCheck || stCheck.phase === 'gameover') break;
-    await waitForMyTurn(page);
-    const stBefore  = await gs(page);
-    const ts        = stBefore ? Date.now() : Date.now();
-
-    await doAllIn(page);
-    const snap = await waitForHandResult(page, ts - 100);
-
-    if (snap.result?.won === true) {
-      wonSnap = snap;
-    }
-    // wait for next hand to start if not won yet
-    if (!wonSnap) {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 8_000).catch(() => {});
-    }
-  }
-
-  if (!wonSnap) {
-    console.log(`\n02 · Player wins — no win in 20 hands, checking conservation only`);
-    // Still verify no chip leak across the session
-    const st = await gs(page);
-    console.log(`  Player chips: $${(st?.playerChips ?? 0).toLocaleString()}`);
-    // Can't assert specific win value without a win, but conservation verified per-hand above
-    test.skip(); // soft skip
-    return;
-  }
-
-  const startChips  = wonSnap.handStartChips;
-  const afterChips  = wonSnap.playerChips;
-  const net         = afterChips - startChips;
+  const startChips = snap.handStartChips;
+  const afterChips = snap.playerChips;
+  const net        = afterChips - startChips;
 
   console.log(`\n02 · Player wins`);
   console.log(`  EXPECTED: playerChips after > handStartChips (net gain > 0)`);
   console.log(`  ACTUAL:   startChips=${startChips.toLocaleString()}  afterChips=${afterChips.toLocaleString()}  net=${net >= 0 ? '+' : ''}${net.toLocaleString()}`);
   console.log(`  ${net > 0 ? 'PASS ✓' : 'FAIL ✗'}`);
 
+  expect(snap.result?.won, 'result must be a win').toBe(true);
   expect(net, 'player must have gained chips on a win').toBeGreaterThan(0);
 });
 
@@ -346,38 +328,42 @@ test('05 · minimum raise is enforced by RaiseMenu', async ({ page }) => {
 });
 
 test('06 · BB option: player can check or raise when toCall = 0 preflop', async ({ page }) => {
+  // Force the bot to always call (not fold) in getOppRaiseResponse.
+  // Hand 1: dealerIdx=0 → player is SB → toCall=500 → fold.
+  // Hand 2: dealerIdx=1 → player is BB → bot is SB → bot calls via hook → toCall=0.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_CALL__ = true;
+  });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  let verified = false;
-  for (let hand = 0; hand < 15 && !verified; hand++) {
-    await waitForMyTurn(page);
-    const st = await gs(page);
+  // Hand 1 — player is SB, facing BB; just fold to advance to hand 2.
+  // Must wait for the result snapshot (not just phase='preflop') because
+  // phase is already 'preflop' when doFold fires, so a bare waitFor would
+  // resolve immediately against the current hand before the fold commits.
+  await waitForMyTurn(page);
+  const ts = Date.now();
+  await doFold(page);
+  await waitForHandResult(page, ts - 100);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000);
 
-    if (st.phase === 'preflop' && st.toCall === 0) {
-      // Player has the option (no call needed) — check that Check button is visible
-      const checkVisible = await page.locator('button', { hasText: 'Check' }).isVisible();
-      const callVisible  = await page.locator('button', { hasText: 'Call' }).isVisible();
+  // Hand 2 — player is BB; bot called from SB (hook), so toCall must be 0
+  await waitForMyTurn(page);
+  const st = await gs(page);
 
-      console.log(`\n06 · BB option (toCall=0 preflop)`);
-      console.log(`  EXPECTED: Check button visible, Call button NOT visible`);
-      console.log(`  ACTUAL:   Check=${checkVisible}  Call=${callVisible}`);
-      console.log(`  ${checkVisible && !callVisible ? 'PASS ✓' : 'FAIL ✗'}`);
+  const checkVisible = await page.locator('button', { hasText: 'Check' }).isVisible();
+  const callVisible  = await page.locator('button', { hasText: 'Call' }).isVisible();
 
-      expect(checkVisible, 'Check must be visible when toCall=0').toBe(true);
-      expect(callVisible,  'Call must NOT be visible when toCall=0').toBe(false);
-      verified = true;
-      await doFold(page);
-    } else {
-      await doFold(page);
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000).catch(() => {});
-    }
-  }
-  if (!verified) {
-    console.log(`\n06 · BB option — never encountered toCall=0 preflop in 15 hands (likely always facing raise)`);
-    test.skip();
-  }
+  console.log(`\n06 · BB option (toCall=0 preflop)`);
+  console.log(`  EXPECTED: Check button visible, Call button NOT visible`);
+  console.log(`  ACTUAL:   Check=${checkVisible}  Call=${callVisible}`);
+  console.log(`  ${checkVisible && !callVisible ? 'PASS ✓' : 'FAIL ✗'}`);
+
+  expect(st.toCall, 'toCall must be 0 when player is BB and bot just called').toBe(0);
+  expect(checkVisible, 'Check must be visible when toCall=0').toBe(true);
+  expect(callVisible,  'Call must NOT be visible when toCall=0').toBe(false);
+  await doFold(page);
 });
 
 test('07 · bot all-in for less than min-raise: only call available', async ({ page }) => {
@@ -408,56 +394,49 @@ test('07 · bot all-in for less than min-raise: only call available', async ({ p
 });
 
 test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ page }) => {
-  test.setTimeout(60_000);
+  // Force the bot to raise preflop to a known amount via test hook.
+  // dealerIdx starts at 0 → player is SB (500), bot is BB → bot gets voluntary action
+  // and the hook fires in getOppAction, raising to FORCED_RAISE.
+  const FORCED_RAISE = 3 * BIG_BLIND; // 3000
+
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_PREFLOP_RAISE__ = 3000;
+  });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  let tested = false;
-  for (let hand = 0; hand < 15 && !tested; hand++) {
-    await waitForMyTurn(page);
-    const st = await gs(page);
+  await waitForMyTurn(page);
+  const st = await gs(page);
 
-    // Need bot to have raised (tableBet > BIG_BLIND)
-    if (st.phase === 'preflop' && st.tableBet > BIG_BLIND) {
-      const raiseBtn = page.locator('button', { hasText: /Raise|Bet/ }).last();
-      if (await raiseBtn.isEnabled()) {
-        await raiseBtn.click();
-        await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });
+  // Bot must have raised to the forced amount on hand 1
+  expect(st.tableBet, 'Bot must raise to forced amount via test hook').toBe(FORCED_RAISE);
 
-        const oppSB   = st.tableBet;
-        const playerSB = st.playerStreetBet;
-        const raise1Increment = oppSB - (playerSB === SMALL_BLIND ? 0 : playerSB);
-        // Min re-raise = oppSB + max(raise1Increment, BIG_BLIND)
-        const expectedMinTotal = Math.min(
-          oppSB + Math.max(raise1Increment, BIG_BLIND),
-          st.playerChips + playerSB
-        );
-        const expectedExtra = expectedMinTotal - playerSB;
+  const raiseBtn = page.locator('button', { hasText: /Raise|Bet/ }).last();
+  await expect(raiseBtn).toBeEnabled({ timeout: 3_000 });
+  await raiseBtn.click();
+  await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });
 
-        const minLabel = await page.locator('[data-testid="raise-min"]').textContent();
-        const actualExtra = parseAmt(minLabel);
+  const oppSB    = st.tableBet;        // 3000
+  const playerSB = st.playerStreetBet; // 500 (player posted SB on hand 1)
+  // lastIncrement formula mirrors RaiseMenu exactly
+  const lastIncr = playerSB < BIG_BLIND ? oppSB : oppSB - playerSB;
+  const maxTotal = st.playerChips + playerSB;
+  const expectedMinTotal = Math.min(oppSB + Math.max(lastIncr, BIG_BLIND), maxTotal);
+  const expectedExtra    = expectedMinTotal - playerSB;
 
-        console.log(`\n08 · Re-raise minimum`);
-        console.log(`  EXPECTED min extra: $${expectedExtra.toLocaleString()}  (tableBet=${oppSB})`);
-        console.log(`  ACTUAL   min extra: $${actualExtra.toLocaleString()}`);
-        console.log(`  ${actualExtra === expectedExtra ? 'PASS ✓' : 'FAIL ✗'}`);
+  const minLabel    = await page.locator('[data-testid="raise-min"]').textContent();
+  const actualExtra = parseAmt(minLabel);
 
-        tested = true;
-        // Cancel best-effort (layout can shift briefly; test is done after the assertion)
-        await page.locator('.raise-popup button[aria-label="Cancel raise"]').click({ timeout: 2_000 }).catch(() => {});
-        expect(actualExtra, 'Re-raise minimum must equal last raise increment + tableBet').toBe(expectedExtra);
-      }
-    }
-    if (!tested) {
-      await doFold(page);
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000).catch(() => {});
-    }
-  }
-  if (!tested) {
-    console.log(`\n08 · Re-raise minimum — bot never raised preflop in 15 hands`);
-    test.skip();
-  }
+  console.log(`\n08 · Re-raise minimum (forced bot raise to $${FORCED_RAISE.toLocaleString()})`);
+  console.log(`  oppSB=${oppSB}  playerSB=${playerSB}  lastIncr=${lastIncr}`);
+  console.log(`  EXPECTED min extra: $${expectedExtra.toLocaleString()}`);
+  console.log(`  ACTUAL   min extra: $${actualExtra.toLocaleString()}`);
+  console.log(`  ${actualExtra === expectedExtra ? 'PASS ✓' : 'FAIL ✗'}`);
+
+  // Cancel best-effort — test assertion is already captured above
+  await page.locator('.raise-popup button[aria-label="Cancel raise"]').click({ timeout: 2_000 }).catch(() => {});
+  expect(actualExtra, 'Re-raise minimum must equal lastIncr + tableBet').toBe(expectedExtra);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -466,10 +445,12 @@ test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ pag
 
 test('09 · player busts and rebuys: state resets cleanly', async ({ page }) => {
   test.setTimeout(60_000);
-  // Give both player and bot only 100k so a single all-in can bust the player
+  // Give both player and bot only 100k so a single all-in can bust the player.
+  // Force callingStation style so the bot reliably calls the all-in shove.
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000 }));
-    window.__POKER_TEST_CHIPS__ = [100_000];
+    window.__POKER_TEST_CHIPS__    = [100_000];
+    window.__POKER_TEST_BOT_STYLE__ = 'callingStation';
   });
   await page.goto('/');
   await goToBots(page);
@@ -516,48 +497,33 @@ test('09 · player busts and rebuys: state resets cleanly', async ({ page }) => 
 });
 
 test('10 · bot folds to raise: pot awarded to player immediately', async ({ page }) => {
-  test.setTimeout(60_000);
+  // Force the bot to fold whenever the player raises — deterministic, no retry loop.
+  // The hook fires only inside handleRaise (not botStreetAction), so the bot still
+  // posts blinds normally and the player gets their turn before the bot folds.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_FOLD__ = true;
+  });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  let foldWin = null;
-  for (let hand = 0; hand < 15 && !foldWin; hand++) {
-    if ((await gs(page))?.phase === 'gameover') break; // gameover guard
-    await waitForMyTurn(page);
-    const ts = Date.now();
-    await doAllIn(page);
-    const snap = await waitForHandResult(page, ts - 100);
+  await waitForMyTurn(page);
+  const ts = Date.now();
+  await doAllIn(page);
+  const snap = await waitForHandResult(page, ts - 100);
 
-    if (snap.result?.won === true && snap.result.message?.includes('folded')) {
-      foldWin = snap;
-    }
-    if (!foldWin) {
-      // Wait for next preflop or gameover (all-in showdown can end the game)
-      await waitFor(page, () => {
-        const s = window.__POKER_STATE__;
-        return s?.phase === 'preflop' || s?.phase === 'gameover';
-      }, 12_000).catch(() => {});
-    }
-  }
-
-  if (!foldWin) {
-    console.log(`\n10 · Bot folds to raise — bot never folded in 15 all-ins; checking conservation`);
-    test.skip();
-    return;
-  }
-
-  const gain   = foldWin.playerChips - foldWin.handStartChips;
-  const botT   = foldWin.bots.reduce((s, b) => s + b.chips, 0);
-  const total  = foldWin.playerChips + botT;
+  const gain  = snap.playerChips - snap.handStartChips;
+  const botT  = snap.bots.reduce((s, b) => s + b.chips, 0);
+  const total = snap.playerChips + botT;
 
   console.log(`\n10 · Bot folds to raise`);
   console.log(`  EXPECTED: playerChips > handStartChips; total chips conserved`);
   console.log(`  ACTUAL:   gain=${gain.toLocaleString()}  total=${total.toLocaleString()}`);
   console.log(`  ${gain > 0 ? 'PASS ✓' : 'FAIL ✗'}`);
 
-  expect(gain, 'player must have gained chips when bot folded').toBeGreaterThan(0);
-  // Total = STARTING_CHIPS (player) + STARTING_CHIPS (bot) = 2,000,000
+  expect(snap.result?.won,     'result must be a win').toBe(true);
+  expect(snap.result?.message, 'result message must mention fold').toMatch(/folded/i);
+  expect(gain,  'player must have gained chips when bot folded').toBeGreaterThan(0);
   expect(total, 'total chips must be conserved').toBe(STARTING_CHIPS * 2);
 });
 

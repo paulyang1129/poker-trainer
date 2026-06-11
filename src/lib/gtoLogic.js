@@ -226,6 +226,11 @@ function isBBCall(c1, c2) {
 // Returns { action: 'check'|'bet', amount, raisedPreflop?, cbetMade?, hadDraw? }
 // Preflop check amount = BIG_BLIND (the blind already posted, not an extra bet).
 export function getOppAction(street, holeCards, board, pot, ctx = {}, style = null) {
+  // Test hook: forces a deterministic preflop raise for E2E assertions
+  if (street === 'preflop' && typeof window !== 'undefined' && window.__POKER_TEST_BOT_PREFLOP_RAISE__) {
+    return { action: 'bet', amount: window.__POKER_TEST_BOT_PREFLOP_RAISE__, raisedPreflop: true };
+  }
+
   const s = style || BOT_STYLES.gto;
   const {
     didRaisePreflop = false,
@@ -357,6 +362,11 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}, style = nu
 // oppCurrent  = opp's current total commitment this street.
 // style: one of BOT_STYLES values (defaults to GTO)
 export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}, style = null) {
+  // Test hook: forces a call regardless of hand strength (E2E only)
+  if (typeof window !== 'undefined' && window.__POKER_TEST_BOT_CALL__) {
+    return { action: 'call', amount: playerTotal };
+  }
+
   const s       = style || BOT_STYLES.gto;
   const toCall  = playerTotal - oppCurrent;
   const potOdds = toCall / (pot + toCall + 1);

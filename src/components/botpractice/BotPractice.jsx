@@ -23,9 +23,10 @@ const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 
 function makeBot(i) {
   const testChips = typeof window !== 'undefined' ? window.__POKER_TEST_CHIPS__ : null;
+  const testStyle = typeof window !== 'undefined' ? window.__POKER_TEST_BOT_STYLE__ : null;
   return {
     id: i, name: BOT_NAMES[i],
-    style: BOT_STYLES[BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]],
+    style: testStyle ? (BOT_STYLES[testStyle] ?? BOT_STYLES.gto) : BOT_STYLES[BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]],
     chips: (testChips && testChips[i] !== undefined) ? testChips[i] : STARTING_CHIPS,
     holeCards: [], folded: false, streetBet: 0,
     ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
@@ -552,10 +553,13 @@ export default function BotPractice() {
     let finalPlayerChips = playerChips - extra;
     let runningPot       = pot + extra;
 
+    // Test hook: forces all bots to fold when the player raises (E2E only)
+    const forceBotFold = typeof window !== 'undefined' && !!window.__POKER_TEST_BOT_FOLD__;
     const updatedBots = bots.map(bot => {
       if (bot.folded) return bot;
       const toCallAmt = raiseTotal - (bot.streetBet || 0);
       if (toCallAmt <= 0) return bot;
+      if (forceBotFold) return { ...bot, folded: true };
       const resp = getOppRaiseResponse(phase, bot.holeCards, board, raiseTotal, bot.streetBet || 0, runningPot, bot.ctx, bot.style);
       if (resp.action === 'fold') return { ...bot, folded: true };
       const actual  = Math.min(toCallAmt, bot.chips);
