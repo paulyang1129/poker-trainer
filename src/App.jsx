@@ -4,7 +4,7 @@ import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
 import DealMeIn, { PLAYER_AVATARS, SeatAvatar } from './components/trainer/DealMeIn';
 import BotPractice from './components/botpractice/BotPractice';
-import { evaluateBestHand } from './lib/poker/handEvaluator';
+import { evaluateBestHand } from './lib/handEvaluator';
 import { loadBotChips, loadStats, resetStats, saveBotChips } from './lib/storage';
 
 const HOLE_COUNT = 2;

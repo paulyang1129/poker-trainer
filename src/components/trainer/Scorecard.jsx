@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import Card from '../poker/Card';
-import { evaluateBestHand } from '../../lib/poker/handEvaluator';
+import Card from '../shared/Card';
+import { evaluateBestHand } from '../../lib/handEvaluator';
 import { fmt } from '../../lib/poker/gameState';
 import { getRating } from '../../lib/decisionAnalyzer';
 import RangeGrid from './RangeGrid';

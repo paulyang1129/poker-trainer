@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { RANKS, handLabel, getRange, getSpotLabel, playerCellIndex } from '../../lib/rangeData';
+import { RANKS, handLabel, getRange, getSpotLabel, playerCellIndex } from '../../lib/future/rangeData';
 
 // ── Cell color + label helpers ────────────────────────────────────────────────
 

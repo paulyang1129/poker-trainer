@@ -1,6 +1,6 @@
 // A single card slot on the table — shows a card if filled, otherwise an empty placeholder.
 // Clicking a filled slot removes it; clicking an empty slot activates it for picking.
-import Card from '../poker/Card';
+import Card from '../shared/Card';
 
 export default function CardSlot({ card, isActive, onClick }) {
   if (card) {

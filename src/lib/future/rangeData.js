@@ -1,6 +1,6 @@
 // GTO range computation for the 13×13 hand matrix.
 // Returns action frequencies for each hand category given the current spot.
-import { evaluateBestHand } from './handEvaluator';
+import { evaluateBestHand } from '../handEvaluator';
 
 export const RANKS = ['A','K','Q','J','T','9','8','7','6','5','4','3','2'];
 const RV = {'A':14,'K':13,'Q':12,'J':11,'T':10,'9':9,'8':8,'7':7,'6':6,'5':5,'4':4,'3':3,'2':2};

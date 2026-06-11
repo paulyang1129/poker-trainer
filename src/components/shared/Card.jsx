@@ -1,6 +1,6 @@
 // Unified card component — renders either a face-up card or the premium navy/gold card back.
 // Pass faceDown={true} or omit card to show the back. Replaces PlayingCard + CardBack.
-import { RANK_LABEL } from '../../lib/poker/handEvaluator';
+import { RANK_LABEL } from '../../lib/handEvaluator';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const IS_RED = { h: true, d: true, s: false, c: false };

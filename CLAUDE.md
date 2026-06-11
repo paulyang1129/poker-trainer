@@ -37,14 +37,19 @@
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 
 ### Known Issues / TODOs
-- `src/lib/rangeData.js` exists but is unused — placeholder for a future range visualization feature
+- `src/lib/future/rangeData.js` exists but is unused — placeholder for a future range visualization feature
 - No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
 - No undo/rewind during a hand — each decision is final until the hand ends
-- Playwright is configured but no test files exist yet
 
 ## File Structure
 
 ```
+scripts/                            # Dev/debug scripts — not part of the app bundle
+├── e2e-allin-production.mjs        # Smoke test against production URL
+├── test-sidepot.mjs                # Side-pot chip accounting verification
+├── verify-allin.mjs                # Local all-in edge-case verification
+└── walk-allin.mjs                  # Step-by-step all-in hand trace
+
 src/
 ├── App.jsx                     # Root — tab switching between Evaluator and Trainer
 ├── main.jsx                    # React entry point
@@ -58,9 +63,7 @@ src/
 │   │   └── StrengthMeter.jsx   # Equity tier visualization
 │   │
 │   ├── trainer/
-│   │   ├── DealMeIn.jsx        # Main game orchestrator (largest file ~18 KB)
-│   │   ├── ActionButtons.jsx   # Fold/Check/Call/Raise buttons
-│   │   ├── RaiseMenu.jsx       # Raise amount selector
+│   │   ├── DealMeIn.jsx        # Main game orchestrator — 1v1 vs AI bot
 │   │   ├── StreetIndicator.jsx # Preflop/Flop/Turn/River progress display
 │   │   ├── Scorecard.jsx       # Post-hand review with grade and EV delta
 │   │   ├── DecisionFeedback.jsx# Per-decision inline rating badge
@@ -68,17 +71,33 @@ src/
 │   │   ├── StatsPanel.jsx      # Session stats and accuracy tracker
 │   │   └── GameOver.jsx        # End-of-session rebuy screen
 │   │
-│   └── shared/
-│       ├── PlayingCard.jsx     # Card rendering (sm/md/lg sizes)
-│       ├── CardBack.jsx        # Card back face
-│       └── ChipStack.jsx       # Clay chip stack visualization
+│   ├── botpractice/
+│   │   └── BotPractice.jsx     # Multi-bot game mode (up to 4 bots)
+│   │
+│   └── shared/                 # Shared components used by both game modes
+│       ├── ActionButtons.jsx   # Fold/Check/Call/Raise buttons
+│       ├── Card.jsx            # Unified card — face-up or face-down (replaces PlayingCard + CardBack)
+│       ├── ChipStack.jsx       # Clay chip stack visualization (hideLabel prop supported)
+│       ├── PlayerSeat.jsx      # Player seat — hero / opp / top / side variants
+│       ├── PokerTable.jsx      # Shared oval table shell with chip animations
+│       └── RaiseMenu.jsx       # Raise amount selector
 │
 └── lib/
     ├── handEvaluator.js        # Best-5-of-N hand ranking algorithm
     ├── gtoLogic.js             # Opponent AI, GTO ranges, deck utils, board texture
     ├── decisionAnalyzer.js     # Decision grading, EV delta, feedback generation
     ├── storage.js              # localStorage wrapper for stats and chip counts
-    └── rangeData.js            # Unused placeholder for range visualization
+    │
+    ├── poker/                  # Barrel re-exports + shared constants (used by both game modes)
+    │   ├── gameState.js        # Re-exports from gtoLogic + STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY
+    │   └── theme.js            # Visual constants — TABLE, CHIP_GOLD, HERO_AVATAR, botAvatarStyle, CHIP_TEXT
+    │
+    └── future/
+        └── rangeData.js        # Unused placeholder for a future range visualization feature
+
+tests/
+├── full-regression.spec.js     # 16-scenario Playwright regression suite
+└── fold-no-reveal.spec.js      # Regression: fold must not reveal undealt community cards
 ```
 
 ## Conventions

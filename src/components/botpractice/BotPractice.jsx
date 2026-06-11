@@ -10,8 +10,8 @@ import {
   getOppAction, getOppRaiseResponse, compareHands,
   BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
 } from '../../lib/poker/gameState';
-import { createDeck, getBoardAtStreet } from '../../lib/poker/deck';
-import { evaluateBestHand } from '../../lib/poker/handEvaluator';
+import { createDeck, getBoardAtStreet } from '../../lib/gtoLogic';
+import { evaluateBestHand } from '../../lib/handEvaluator';
 import { HERO_AVATAR } from '../../lib/poker/theme';
 import { loadBotChips, saveBotChips } from '../../lib/storage';
 
