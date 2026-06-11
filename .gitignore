@@ -11,3 +11,10 @@ android/app/build/
 android/.gradle/
 android/local.properties
 .vercel
+
+# Test artifacts
+test-results/
+
+# Claude Code tooling
+skills-lock.json
+.agents/
