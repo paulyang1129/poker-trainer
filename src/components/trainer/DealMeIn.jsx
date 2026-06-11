@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import Card from '../poker/Card';
-import ChipStack, { chipColorFor } from '../poker/ChipStack';
-import PlayerSeat from '../poker/PlayerSeat';
-import PokerTable, { TableBet } from '../poker/PokerTable';
-import ActionButtons from '../poker/ActionButtons';
-import RaiseMenu from '../poker/RaiseMenu';
+import Card from '../shared/Card';
+import ChipStack, { chipColorFor } from '../shared/ChipStack';
+import PlayerSeat from '../shared/PlayerSeat';
+import PokerTable, { TableBet } from '../shared/PokerTable';
+import ActionButtons from '../shared/ActionButtons';
+import RaiseMenu from '../shared/RaiseMenu';
 import StreetIndicator from './StreetIndicator';
 import GameOver from './GameOver';
 import Scorecard from './Scorecard';
