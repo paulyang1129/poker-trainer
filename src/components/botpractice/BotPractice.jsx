@@ -252,6 +252,7 @@ export default function BotPractice() {
     if (playerChips > 0 && !allInRunout) return;
     if (!STREETS.includes(phase)) return;
     if (botActing || potWinAnim) return;
+    if (activeBots.length === 0) return;
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
     const t = setTimeout(() => {
@@ -340,6 +341,7 @@ export default function BotPractice() {
         setPlayerChips(newPlayerChips + gainedPot);
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
+        setResultBoardStreet('preflop');
         setResult({ message: `All folded! +${fmt(gainedPot)}`, sub: '', won: true });
         setChipFlash('win');
         setPhase('result');
@@ -371,15 +373,18 @@ export default function BotPractice() {
     setTableBet(0);
     setPlayerStreetBet(0);
     setPlayerChips(newPlayerChips);
-    setPhase(nextStreet);
 
+    if (active.length === 0) {
+      animateBots(resetBots, finalBots, () => {
+        doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, currentFullBoard, playerHoleCards);
+      });
+      return;
+    }
+
+    setPhase(nextStreet);
     animateBots(resetBots, finalBots, () => {
-      if (active.length === 0) {
-        doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, currentFullBoard, currentBots[0]?.holeCards ?? []);
-      } else {
-        setPot(newPot + potAdded);
-        setTableBet(tBet);
-      }
+      setPot(newPot + potAdded);
+      setTableBet(tBet);
     });
   };
 
@@ -439,7 +444,7 @@ export default function BotPractice() {
 
     setRevealed(!playerFolded && activeBots.length > 0);
     // On a fold, only show community cards that were actually dealt; on showdown always show the river.
-    setResultBoardStreet(playerFolded ? phase : 'river');
+    setResultBoardStreet((playerFolded || activeBots.length === 0) ? phase : 'river');
     setShowRaiseMenu(false);
 
     captureOutgoingBets(finalBots);
@@ -607,15 +612,18 @@ export default function BotPractice() {
         setPlayerChips(finalPlayerChips);
         setTableBet(0);
         setPlayerStreetBet(0);
-        setPhase(nextStreet);
 
-        animateBots(resetBots, nb, () => {
-          if (activeNext.length === 0) {
+        if (activeNext.length === 0) {
+          animateBots(resetBots, nb, () => {
             doEndHand(false, finalPot + potAdded, finalPlayerChips, nb, fullBoard, playerHoleCards);
-          } else {
-            setPot(finalPot + potAdded);
-            setTableBet(tBet);
-          }
+          });
+          return;
+        }
+
+        setPhase(nextStreet);
+        animateBots(resetBots, nb, () => {
+          setPot(finalPot + potAdded);
+          setTableBet(tBet);
         });
       }
     });

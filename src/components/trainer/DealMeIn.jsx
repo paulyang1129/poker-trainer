@@ -810,7 +810,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
           decisions={decisions}
           holeCards={game.holeCards}
           fullBoard={handEndPhase ? getBoardAtStreet(game.board, handEndPhase) : game.board}
-          oppHoleCards={game.oppHoleCards}
+          oppHoleCards={handOutcome === 'win' || handOutcome === 'lose' || handOutcome === 'split' ? game.oppHoleCards : null}
           handOutcome={handOutcome}
           chipDelta={chipDelta}
           onDealAgain={handleDealAgain}

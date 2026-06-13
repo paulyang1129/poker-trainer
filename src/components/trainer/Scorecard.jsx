@@ -63,8 +63,8 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
         </div>
       )}
 
-      {/* Opponent's revealed cards */}
-      {oppHoleCards && (
+      {/* Opponent's revealed cards — only at an actual showdown (win/lose/split), never on a fold */}
+      {oppHoleCards && (handOutcome === 'win' || handOutcome === 'lose' || handOutcome === 'split') && (
         <div className="bg-white/5 rounded-xl p-4">
           <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">Opponent's hand</p>
           <div className="flex items-center justify-between flex-wrap gap-3">
