@@ -160,7 +160,7 @@ export default function PlayerSeat({
       >
         {avatar}
         {name && <span style={{ fontSize: 8, color: '#9ca3af', fontWeight: 600 }}>{name}</span>}
-        <div style={{ position: 'relative', width: 38, height: 28, flexShrink: 0 }}>
+        <div style={{ position: 'relative', width: 49, height: 52, flexShrink: 0 }}>
           {[0, 1].map(i => (
             <div key={i} style={{ position: 'absolute', left: i * 13, top: 0 }}>
               <Card
@@ -172,7 +172,7 @@ export default function PlayerSeat({
             </div>
           ))}
         </div>
-        <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.sm}>{fmt(chips)}</span>
+        <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>
         {folded
           ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700 }}>FOLD</span>
           : <span style={{ fontSize: 8, color: 'transparent' }}>·</span>
