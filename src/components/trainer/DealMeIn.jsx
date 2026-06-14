@@ -979,7 +979,22 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
 
       {/* Action buttons */}
-      <div key={phase} className={`space-y-2 ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
+      <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
+        {showRaiseMenu && (
+          <RaiseMenu
+            pot={pot}
+            playerSB={playerSB}
+            oppSB={oppSB}
+            playerChips={playerChips}
+            onRaise={handleRaise}
+            onCancel={() => setShowRaiseMenu(false)}
+          />
+        )}
+        <ActionButtons
+          onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+          disabled={!!handOutcome || showingOutcome || isOppThinking}
+          toCall={toCall}
+        />
         {isOppThinking && !showingOutcome && (
           <PreActionButtons
             toCall={toCall}
@@ -991,23 +1006,6 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
             }}
           />
         )}
-        <div className="relative">
-          {showRaiseMenu && (
-            <RaiseMenu
-              pot={pot}
-              playerSB={playerSB}
-              oppSB={oppSB}
-              playerChips={playerChips}
-              onRaise={handleRaise}
-              onCancel={() => setShowRaiseMenu(false)}
-            />
-          )}
-          <ActionButtons
-            onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-            disabled={!!handOutcome || showingOutcome || isOppThinking}
-            toCall={toCall}
-          />
-        </div>
       </div>
     </div>
   );

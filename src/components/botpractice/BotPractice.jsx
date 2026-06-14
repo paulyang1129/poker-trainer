@@ -219,6 +219,9 @@ export default function BotPractice() {
       }
       if (betDelta > 0) triggerBotBet(betDelta);
       setBots(curBots);
+      // Keep tableBet current during animation so the pre-action overlay shows the right call amount.
+      const runningMax = curBots.reduce((m, b) => b.folded ? m : Math.max(m, b.streetBet), 0);
+      if (runningMax > 0) setTableBet(runningMax);
       if (idx + 1 >= steps.length) {
         setBotActing(false);
         setBotRevealStep(null);
@@ -1068,7 +1071,23 @@ export default function BotPractice() {
             </div>
           )
         ) : (
-          <div className="space-y-2">
+          <div className="relative">
+            {showRaiseMenu && !botActing && !potWinAnim && (
+              <RaiseMenu
+                pot={pot}
+                playerSB={playerStreetBet}
+                oppSB={tableBet}
+                playerChips={playerChips}
+                onRaise={handleRaise}
+                onCancel={() => setShowRaiseMenu(false)}
+              />
+            )}
+            <ActionButtons
+              onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+              disabled={botActing || !!potWinAnim}
+              toCall={toCall}
+              raiseLocked={raiseLocked}
+            />
             {botActing && !potWinAnim && (
               <PreActionButtons
                 toCall={toCall}
@@ -1080,24 +1099,6 @@ export default function BotPractice() {
                 }}
               />
             )}
-            <div className="relative">
-              {showRaiseMenu && !botActing && !potWinAnim && (
-                <RaiseMenu
-                  pot={pot}
-                  playerSB={playerStreetBet}
-                  oppSB={tableBet}
-                  playerChips={playerChips}
-                  onRaise={handleRaise}
-                  onCancel={() => setShowRaiseMenu(false)}
-                />
-              )}
-              <ActionButtons
-                onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-                disabled={botActing || !!potWinAnim}
-                toCall={toCall}
-                raiseLocked={raiseLocked}
-              />
-            </div>
           </div>
         )
       )}
