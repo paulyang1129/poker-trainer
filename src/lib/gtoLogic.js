@@ -230,6 +230,11 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}, style = nu
   if (street === 'preflop' && typeof window !== 'undefined' && window.__POKER_TEST_BOT_PREFLOP_RAISE__) {
     return { action: 'bet', amount: window.__POKER_TEST_BOT_PREFLOP_RAISE__, raisedPreflop: true };
   }
+  // Test hooks: force all post-flop bot actions to check or always bet (pre-action E2E tests only)
+  if (street !== 'preflop' && typeof window !== 'undefined') {
+    if (window.__POKER_TEST_BOT_NEVER_BET__) return { action: 'check', amount: 0 };
+    if (window.__POKER_TEST_BOT_ALWAYS_BET__) return { action: 'bet', amount: Math.round(pot * 0.66) || 1000 };
+  }
 
   const s = style || BOT_STYLES.gto;
   const {

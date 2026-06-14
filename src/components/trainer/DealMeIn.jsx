@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Card from '../shared/Card';
 import ChipStack, { chipColorFor } from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
 import PokerTable, { TableBet } from '../shared/PokerTable';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
+import PreActionButtons from '../shared/PreActionButtons';
 import StreetIndicator from './StreetIndicator';
 import GameOver from './GameOver';
 import Scorecard from './Scorecard';
@@ -290,6 +291,10 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [handEndPhase, setHandEndPhase]         = useState(null);
   const [chipFlash, setChipFlash]               = useState(null);
   const [isAllInRunout, setIsAllInRunout]       = useState(false);
+  // Pre-action queue: player can select their next action while opponent is thinking.
+  const [preAction, setPreAction]               = useState(null); // 'fold' | 'checkCall' | 'raise' | null
+  const [preActionCallCost, setPreActionCallCost] = useState(0); // toCall at time of selection
+  const [preActionOppSB, setPreActionOppSB]     = useState(0);   // oppSB at time of selection
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -506,6 +511,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setHandEndPhase(null);
     setChipFlash(null);
     setIsAllInRunout(false);
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionOppSB(0);
     setDealKey(k => k + 1);
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
@@ -666,6 +674,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setHandEndPhase(null);
     setChipFlash(null);
     setIsAllInRunout(false);
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionOppSB(0);
   };
 
   const handleRebuy = () => {
@@ -675,6 +686,29 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setGame(null);
     setDecisions([]);
   };
+
+  // Execute queued pre-action when opponent finishes thinking.
+  useEffect(() => {
+    if (isOppThinking || !preAction || !STREETS.includes(phase)) return;
+    if (showingOutcome || handOutcome) return;
+
+    const newToCall      = Math.max(0, oppSB - playerSB);
+    const pendingAction  = preAction;
+    const storedCallCost = preActionCallCost;
+
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionOppSB(0);
+
+    if (pendingAction === 'fold') {
+      handleAction('fold');
+    } else if (pendingAction === 'checkCall') {
+      const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
+      if (valid) handleAction('call');
+    } else if (pendingAction === 'raise') {
+      setShowRaiseMenu(true);
+    }
+  }, [isOppThinking, preAction]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visibleBoard = game ? getBoardAtStreet(game.board, phase) : [];
   const allVisible   = game ? [...game.holeCards, ...visibleBoard] : [];
@@ -945,22 +979,35 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
 
       {/* Action buttons */}
-      <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
-        {showRaiseMenu && (
-          <RaiseMenu
-            pot={pot}
-            playerSB={playerSB}
-            oppSB={oppSB}
-            playerChips={playerChips}
-            onRaise={handleRaise}
-            onCancel={() => setShowRaiseMenu(false)}
+      <div key={phase} className={`space-y-2 ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
+        {isOppThinking && !showingOutcome && (
+          <PreActionButtons
+            toCall={toCall}
+            preAction={preAction}
+            onPreAction={(action) => {
+              setPreAction(action);
+              setPreActionCallCost(toCall);
+              setPreActionOppSB(oppSB);
+            }}
           />
         )}
-        <ActionButtons
-          onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-          disabled={!!handOutcome || showingOutcome}
-          toCall={toCall}
-        />
+        <div className="relative">
+          {showRaiseMenu && (
+            <RaiseMenu
+              pot={pot}
+              playerSB={playerSB}
+              oppSB={oppSB}
+              playerChips={playerChips}
+              onRaise={handleRaise}
+              onCancel={() => setShowRaiseMenu(false)}
+            />
+          )}
+          <ActionButtons
+            onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+            disabled={!!handOutcome || showingOutcome || isOppThinking}
+            toCall={toCall}
+          />
+        </div>
       </div>
     </div>
   );

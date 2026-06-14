@@ -62,21 +62,22 @@ async function startGame(page, { botCount = 1, buyIn = null } = {}) {
 
 /** Wait until it is the player's turn (Fold button enabled, not botActing). */
 async function waitForMyTurn(page, timeout = 15_000) {
-  const foldBtn = page.locator('button', { hasText: 'Fold' });
+  const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await expect(foldBtn).toBeEnabled({ timeout });
 }
 
-async function doFold(page)  { await page.locator('button', { hasText: 'Fold' }).click(); }
+async function doFold(page)  { await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click(); }
 
 async function doCall(page)  {
-  const callBtn  = page.locator('button', { hasText: 'Call' });
-  const checkBtn = page.locator('button', { hasText: 'Check' });
+  const main     = page.locator('[data-testid="main-action-buttons"]');
+  const callBtn  = main.locator('button', { hasText: 'Call' });
+  const checkBtn = main.locator('button', { hasText: 'Check' });
   if (await callBtn.isVisible()) { await callBtn.click(); }
   else                           { await checkBtn.click(); }
 }
 
 async function doAllIn(page) {
-  await page.locator('button', { hasText: /Raise|Bet/ }).last().click();
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last().click();
   const allInBtn = page.locator('button', { hasText: 'All In' });
   await expect(allInBtn).toBeVisible({ timeout: 5_000 });
   await allInBtn.click();
@@ -285,7 +286,7 @@ test('05 · minimum raise is enforced by RaiseMenu', async ({ page }) => {
   for (let hand = 0; hand < 10 && !tested; hand++) {
     await waitForMyTurn(page);
     const st = await gs(page);
-    const raiseBtn = page.locator('button', { hasText: /Raise|Bet/ }).last();
+    const raiseBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
 
     if (await raiseBtn.isEnabled()) {
       await raiseBtn.click();
@@ -352,8 +353,9 @@ test('06 · BB option: player can check or raise when toCall = 0 preflop', async
   await waitForMyTurn(page);
   const st = await gs(page);
 
-  const checkVisible = await page.locator('button', { hasText: 'Check' }).isVisible();
-  const callVisible  = await page.locator('button', { hasText: 'Call' }).isVisible();
+  const mainBtns     = page.locator('[data-testid="main-action-buttons"]');
+  const checkVisible = await mainBtns.locator('button', { hasText: 'Check' }).isVisible();
+  const callVisible  = await mainBtns.locator('button', { hasText: 'Call' }).isVisible();
 
   console.log(`\n06 · BB option (toCall=0 preflop)`);
   console.log(`  EXPECTED: Check button visible, Call button NOT visible`);
@@ -380,7 +382,7 @@ test('07 · bot all-in for less than min-raise: only call available', async ({ p
   // tableBet = 200, which is < BIG_BLIND (1000), so re-raise should be blocked
   const botAllIn  = st.tableBet;
   const canRaise  = botAllIn >= BIG_BLIND; // only reopen betting if all-in >= full raise
-  const raiseBtn  = page.locator('button', { hasText: /Raise|Bet/ }).last();
+  const raiseBtn  = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
   const raiseBtnEnabled = await raiseBtn.isEnabled();
 
   console.log(`\n07 · Bot all-in for less than min-raise`);
@@ -412,7 +414,7 @@ test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ pag
   // Bot must have raised to the forced amount on hand 1
   expect(st.tableBet, 'Bot must raise to forced amount via test hook').toBe(FORCED_RAISE);
 
-  const raiseBtn = page.locator('button', { hasText: /Raise|Bet/ }).last();
+  const raiseBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
   await expect(raiseBtn).toBeEnabled({ timeout: 3_000 });
   await raiseBtn.click();
   await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });
@@ -718,10 +720,10 @@ test('16 · player stack updates correctly immediately after placing a bet', asy
   const toCall      = stBefore.toCall;
 
   if (toCall > 0) {
-    await page.locator('button', { hasText: 'Call' }).click();
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
   } else {
     // No call to make — open raise and bet half pot
-    const raiseBtn = page.locator('button', { hasText: /Raise|Bet/ }).last();
+    const raiseBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
     if (await raiseBtn.isEnabled()) {
       await raiseBtn.click();
       await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });

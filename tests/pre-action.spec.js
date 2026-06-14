@@ -1,0 +1,730 @@
+/**
+ * Pre-action queue — E2E regression suite
+ *
+ * Key test-design insight: pre-action buttons only appear when botActing=true,
+ * which only happens when bots have animation steps (state changes to animate).
+ * ALWAYS_BET guarantees post-flop bots bet → state changes → animation steps.
+ * All tests that require a pre-action window therefore:
+ *   1. Call/check preflop (player turn first)
+ *   2. Wait for post-flop botActing=true (ALWAYS_BET guarantees it)
+ *   3. Queue the pre-action
+ *   4. Verify outcome
+ *
+ * Bot-behaviour test flags:
+ *   __POKER_TEST_BOT_ALWAYS_BET__  — post-flop bots always open-bet (guarantees animation)
+ *   __POKER_TEST_BOT_NEVER_BET__   — post-flop bots always check (no animation, but correct cancel)
+ *   __POKER_TEST_BOT_STYLE__       — fix all bots to one style at game start
+ */
+import { test, expect } from '@playwright/test';
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const STARTING_CHIPS = 1_000_000;
+
+// ── Shared helpers ─────────────────────────────────────────────────────────────
+
+const gs      = (page) => page.evaluate(() => window.__POKER_STATE__);
+const waitFor = (page, fn, ms = 20_000) => page.waitForFunction(fn, null, { timeout: ms });
+
+const goToBots = async (page) => {
+  await page.locator('button', { hasText: 'Bots' }).click();
+  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 8_000 });
+};
+
+async function startGame(page, { botCount = 2 } = {}) {
+  await page.locator('button').filter({ hasText: new RegExp(`^${botCount}$`) }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await waitFor(page, () => window.__POKER_STATE__?.phase !== 'setup');
+}
+
+/** Wait until it is the player's turn (bots done, phase in STREETS). */
+async function waitForMyTurn(page, timeout = 20_000) {
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s && !s.botActing && ['preflop','flop','turn','river'].includes(s.phase);
+  }, timeout);
+  await expect(
+    page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+  ).toBeEnabled({ timeout: 6_000 });
+}
+
+/** Call or check preflop — advances to the post-flop street where ALWAYS_BET fires. */
+async function callPreflop(page) {
+  await waitForMyTurn(page, 15_000);
+  const st = await gs(page);
+  if (st.toCall > 0) {
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
+  } else {
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Check' }).click();
+  }
+}
+
+/**
+ * Wait until bots start acting on a post-flop street.
+ * With ALWAYS_BET, post-flop bots always bet → guaranteed animation steps.
+ */
+async function waitForPostFlopBotActing(page, timeout = 20_000) {
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s && s.botActing === true && ['flop','turn','river'].includes(s.phase);
+  }, timeout);
+}
+
+/** Queue a pre-action from the strip shown during botActing. */
+async function queuePreAction(page, label) {
+  const strip = page.locator('[data-testid="pre-action-buttons"]');
+  await expect(strip).toBeVisible({ timeout: 8_000 });
+  await strip.locator('button').filter({ hasText: new RegExp(`^${label}`) }).click({ timeout: 3_000 });
+}
+
+/** Read the queued pre-action from JS state. */
+const getPreAction = (page) => page.evaluate(() => window.__POKER_STATE__?.preAction ?? null);
+
+/** Wait for phase = 'result'. */
+async function waitForResult(page, timeout = 20_000) {
+  await waitFor(page, () => window.__POKER_STATE__?.result !== null, timeout);
+  return page.evaluate(() => window.__POKER_STATE__?.result);
+}
+
+/**
+ * Wait until result, then wait for the NEXT hand to deal (auto-advance ~600 ms).
+ * Returns when the new hand's preflop phase is active.
+ */
+async function waitForNextHand(page, timeout = 20_000) {
+  await waitForResult(page, timeout);
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s && s.result === null && !['setup','gameover','result'].includes(s.phase);
+  }, timeout);
+}
+
+// ── Scenario 1: Fold always executes ──────────────────────────────────────────
+
+test('PA-01 · pre-select Fold executes automatically (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    // Reach a post-flop street where bots will animate (ALWAYS_BET)
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    const stBefore    = await gs(page);
+    const chipsBefore = stBefore.playerChips;
+    const phaseAtQueue = stBefore.phase;
+
+    // Queue fold
+    await queuePreAction(page, 'Fold');
+    const registered = (await getPreAction(page)) === 'fold';
+
+    // Fold fires automatically as soon as bots finish
+    await waitForResult(page, 15_000);
+    const res         = await gs(page);
+    const folded      = res?.result?.message?.toLowerCase().includes('fold') ||
+                        res?.result?.won === false;
+    const chipsAfter  = res?.playerChips ?? 0;
+    const preGone     = (await getPreAction(page)) === null;
+    const stripGone   = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+    const chipsOk     = chipsAfter <= chipsBefore; // fold never gains chips
+
+    results.push({ i: i + 1, registered, folded, preGone, stripGone, chipsOk });
+    const ok = registered && folded && preGone && stripGone && chipsOk;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: registered=${registered} folded=${folded} cleared=${preGone} noStrip=${stripGone} chipsOk=${chipsOk}`);
+
+    expect(registered, `iter ${i + 1}: must register`).toBe(true);
+    expect(folded,     `iter ${i + 1}: fold must execute`).toBe(true);
+    expect(preGone,    `iter ${i + 1}: preAction cleared`).toBe(true);
+    expect(stripGone,  `iter ${i + 1}: no ghost strip`).toBe(true);
+    expect(chipsOk,    `iter ${i + 1}: chips must not increase after fold`).toBe(true);
+
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => r.registered && r.folded && r.preGone && r.stripGone && r.chipsOk);
+  console.log(`\nPA-01 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 2: Check / Call correctness (both branches verified) ─────────────
+
+test('PA-02 · pre-select Check: executes when toCall=0, cancelled when toCall>0 (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  // Use gto bots (no ALWAYS_BET / NEVER_BET) so real outcomes vary.
+  // With 3 bots the preflop animation always fires (SB→call creates animation step).
+  // After animation toCall may be 0 (player was BB) or >0 (player was SB).
+  // Verify the CORRECT outcome for whichever branch occurs.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_STYLE__ = 'gto';
+    // Force preflop bot open to guarantee animation step regardless of position
+    window.__POKER_TEST_BOT_PREFLOP_RAISE__ = 2000; // same as BB → no real raise
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    // Wait for preflop bot animation (bot "opens" to 2000, creating animation step)
+    await waitFor(page, () => window.__POKER_STATE__?.botActing === true, 15_000);
+
+    const stDuring     = await gs(page);
+    const phaseAtQueue = stDuring.phase; // always 'preflop' here
+
+    // During animation tableBet=0 (not yet committed) → toCall shown is 0
+    await queuePreAction(page, 'Check');
+    const registered = (await getPreAction(page)) === 'checkCall';
+
+    // Wait until bots are no longer acting (may include flop animation if check fired)
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 15_000);
+    await page.waitForTimeout(300); // let React settle
+
+    const stAfter  = await gs(page);
+    const preGone  = (await getPreAction(page)) === null;
+
+    // Branch on phase: if phase advanced, check executed; if same phase, check was cancelled.
+    let checkOk = false;
+    if (stAfter.phase !== phaseAtQueue || stAfter.result !== null) {
+      // Check EXECUTED (preflop toCall was 0 → check was valid → phase advanced)
+      checkOk = true;
+      console.log(`  ${registered && preGone ? '✓' : '✗'} iter ${i + 1}: CHECK EXECUTED · phase ${phaseAtQueue}→${stAfter.phase}`);
+    } else {
+      // Check CANCELLED (preflop toCall > 0 → player prompted, still on same phase)
+      const foldEnabled = await page
+        .locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+        .isEnabled({ timeout: 3_000 }).catch(() => false);
+      checkOk = foldEnabled;
+      console.log(`  ${registered && preGone && checkOk ? '✓' : '✗'} iter ${i + 1}: CHECK CANCELLED · toCall=${stAfter.toCall} foldEnabled=${foldEnabled}`);
+    }
+
+    results.push({ i: i + 1, registered, preGone, checkOk });
+    expect(registered, `iter ${i + 1}: must register`).toBe(true);
+    expect(preGone,    `iter ${i + 1}: preAction cleared`).toBe(true);
+    expect(checkOk,    `iter ${i + 1}: outcome must match phase`).toBe(true);
+
+    // Fold to end the hand if still in play
+    if (stAfter.result === null && !['setup','gameover','result'].includes(stAfter.phase)) {
+      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+        .click().catch(() => {});
+    }
+    if (i < ITERS - 1) await waitForNextHand(page, 12_000).catch(async () => {
+      await waitFor(page, () => {
+        const s = window.__POKER_STATE__;
+        return s && s.result === null && !['setup','gameover','result'].includes(s.phase);
+      }, 8_000).catch(() => {});
+    });
+  }
+
+  const execIters      = results.filter(r => r.checkOk).length;
+  const allRegistered  = results.every(r => r.registered);
+  const allCleared     = results.every(r => r.preGone);
+  const allCorrect     = results.every(r => r.checkOk);
+  console.log(`\nPA-02 · ${allCorrect ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iters, ${execIters} correct)`);
+});
+
+// ── Scenario 3: Check cancelled when bots bet ─────────────────────────────────
+
+test('PA-03 · pre-select Check is cancelled when bots bet post-flop (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    const stDuring     = await gs(page);
+    const phaseAtQueue = stDuring.phase;
+
+    await queuePreAction(page, 'Check');
+    const registered   = (await getPreAction(page)) === 'checkCall';
+
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);
+
+    const stAfter      = await gs(page);
+    // ALWAYS_BET → toCall > 0 → check cancelled → player prompted, same phase
+    const cancelledOk  = stAfter.toCall > 0 && stAfter.phase === phaseAtQueue;
+    const preGone      = (await getPreAction(page)) === null;
+    const foldEnabled  = await page
+      .locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+      .isEnabled({ timeout: 5_000 }).catch(() => false);
+    const stripGone    = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+
+    results.push({ i: i + 1, registered, cancelledOk, preGone, foldEnabled, stripGone });
+    const ok = registered && cancelledOk && preGone && foldEnabled && stripGone;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: registered=${registered} cancelled(toCall=${stAfter.toCall})=${cancelledOk} cleared=${preGone} foldEnabled=${foldEnabled}`);
+
+    expect(registered,   `iter ${i + 1}: must register`).toBe(true);
+    expect(cancelledOk,  `iter ${i + 1}: check must be cancelled (bots bet)`).toBe(true);
+    expect(preGone,      `iter ${i + 1}: preAction cleared`).toBe(true);
+    expect(foldEnabled,  `iter ${i + 1}: player prompted normally`).toBe(true);
+    expect(stripGone,    `iter ${i + 1}: no ghost strip`).toBe(true);
+
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => r.registered && r.cancelledOk && r.preGone && r.foldEnabled && r.stripGone);
+  console.log(`\nPA-03 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 4: Call cancelled when call cost increases ───────────────────────
+
+test('PA-04 · pre-select Call (stored as Check) cancelled when bots bet (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  // In BotPractice, tableBet=0 during all bot animations, so toCall=0 at queue time.
+  // "Call" button shows as "Check". Stored as checkCall with preActionCallCost=0.
+  // ALWAYS_BET → after animation toCall>0 → preActionCallCost=0 check: newToCall===0 → false → cancel.
+  // This exercises the same cancellation branch as "call amount increased".
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 3 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    const phaseAtQueue = (await gs(page)).phase;
+
+    await queuePreAction(page, 'Check'); // same button label (toCall=0 during animation)
+    const registered = (await getPreAction(page)) === 'checkCall';
+
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);
+
+    const st          = await gs(page);
+    const cancelled   = st.toCall > 0 && st.phase === phaseAtQueue;
+    const preGone     = (await getPreAction(page)) === null;
+
+    results.push({ i: i + 1, registered, cancelled, preGone });
+    const ok = registered && cancelled && preGone;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: registered=${registered} cancelled=${cancelled} cleared=${preGone}`);
+
+    expect(registered, `iter ${i + 1}: must register`).toBe(true);
+    expect(cancelled,  `iter ${i + 1}: must be cancelled when cost increased`).toBe(true);
+    expect(preGone,    `iter ${i + 1}: preAction cleared`).toBe(true);
+
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => r.registered && r.cancelled && r.preGone);
+  console.log(`\nPA-04 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 5: Fold fires even in aggressive multi-bot pots ──────────────────
+
+test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  // Small stacks + many bots — tests that fold fires even in complex chip-flow scenarios.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_CHIPS__          = [8_000, 8_000, 8_000, 8_000, 8_000];
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'maniac';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 3 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    // Queue fold during preflop bot animation (SB-calling-BB animation step) if visible,
+    // or during post-flop animation.
+    let queued = false;
+
+    // Try preflop first (may have animation from limping bots)
+    const preflopActing = await page.waitForFunction(
+      () => window.__POKER_STATE__?.botActing === true,
+      null, { timeout: 4_000 }
+    ).catch(() => null);
+
+    if (preflopActing) {
+      const stripVisible = await page.locator('[data-testid="pre-action-buttons"]').isVisible();
+      if (stripVisible) {
+        await page.locator('[data-testid="pre-action-buttons"]').locator('button', { hasText: /^Fold/ }).click();
+        queued = (await getPreAction(page)) === 'fold';
+      }
+    }
+
+    if (!queued) {
+      // Reach post-flop
+      await waitForMyTurn(page, 8_000).catch(() => {});
+      const stPre = await gs(page);
+      if (stPre?.result !== null) { await waitForNextHand(page, 8_000).catch(() => {}); continue; }
+
+      if (stPre?.toCall > 0) {
+        await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click().catch(() => {});
+      } else {
+        await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Check' }).click().catch(() => {});
+      }
+      await waitForPostFlopBotActing(page, 10_000).catch(() => {});
+      const strip2 = await page.locator('[data-testid="pre-action-buttons"]').isVisible();
+      if (strip2) {
+        await page.locator('[data-testid="pre-action-buttons"]').locator('button', { hasText: /^Fold/ }).click();
+        queued = (await getPreAction(page)) === 'fold';
+      }
+    }
+
+    if (!queued) {
+      console.log(`  ⚠ iter ${i + 1}: could not queue fold (no animation window), skipping`);
+      await waitForResult(page, 12_000).catch(() => {});
+      if (i < ITERS - 1) await waitForNextHand(page, 8_000).catch(() => {
+        const skipSt = page.evaluate(() => window.__POKER_STATE__?.phase);
+        if (skipSt === 'gameover') return;
+      });
+      results.push({ i: i + 1, skipped: true });
+      continue;
+    }
+
+    await waitForResult(page, 15_000);
+    const res     = await gs(page);
+    const preGone = (await getPreAction(page)) === null;
+    const stripGone = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+
+    results.push({ i: i + 1, queued, preGone, stripGone });
+    const ok = queued && preGone && stripGone;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: queued=${queued} cleared=${preGone} noStrip=${stripGone}`);
+
+    expect(preGone,   `iter ${i + 1}: preAction cleared after fold`).toBe(true);
+    expect(stripGone, `iter ${i + 1}: no ghost strip`).toBe(true);
+
+    if (i < ITERS - 1) {
+      await waitForNextHand(page, 8_000).catch(() => {});
+      const stCheck = await gs(page);
+      if (stCheck?.phase === 'gameover') break;
+    }
+  }
+
+  const executed = results.filter(r => !r.skipped);
+  const p = executed.every(r => r.preGone && r.stripGone);
+  console.log(`\nPA-05 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${executed.length}/${ITERS} iterations queued)`);
+  expect(executed.length, 'must have queued fold in at least 10 iterations').toBeGreaterThanOrEqual(10);
+});
+
+// ── Scenario 6: Raise auto-opens RaiseMenu ─────────────────────────────────────
+
+test('PA-06 · pre-select Raise always opens RaiseMenu on player turn (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  // Raise pre-action always opens the menu regardless of what bots did —
+  // the menu shows current state so player can confirm or re-size.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    await queuePreAction(page, 'Raise');
+    const registered = (await getPreAction(page)) === 'raise';
+
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);
+    await page.waitForTimeout(300);
+
+    const preGone      = (await getPreAction(page)) === null;
+    const menuVisible  = await page.locator('.raise-popup').isVisible();
+    const stripGone    = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+
+    results.push({ i: i + 1, registered, preGone, menuVisible, stripGone });
+    const ok = registered && preGone && menuVisible && stripGone;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: registered=${registered} cleared=${preGone} menuOpen=${menuVisible} noStrip=${stripGone}`);
+
+    expect(registered,  `iter ${i + 1}: must register`).toBe(true);
+    expect(preGone,     `iter ${i + 1}: preAction cleared`).toBe(true);
+    expect(menuVisible, `iter ${i + 1}: RaiseMenu must open`).toBe(true);
+    expect(stripGone,   `iter ${i + 1}: no ghost strip`).toBe(true);
+
+    // Cancel the raise menu, then fold
+    await page.locator('[aria-label="Cancel raise"]').click().catch(async () => {
+      await page.keyboard.press('Escape').catch(() => {});
+    });
+    await page.waitForTimeout(100);
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+      .click({ timeout: 3_000 }).catch(() => {});
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => r.registered && r.preGone && r.menuVisible && r.stripGone);
+  console.log(`\nPA-06 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 7: Raise opens menu even when bots raised ────────────────────────
+
+test('PA-07 · pre-select Raise opens menu even when bots bet (no silent discard) (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  // Same as PA-06 but verifies raise always opens — never silently discarded.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'maniac';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 3 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    await queuePreAction(page, 'Raise');
+    const registered   = (await getPreAction(page)) === 'raise';
+
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);
+    await page.waitForTimeout(300);
+
+    const preGone     = (await getPreAction(page)) === null;
+    const menuVisible = await page.locator('.raise-popup').isVisible();
+
+    results.push({ i: i + 1, registered, preGone, menuVisible });
+    const ok = registered && preGone && menuVisible;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: registered=${registered} cleared=${preGone} menuOpen=${menuVisible}`);
+
+    expect(registered,  `iter ${i + 1}: must register`).toBe(true);
+    expect(preGone,     `iter ${i + 1}: preAction cleared`).toBe(true);
+    expect(menuVisible, `iter ${i + 1}: RaiseMenu must always open for pre-selected Raise`).toBe(true);
+
+    await page.locator('[aria-label="Cancel raise"]').click().catch(async () => {
+      await page.keyboard.press('Escape').catch(() => {});
+    });
+    await page.waitForTimeout(100);
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+      .click({ timeout: 3_000 }).catch(() => {});
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => r.registered && r.preGone && r.menuVisible);
+  console.log(`\nPA-07 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 8: Deselect pre-action prevents auto-execution ──────────────────
+
+test('PA-08 · deselecting pre-action prevents auto-execution (10 iterations)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  // 4 bots → 4+ animation steps → ~1680 ms window to select + deselect safely
+  await startGame(page, { botCount: 4 });
+
+  const ITERS   = 10;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    const phaseAtQueue = (await gs(page)).phase;
+
+    // Select fold
+    await queuePreAction(page, 'Fold');
+    const selected = (await getPreAction(page)) === 'fold';
+
+    // Deselect by clicking again — strip must still be visible (animation still running)
+    const strip = page.locator('[data-testid="pre-action-buttons"]');
+    await expect(strip).toBeVisible({ timeout: 2_000 });
+    await strip.locator('button').filter({ hasText: /^Fold/ }).click({ timeout: 3_000 });
+    const deselected = (await getPreAction(page)) === null;
+
+    // Bots finish — player must be prompted (no auto-fold)
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);
+    await page.waitForTimeout(300);
+
+    const st          = await gs(page);
+    const notAutoFolded = st.result === null && st.phase === phaseAtQueue;
+    const foldEnabled = await page
+      .locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+      .isEnabled({ timeout: 5_000 }).catch(() => false);
+    const stripGone = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+
+    results.push({ i: i + 1, selected, deselected, notAutoFolded, foldEnabled, stripGone });
+    const ok = selected && deselected && notAutoFolded && foldEnabled && stripGone;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: sel=${selected} desel=${deselected} notAutoFolded=${notAutoFolded} foldEnabled=${foldEnabled} noStrip=${stripGone}`);
+
+    expect(selected,      `iter ${i + 1}: must select`).toBe(true);
+    expect(deselected,    `iter ${i + 1}: must deselect on second click`).toBe(true);
+    expect(notAutoFolded, `iter ${i + 1}: hand must not auto-fold`).toBe(true);
+    expect(foldEnabled,   `iter ${i + 1}: player must be prompted normally`).toBe(true);
+    expect(stripGone,     `iter ${i + 1}: pre-action strip hidden on player turn`).toBe(true);
+
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => r.selected && r.deselected && r.notAutoFolded && r.foldEnabled && r.stripGone);
+  console.log(`\nPA-08 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 9: Strip hidden when it is already the player's turn ──────────────
+
+test('PA-09 · pre-action strip hidden when already player\'s turn (10 iterations)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => { window.__POKER_TEST_BOT_STYLE__ = 'gto'; });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 1 });
+
+  const ITERS   = 10;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await waitForMyTurn(page, 15_000);
+    await page.waitForTimeout(100);
+
+    const stripVisible = await page.locator('[data-testid="pre-action-buttons"]').isVisible();
+    const mainVisible  = await page.locator('[data-testid="main-action-buttons"]').isVisible();
+    const st           = await gs(page);
+
+    results.push({ i: i + 1, stripVisible, mainVisible, botActing: st?.botActing });
+    const ok = !stripVisible && mainVisible;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: strip=${stripVisible} mainVisible=${mainVisible} botActing=${st?.botActing}`);
+
+    expect(stripVisible, `iter ${i + 1}: strip must be hidden on player's turn`).toBe(false);
+    expect(mainVisible,  `iter ${i + 1}: main buttons must be visible`).toBe(true);
+
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+    if (i < ITERS - 1) await waitForNextHand(page, 10_000);
+  }
+
+  const p = results.every(r => !r.stripVisible && r.mainVisible);
+  console.log(`\nPA-09 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${ITERS} iterations)`);
+});
+
+// ── Scenario 10: Chip count accurate after auto-fold ──────────────────────────
+
+test('PA-10 · chip count accurate after auto-fold (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    const stBefore    = await gs(page);
+    const handStart   = stBefore.handStartChips; // chips at start of hand (before blind)
+    const chipsBefore = stBefore.playerChips;
+
+    await queuePreAction(page, 'Fold');
+
+    await waitForResult(page, 15_000);
+    const stAfter = await gs(page);
+    const after   = stAfter?.playerChips ?? 0;
+
+    // After fold: player chips must be less than or equal to handStartChips (only lose blind)
+    const chipsOk    = after <= handStart;
+    const displayRaw = await page.locator('[data-testid="chip-player"]').textContent().catch(() => '0');
+    const displayed  = parseInt((displayRaw || '0').replace(/[$,]/g, ''), 10) || 0;
+    const dispMatch  = displayed === after;
+
+    results.push({ i: i + 1, chipsOk, dispMatch, handStart, after, displayed });
+    const ok = chipsOk && dispMatch;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: handStart=${handStart?.toLocaleString()} after=${after.toLocaleString()} display=${displayed.toLocaleString()}`);
+
+    expect(chipsOk,  `iter ${i + 1}: chips after fold must not exceed hand start`).toBe(true);
+    expect(dispMatch,`iter ${i + 1}: displayed chips must match state`).toBe(true);
+
+    if (i < ITERS - 1) {
+      await waitForNextHand(page, 10_000).catch(() => {});
+      const st2 = await gs(page);
+      if (st2?.phase === 'gameover') break;
+    }
+  }
+
+  const p = results.every(r => r.chipsOk && r.dispMatch);
+  console.log(`\nPA-10 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${results.length} iterations completed)`);
+});
+
+// ── Scenario 11: No ghost strip after execution, main buttons restore ─────────
+
+test('PA-11 · no ghost strip and buttons restored after auto-execution (20 iterations)', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
+    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  const ITERS   = 20;
+  const results = [];
+
+  for (let i = 0; i < ITERS; i++) {
+    await callPreflop(page);
+    await waitForPostFlopBotActing(page, 15_000);
+
+    // Queue fold (always auto-executes)
+    await queuePreAction(page, 'Fold');
+
+    await waitForResult(page, 15_000);
+    await page.waitForTimeout(200);
+
+    const preGone     = (await getPreAction(page)) === null;
+    const stripGone   = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+    // Main buttons are hidden in 'result' phase — this is correct
+    // The test just checks no ghost strip and state is cleared
+    const st = await gs(page);
+    const phaseOk = st?.result !== null; // hand ended
+
+    results.push({ i: i + 1, preGone, stripGone, phaseOk });
+    const ok = preGone && stripGone && phaseOk;
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: cleared=${preGone} noStrip=${stripGone} handEnded=${phaseOk}`);
+
+    expect(preGone,   `iter ${i + 1}: preAction state cleared`).toBe(true);
+    expect(stripGone, `iter ${i + 1}: no ghost strip after execution`).toBe(true);
+    expect(phaseOk,   `iter ${i + 1}: hand must have ended`).toBe(true);
+
+    if (i < ITERS - 1) {
+      await waitForNextHand(page, 10_000).catch(() => {});
+      const stCheck = await gs(page);
+      if (stCheck?.phase === 'gameover') break;
+    }
+  }
+
+  const p = results.every(r => r.preGone && r.stripGone && r.phaseOk);
+  console.log(`\nPA-11 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${results.length} iterations completed)`);
+});

@@ -49,7 +49,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 
   return (
-    <div className="space-y-2">
+    <div data-testid="main-action-buttons" className="space-y-2">
       <p className="text-center text-[10px] text-gray-600 uppercase tracking-widest">Your action</p>
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {

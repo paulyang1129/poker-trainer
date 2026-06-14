@@ -5,6 +5,7 @@ import PlayerSeat from '../shared/PlayerSeat';
 import PokerTable, { TableBet } from '../shared/PokerTable';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
+import PreActionButtons from '../shared/PreActionButtons';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
   getOppAction, getOppRaiseResponse, compareHands,
@@ -141,6 +142,10 @@ export default function BotPractice() {
   // True when the last aggressive action facing the player was an incomplete all-in (< BIG_BLIND),
   // which per poker rules does not reopen the betting.
   const [raiseLocked, setRaiseLocked]         = useState(false);
+  // Pre-action queue: player can select their next action while bots are acting.
+  const [preAction, setPreAction]             = useState(null); // 'fold' | 'checkCall' | 'raise' | null
+  const [preActionCallCost, setPreActionCallCost] = useState(0); // toCall at time of selection
+  const [preActionTableBet, setPreActionTableBet] = useState(0); // tableBet at time of selection
   const [botRevealStep, setBotRevealStep]     = useState(null);
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
@@ -262,6 +267,31 @@ export default function BotPractice() {
     return () => clearTimeout(t);
   }, [phase, playerChips, botActing, potWinAnim]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Execute queued pre-action the moment bots finish acting.
+  useEffect(() => {
+    if (botActing || !preAction || !STREETS.includes(phase)) return;
+
+    const newToCall       = Math.max(0, tableBet - playerStreetBet);
+    const pendingAction   = preAction;
+    const storedCallCost  = preActionCallCost;
+    const storedTableBet  = preActionTableBet;
+
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionTableBet(0);
+
+    if (pendingAction === 'fold') {
+      handleAction('fold');
+    } else if (pendingAction === 'checkCall') {
+      // Cancel if: was check but someone bet, or was call but amount increased.
+      const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
+      if (valid) handleAction('call');
+    } else if (pendingAction === 'raise') {
+      // Always open raise menu — shows current state so player can confirm or adjust.
+      setShowRaiseMenu(true);
+    }
+  }, [botActing, preAction]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const animateBots = (startBots, endBots, onDone) => {
     const steps = computeRevealSteps(startBots, endBots);
     if (steps.length === 0) { onDone(); return; }
@@ -332,6 +362,9 @@ export default function BotPractice() {
     setOutgoingBets(null);
     setPlayerActedThisStreet(false);
     setRaiseLocked(false);
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionTableBet(0);
     setPhase('preflop');
 
     animateBots(freshBots, finalBots, () => {
@@ -341,6 +374,7 @@ export default function BotPractice() {
         setPlayerChips(newPlayerChips + gainedPot);
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
+        setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
         setResultBoardStreet('preflop');
         setResult({ message: `All folded! +${fmt(gainedPot)}`, sub: '', won: true });
         setChipFlash('win');
@@ -458,6 +492,7 @@ export default function BotPractice() {
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
       setPotWinAnim(null);
+      setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
       setResult({ message, sub, won });
       setChipFlash(won === true ? 'win' : won === false ? 'lose' : null);
       setPhase('result');
@@ -496,6 +531,9 @@ export default function BotPractice() {
     setStreetPot(0);
     setBotActing(false);
     setBotRevealStep(null);
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionTableBet(0);
     reserveChipsRef.current = 0;
     dealerIdxRef.current    = 0;
     setPhase('setup');
@@ -636,7 +674,7 @@ export default function BotPractice() {
     const snap = {
       phase, playerChips, pot, streetPot, tableBet, playerStreetBet,
       toCall: Math.max(0, tableBet - playerStreetBet),
-      revealed, result, botActing,
+      revealed, result, botActing, preAction,
       bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
       handStartChips: handStartChipsRef.current,
     };
@@ -1030,23 +1068,36 @@ export default function BotPractice() {
             </div>
           )
         ) : (
-          <div className="relative">
-            {showRaiseMenu && !botActing && !potWinAnim && (
-              <RaiseMenu
-                pot={pot}
-                playerSB={playerStreetBet}
-                oppSB={tableBet}
-                playerChips={playerChips}
-                onRaise={handleRaise}
-                onCancel={() => setShowRaiseMenu(false)}
+          <div className="space-y-2">
+            {botActing && !potWinAnim && (
+              <PreActionButtons
+                toCall={toCall}
+                preAction={preAction}
+                onPreAction={(action) => {
+                  setPreAction(action);
+                  setPreActionCallCost(toCall);
+                  setPreActionTableBet(tableBet);
+                }}
               />
             )}
-            <ActionButtons
-              onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-              disabled={botActing || !!potWinAnim}
-              toCall={toCall}
-              raiseLocked={raiseLocked}
-            />
+            <div className="relative">
+              {showRaiseMenu && !botActing && !potWinAnim && (
+                <RaiseMenu
+                  pot={pot}
+                  playerSB={playerStreetBet}
+                  oppSB={tableBet}
+                  playerChips={playerChips}
+                  onRaise={handleRaise}
+                  onCancel={() => setShowRaiseMenu(false)}
+                />
+              )}
+              <ActionButtons
+                onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+                disabled={botActing || !!potWinAnim}
+                toCall={toCall}
+                raiseLocked={raiseLocked}
+              />
+            </div>
           </div>
         )
       )}

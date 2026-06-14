@@ -20,7 +20,7 @@ test('fold ends hand without revealing any cards', async ({ page }) => {
 
   // Wait for the Fold button to become enabled.
   // (Bots act preflop first; up to 5 × 420 ms ≈ 2100 ms animation.)
-  const foldBtn = page.locator('button', { hasText: 'Fold' });
+  const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await expect(foldBtn).toBeEnabled({ timeout: 15_000 });
 
   // Fold immediately — before any community cards are dealt

@@ -61,7 +61,7 @@ async function startGame(page, { botCount = 1, buyIn = null } = {}) {
 }
 
 async function waitForMyTurn(page, timeout = 15_000) {
-  await expect(page.locator('button', { hasText: 'Fold' })).toBeEnabled({ timeout });
+  await expect(page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })).toBeEnabled({ timeout });
 }
 
 /**
@@ -110,14 +110,14 @@ async function actAndWaitForResult(page, action) {
 }
 
 async function doAllIn(page) {
-  await page.locator('button', { hasText: /Raise|Bet/ }).last().click();
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last().click();
   const allInBtn = page.locator('button', { hasText: 'All In' });
   await expect(allInBtn).toBeVisible({ timeout: 5_000 });
   await allInBtn.click();
 }
 
 async function doMinRaise(page) {
-  await page.locator('button', { hasText: /Raise|Bet/ }).last().click();
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last().click();
   // Use "Pot" or "2×" or "All In" — skipping "½ Pot" which can be a no-op when player is BB
   // (½ Pot may equal playerStreetBet, resulting in 0 extra chips and no actual raise)
   const preset = page.locator('.raise-popup button').filter({ hasText: /^(?!½).*(Pot|×|All In)/ }).first();
@@ -126,7 +126,7 @@ async function doMinRaise(page) {
 }
 
 async function doFold(page) {
-  await page.locator('button', { hasText: 'Fold' }).click();
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
 }
 
 /**
@@ -418,7 +418,7 @@ test('S5 · HU all-in shove — bot folds — no board deals (50 iterations)', a
 // ══════════════════════════════════════════════════════════════════════════════
 
 test('S6 · 5-bot table, raise — all bots fold — no board deals (50 iterations)', async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000); // 5 bots × 420ms × 50 iters ≈ 5.5min; 10min gives headroom
 
   await page.addInitScript(() => {
     window.__POKER_TEST_BOT_FOLD__ = true;
@@ -585,7 +585,7 @@ test('S8 · mixed 100-iteration stress — board shows only cards actually dealt
     } else if (roll === 2) {
       // ── Pot/2× raise: bots force-folded ─────────────────────────────────
       await actAndWaitForResult(page, async () => {
-        await page.locator('button', { hasText: /Raise|Bet/ }).last().click();
+        await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last().click();
         const btn = page.locator('.raise-popup button')
           .filter({ hasText: /^(?!½).*(Pot|×|All In)/ }).first();
         const visible = await btn.isVisible({ timeout: 3_000 }).catch(() => false);
@@ -608,7 +608,7 @@ test('S8 · mixed 100-iteration stress — board shows only cards actually dealt
       //      flop botStreetAction) → doEndHand without showing flop → ≤ 2 fu
       //   B) Some bots survive to flop → player folds → 5 face-up cards
       // hasText uses contains — match "Call" or "Check" regardless of sub-label text
-      const callBtn = page.locator('button').filter({ hasText: /^(Call|Check)/ }).first();
+      const callBtn = page.locator('[data-testid="main-action-buttons"]').locator('button').filter({ hasText: /^(Call|Check)/ }).first();
       const canCall = await callBtn.isEnabled({ timeout: 3_000 }).catch(() => false);
 
       if (!canCall) {
