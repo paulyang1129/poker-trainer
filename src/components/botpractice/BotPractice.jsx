@@ -435,6 +435,8 @@ export default function BotPractice() {
     let updatedBots    = finalBots.map(b => ({ ...b, streetBet: 0 }));
     let message, sub, won;
     const startChips = handStartChipsRef.current;
+    // Cancel any in-flight player bet animation when the hand ends.
+    if (playerFolded) setPlayerBetAnim(null);
 
     if (playerFolded) {
       const share = activeBots.length > 0 ? Math.floor(finalPot / activeBots.length) : 0;
@@ -484,7 +486,9 @@ export default function BotPractice() {
     setResultBoardStreet((playerFolded || activeBots.length === 0) ? phase : 'river');
     setShowRaiseMenu(false);
 
-    captureOutgoingBets(finalBots);
+    // Skip the collect animation when the player folds — chips don't need to
+    // visibly gather into the pot since there's no showdown.
+    if (!playerFolded) captureOutgoingBets(finalBots);
 
     const showWinAnim = finalPot > 0;
     const toPlayer    = won !== false;

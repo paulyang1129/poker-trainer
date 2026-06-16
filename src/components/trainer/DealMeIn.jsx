@@ -317,6 +317,9 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
     setShowingOutcome(true);
     setIsOppThinking(false);
+    // Cancel any in-flight bet animations — fold ends the hand immediately.
+    setOppBetAnim(null);
+    setPlayerBetAnim(null);
     setHandEndPhase(phase);
     let outcome, finalP = pChips, finalO = oChips;
 
@@ -353,11 +356,16 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
 
-    captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
+    // Skip the collect animation when the player folds — there's no showdown,
+    // so chips don't need to visibly gather before the result is shown.
+    if (!playerFolded) {
+      captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
+    }
 
     if (showWinAnim) {
-      // Let bets finish collecting (480ms), then launch the pot-win arc (800ms),
-      // flash the winner's chip count when chips arrive, then cut to scorecard.
+      // On fold: skip the 480ms collect wait and go straight to the pot-win arc.
+      // On showdown: wait for bets to finish collecting first.
+      const collectDelay = playerFolded ? 0 : 480;
       setTimeout(() => {
         const { rim, ins } = chipColorFor(currentPot);
         setPotWinAnim({ id: Date.now(), toPlayer, rim, ins });
@@ -374,7 +382,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
             setPhase('showdown');
           }, 380);
         }, 800); // arc duration = --dur-chip
-      }, 480);  // bets collect animation
+      }, collectDelay);
     } else {
       setPot(0);
       setOutgoingBets(null);
