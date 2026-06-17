@@ -202,6 +202,8 @@ export default function App() {
     localStorage.setItem('playerAvatar', id);
   };
 
+  const dealMeInRef = useRef(null);
+
   const handleAddChips = () => {
     const next = Math.max(headerChips, 1_000_000);
     saveBotChips(next);
@@ -213,10 +215,11 @@ export default function App() {
     setProfileStats(loadStats());
     saveBotChips(1_000_000);
     setHeaderChips(1_000_000);
+    dealMeInRef.current?.reset();
   };
 
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
-  const winRate = profileStats.totalDecisions > 0
+  const accuracy = profileStats.totalDecisions > 0
     ? Math.round((profileStats.correctDecisions / profileStats.totalDecisions) * 100)
     : 0;
 
@@ -314,8 +317,8 @@ export default function App() {
                 boxShadow: '0 2px 8px rgba(224,48,48,0.35)',
               }}
             >
-              <span className="xs:hidden">+</span>
-              <span className="hidden xs:inline">+ Chips</span>
+              <span className="xs:hidden">↺</span>
+              <span className="hidden xs:inline">Refill</span>
             </button>
 
             {/* Profile button + dropdown */}
@@ -401,9 +404,9 @@ export default function App() {
                     </div>
                     <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
                       <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Win Rate
+                        Accuracy
                       </div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981' }}>{winRate}%</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981' }}>{accuracy}%</div>
                     </div>
                   </div>
 
@@ -437,7 +440,7 @@ export default function App() {
                         boxShadow: '0 2px 8px rgba(224,48,48,0.3)',
                       }}
                     >
-                      + Add Chips
+                      Refill Chips
                     </button>
                     <button
                       onClick={handleResetProgress}
@@ -463,7 +466,7 @@ export default function App() {
         {tab === 'evaluator'
           ? <HandEvaluator />
           : tab === 'trainer'
-          ? <DealMeIn playerAvatar={playerAvatar} playerName={playerName} />
+          ? <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerName={playerName} />
           : <BotPractice />}
       </main>
     </div>

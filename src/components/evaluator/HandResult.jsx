@@ -2,7 +2,7 @@
 import StrengthMeter from './StrengthMeter';
 import { HAND_INFO } from '../../lib/handEvaluator';
 
-const SCORE_EMOJI = ['', '', '👀', '🎯', '📈', '💧', '🏠', '🃏', '⚡', '👑'];
+const SCORE_EMOJI = ['🎴', '✌️', '👀', '🎯', '📈', '💧', '🏠', '🃏', '⚡', '👑'];
 
 export default function HandResult({ result, cardCount }) {
   if (!result) {

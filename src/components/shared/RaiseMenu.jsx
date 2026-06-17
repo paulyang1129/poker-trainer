@@ -18,13 +18,18 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
   if (facingBet) {
     const twoX   = Math.min(oppSB * 2, maxTotal);
     const threeX = Math.min(oppSB * 3, maxTotal);
-    const raw = [
-      { label: '2×',     total: twoX,    extra: twoX   - playerSB },
-      { label: '3×',     total: threeX,  extra: threeX - playerSB },
-      { label: 'All In', total: maxTotal, extra: playerChips },
-    ];
-    // Always keep All In (last); deduplicate middle entries only.
-    presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
+    if (twoX === maxTotal) {
+      // Player can't afford even 2×; only show All In to avoid duplicate buttons.
+      presets = [{ label: 'All In', total: maxTotal, extra: playerChips }];
+    } else {
+      const raw = [
+        { label: '2×',     total: twoX,    extra: twoX   - playerSB },
+        { label: '3×',     total: threeX,  extra: threeX - playerSB },
+        { label: 'All In', total: maxTotal, extra: playerChips },
+      ];
+      // Always keep All In (last); deduplicate middle entries only.
+      presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
+    }
   } else {
     const halfPot = Math.max(BIG_BLIND, Math.round(pot / 2));
     const fullPot = Math.max(BIG_BLIND * 2, pot);
@@ -60,7 +65,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
         >✕</button>
       </div>
 
-      <div className={`grid gap-2 px-3 pt-3 pb-2 ${presets.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+      <div className={`grid gap-2 px-3 pt-3 pb-2 ${presets.length === 3 ? 'grid-cols-3' : presets.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
         {presets.map(({ label, total, extra }) => (
           <button
             key={label}

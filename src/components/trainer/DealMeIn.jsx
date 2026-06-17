@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import Card from '../shared/Card';
 import ChipStack, { chipColorFor } from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -259,7 +259,7 @@ export function SeatAvatar({ avatarId, size = 46, selected = false }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
+function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
   const [phase, setPhase]           = useState('idle');
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
@@ -295,6 +295,20 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   const [preAction, setPreAction]               = useState(null); // 'fold' | 'checkCall' | 'raise' | null
   const [preActionCallCost, setPreActionCallCost] = useState(0); // toCall at time of selection
   const [preActionOppSB, setPreActionOppSB]     = useState(0);   // oppSB at time of selection
+  // Guards the 310ms→700ms window inside handleRaise: blocks pre-actions from firing
+  // between the opponent's visual response and the actual street/hand transition.
+  const isResolvingRef = useRef(false);
+
+  useImperativeHandle(ref, () => ({
+    reset() {
+      setPlayerChips(STARTING_CHIPS);
+      setOppChips(STARTING_CHIPS);
+      setPot(0);
+      setPhase('idle');
+      setGame(null);
+      setDecisions([]);
+    },
+  }));
 
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
@@ -315,6 +329,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
+    isResolvingRef.current = false;
     setShowingOutcome(true);
     setIsOppThinking(false);
     // Cancel any in-flight bet animations — fold ends the hand immediately.
@@ -392,6 +407,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const goNextStreet = (nextIdx, currentPot, pChips, oChips, pSBOverride, oSBOverride, allDec) => {
+    isResolvingRef.current = false;
     captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
 
     // All-in: neither player can bet — run out remaining streets automatically.
@@ -522,6 +538,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     setPreAction(null);
     setPreActionCallCost(0);
     setPreActionOppSB(0);
+    isResolvingRef.current = false;
     setDealKey(k => k + 1);
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
@@ -530,6 +547,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const handleAction = (action) => {
+    setShowRaiseMenu(false);
     const board  = getBoardAtStreet(game.board, phase);
     const toCall = Math.max(0, oppSB - playerSB);
 
@@ -608,6 +626,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const handleRaise = (raiseTotal) => {
+    isResolvingRef.current = true;
     const board  = getBoardAtStreet(game.board, phase);
     const extra  = raiseTotal - playerSB;
     const newPot = pot + extra;
@@ -672,6 +691,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   };
 
   const handleDealAgain = () => {
+    isResolvingRef.current = false;
     setPhase('idle');
     setGame(null);
     setDecisions([]);
@@ -699,6 +719,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
   useEffect(() => {
     if (isOppThinking || !preAction || !STREETS.includes(phase)) return;
     if (showingOutcome || handOutcome) return;
+    if (isResolvingRef.current) return;
 
     const newToCall      = Math.max(0, oppSB - playerSB);
     const pendingAction  = preAction;
@@ -712,7 +733,7 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
       handleAction('fold');
     } else if (pendingAction === 'checkCall') {
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
-      if (valid) handleAction('call');
+      if (valid) handleAction(newToCall === 0 ? 'check' : 'call');
     } else if (pendingAction === 'raise') {
       setShowRaiseMenu(true);
     }
@@ -1018,3 +1039,5 @@ export default function DealMeIn({ playerAvatar = 'fox', playerName = '' }) {
     </div>
   );
 }
+
+export default forwardRef(DealMeIn);

@@ -218,7 +218,7 @@ function postflopEVDelta(action, correctActions, score, equity, pot, toCall) {
       const loss   = Math.max(0, reqEq - equity) * (pot + toCall) / BIG_BLIND;
       return loss > 0.1 ? -(+(loss.toFixed(1))) : -0.3;
     }
-    return -0.3;
+    return 0;
   }
   if (action === 'check') {
     if (score >= 4) return -Math.max(0.8, +((potBB * equity * 0.25).toFixed(1)));

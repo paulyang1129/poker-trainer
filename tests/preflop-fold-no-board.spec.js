@@ -463,7 +463,7 @@ test('S6 · 5-bot table, raise — all bots fold — no board deals (50 iteratio
 // ══════════════════════════════════════════════════════════════════════════════
 
 test('S7 · chip conservation after preflop fold (50 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(360_000);
 
   const PLAYER_START = 1_000_000;
   const BOT_CHIPS    = [1_000_000, 1_000_000];

@@ -23,7 +23,8 @@ function combos(arr, k) {
   return [...combos(t, k-1).map(c=>[h,...c]), ...combos(t, k)];
 }
 
-// Evaluate exactly 5 cards. Returns { score, name, desc }.
+// Evaluate exactly 5 cards. Returns { score, name, desc, tiebreak }.
+// tiebreak is [score, ...orderedValues] for lexicographic comparison (same layout as _score5 in gtoLogic).
 function eval5(hand) {
   const vals = hand.map(c => RV[c.rank]).sort((a, b) => b - a);
   const isFlush = new Set(hand.map(c => c.suit)).size === 1;
@@ -47,19 +48,20 @@ function eval5(hand) {
     .sort((a, b) => b[1] - a[1] || b[0] - a[0]);
   const [g0v, g0c] = grps[0];
   const [g1v, g1c] = grps[1] || [0, 0];
+  const gVals = grps.map(([v]) => v);
 
   if (isFlush && straight) {
-    if (sHigh === 14) return { score:9, name:'Royal Flush',    desc:'A-K-Q-J-10 suited — the absolute nuts!' };
-    return               { score:8, name:'Straight Flush',   desc:`${word(sHigh)}-high straight flush` };
+    if (sHigh === 14) return { score:9, name:'Royal Flush',    desc:'A-K-Q-J-10 suited — the absolute nuts!', tiebreak:[9] };
+    return               { score:8, name:'Straight Flush',   desc:`${word(sHigh)}-high straight flush`,    tiebreak:[8, sHigh] };
   }
-  if (g0c === 4) return  { score:7, name:'Four of a Kind',   desc:`Four ${word(g0v)}s` };
-  if (g0c === 3 && g1c === 2) return { score:6, name:'Full House', desc:`${word(g0v)}s full of ${word(g1v)}s` };
-  if (isFlush)   return  { score:5, name:'Flush',            desc:`${word(vals[0])}-high flush` };
-  if (straight)  return  { score:4, name:'Straight',         desc:`${word(sHigh)}-high straight` };
-  if (g0c === 3) return  { score:3, name:'Three of a Kind',  desc:`Three ${word(g0v)}s` };
-  if (g0c === 2 && g1c === 2) return { score:2, name:'Two Pair', desc:`${word(g0v)}s and ${word(g1v)}s` };
-  if (g0c === 2) return  { score:1, name:'One Pair',         desc:`Pair of ${word(g0v)}s` };
-  return                 { score:0, name:'High Card',        desc:`${word(vals[0])} high` };
+  if (g0c === 4) return  { score:7, name:'Four of a Kind',   desc:`Four ${word(g0v)}s`,                   tiebreak:[7, ...gVals] };
+  if (g0c === 3 && g1c === 2) return { score:6, name:'Full House', desc:`${word(g0v)}s full of ${word(g1v)}s`, tiebreak:[6, ...gVals] };
+  if (isFlush)   return  { score:5, name:'Flush',            desc:`${word(vals[0])}-high flush`,          tiebreak:[5, ...vals] };
+  if (straight)  return  { score:4, name:'Straight',         desc:`${word(sHigh)}-high straight`,         tiebreak:[4, sHigh] };
+  if (g0c === 3) return  { score:3, name:'Three of a Kind',  desc:`Three ${word(g0v)}s`,                  tiebreak:[3, ...gVals] };
+  if (g0c === 2 && g1c === 2) return { score:2, name:'Two Pair', desc:`${word(g0v)}s and ${word(g1v)}s`, tiebreak:[2, ...gVals] };
+  if (g0c === 2) return  { score:1, name:'One Pair',         desc:`Pair of ${word(g0v)}s`,               tiebreak:[1, ...gVals] };
+  return                 { score:0, name:'High Card',        desc:`${word(vals[0])} high`,               tiebreak:[0, ...vals] };
 }
 
 // For fewer than 5 cards, show the best partial info we can (no flush/straight possible yet)
@@ -87,7 +89,13 @@ export function evaluateBestHand(cards) {
   if (valid.length < 5) return evalPartial(valid);
   return combos(valid, 5).reduce((best, hand) => {
     const r = eval5(hand);
-    return !best || r.score > best.score ? r : best;
+    if (!best) return r;
+    const bt = best.tiebreak, rt = r.tiebreak;
+    for (let i = 0; i < Math.max(bt.length, rt.length); i++) {
+      const diff = (rt[i] ?? 0) - (bt[i] ?? 0);
+      if (diff !== 0) return diff > 0 ? r : best;
+    }
+    return best;
   }, null);
 }
 

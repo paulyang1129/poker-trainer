@@ -111,7 +111,7 @@ export default function StatsPanel({ stats, onReset }) {
         })}
       </div>
 
-      {/* Last N hands — W/L result chips */}
+      {/* Last N hands — decision accuracy chips */}
       {recentSlice.length > 0 && (
         <div className="space-y-2">
           <p className="uppercase" style={{ fontSize: 9, color: '#6b7280', letterSpacing: '0.18em' }}>
@@ -120,7 +120,7 @@ export default function StatsPanel({ stats, onReset }) {
           <div className="flex items-center gap-1.5">
             {[...recentSlice].reverse().map((h, i) => {
               const p = h.total > 0 ? Math.round((h.correct / h.total) * 100) : 0;
-              const win = p >= 65;
+              const good = p >= 65;
               return (
                 <span
                   key={i}
@@ -129,13 +129,13 @@ export default function StatsPanel({ stats, onReset }) {
                     fontWeight: 700,
                     padding: '3px 8px',
                     borderRadius: 4,
-                    background: win ? '#e03030' : '#181820',
-                    color: win ? '#fff' : '#6b7280',
-                    border: `1px solid ${win ? 'rgba(224,48,48,0.5)' : '#2a2a32'}`,
+                    background: good ? '#10b981' : '#181820',
+                    color: good ? '#fff' : '#6b7280',
+                    border: `1px solid ${good ? 'rgba(16,185,129,0.5)' : '#2a2a32'}`,
                     letterSpacing: '0.06em',
                   }}
                 >
-                  {win ? 'W' : 'L'}
+                  {good ? '✓' : '✗'}
                 </span>
               );
             })}
