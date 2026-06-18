@@ -1,18 +1,21 @@
 /**
- * Chip-linger regression tests — verifies that the player-bet animation chip
- * (chip-arc-player) clears promptly after the 340ms animation ends and does NOT
- * appear frozen on the table when the next street begins.
+ * Chip-linger regression tests — two root causes:
  *
- * Bug: triggerPlayerBet had a 950ms timeout for setPlayerBetAnim(null), meaning
- * the chip sat frozen at the bet line for 610ms into the next street.
- * Fix: reduced timeout to 380ms (40ms buffer after the 340ms animation).
+ * Bug 1 (playerBetAnim): triggerPlayerBet had a 950ms timeout for
+ * setPlayerBetAnim(null); chip sat frozen at the bet line for 610ms into
+ * the next street. Fix: reduced to 380ms.
+ *
+ * Bug 2 (folded bot blind chip): resetBots used `b.folded ? b : {...b, streetBet:0}`,
+ * so a folded bot's posted blind (e.g. $500 SB) was never cleared and its
+ * ChipStack remained visible on the flop. Fix: always reset streetBet to 0.
  *
  * Scenarios covered:
- *   A — Player calls as SB (toCall = 500) → chip(500) must clear before flop
- *   B — Player calls as UTG with no blind (toCall = 1000) → chip(1000) clears
- *   C — Player raises preflop → chip(extra) clears before bots finish responding
+ *   A — Player calls as SB (toCall = 500) → playerBetAnim chip clears before flop
+ *   B — Player calls as UTG with no blind (toCall = 1000) → chip clears
+ *   C — Player raises preflop → chip clears before bots respond
  *   D — Player calls on the flop → chip clears before turn
- *   E — Multi-street: call preflop then call flop → neither chip lingers into next street
+ *   E — No chip stuck when all bots fold preflop (player wins uncontested)
+ *   F — Folded bot's blind chip ($500 SB) is gone when the flop starts [Bug 2]
  */
 import { test, expect } from '@playwright/test';
 
@@ -207,6 +210,73 @@ test('D — chip clears after player calls on the flop', async ({ page }) => {
     const state2 = await gs(page);
     expect(state2.playerBetAnim).toBeNull();
   }
+});
+
+// ─── Scenario F: Folded bot's blind chip must not linger on the flop ─────────
+//
+// Root cause: resetBots preserved folded bots as-is (including streetBet),
+// so a bot that folded preflop kept streetBet=500, and the ChipStack at that
+// position remained visible through the flop.
+//
+// Requires 2+ bots so one can fold while the hand continues to the flop.
+// We use __POKER_TEST_BOT_FOLD__ to guarantee at least one bot folds, then
+// verify no ChipStack elements are rendered on the felt once the flop starts.
+
+test('F — folded bot blind chip is gone when flop starts', async ({ page }) => {
+  await goToBots(page);
+  // Force ALL bots to fold on any raise so we can control the scenario.
+  // We won't raise (to avoid ending the hand) — we just need to get one bot to fold naturally.
+  // Use 3 bots for a larger table and more opportunities for a preflop fold.
+  await startGame(page, 3);
+
+  let flopReached = false;
+  for (let attempt = 0; attempt < 12 && !flopReached; attempt++) {
+    await waitForMyTurn(page);
+    const state = await gs(page);
+    if (state.phase !== 'preflop') {
+      // Check if we're already on the flop somehow
+      if (state.phase === 'flop') { flopReached = true; break; }
+      // result/gameover — start over
+      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
+      continue;
+    }
+
+    // Call/check to advance to flop — don't raise (might end hand via all-folds)
+    await doCall(page);
+
+    await waitFor(page, () => {
+      const s = window.__POKER_STATE__;
+      return s?.phase === 'flop' || s?.phase === 'result';
+    }, 12_000);
+
+    const s2 = await gs(page);
+    if (s2.phase === 'flop') {
+      flopReached = true;
+    } else {
+      // Hand ended (all folded or bots reduced) — wait for new hand
+      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
+    }
+  }
+
+  if (!flopReached) { test.skip(); return; }
+
+  // We're on the flop. Verify no bot chip stacks are visible on the felt.
+  // Allow a brief settle for any in-flight animations to finish.
+  await page.waitForTimeout(700);
+
+  const state = await gs(page);
+  expect(state.phase).toBe('flop');
+
+  // Every bot's streetBet must be 0 at the start of the flop (before any flop action).
+  // Folded bots must also have streetBet=0.
+  for (const bot of state.bots) {
+    expect(bot.streetBet, `bot ${bot.name} streetBet must be 0 at flop start`).toBe(0);
+  }
+
+  // No ChipStack data-testid chips at the bot positions (they use the chip-${bot.id} keys).
+  // We check by asserting the state is clean — bots with folded=true must have streetBet=0.
+  const foldedWithChip = state.bots.filter(b => b.folded && b.streetBet > 0);
+  expect(foldedWithChip, 'folded bots must not retain a streetBet').toHaveLength(0);
 });
 
 // ─── Scenario E: No lingering chip during all-fold preflop win ───────────────

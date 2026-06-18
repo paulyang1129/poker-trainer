@@ -447,7 +447,7 @@ export default function BotPractice() {
 
     const nextStreet = STREETS[streetIdx];
     const board      = getBoardAtStreet(currentFullBoard, nextStreet);
-    const resetBots  = currentBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
+    const resetBots  = currentBots.map(b => ({ ...b, streetBet: 0 }));
 
     const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, board, newPot);
     const active = finalBots.filter(b => !b.folded);
@@ -757,7 +757,7 @@ export default function BotPractice() {
       } else {
         const nextStreet = STREETS[streetIdx + 1];
         const nextBoard  = getBoardAtStreet(fullBoard, nextStreet);
-        const resetBots  = updatedBots.map(b => b.folded ? b : { ...b, streetBet: 0 });
+        const resetBots  = updatedBots.map(b => ({ ...b, streetBet: 0 }));
         const { updatedBots: nb, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, nextBoard, finalPot);
         const activeNext = nb.filter(b => !b.folded);
 
