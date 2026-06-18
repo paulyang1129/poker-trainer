@@ -802,6 +802,7 @@ export default function BotPractice() {
       toCall: Math.max(0, tableBet - playerStreetBet),
       revealed, result, botActing, preAction,
       streetRaiseCount, isRaiseLocked,
+      playerBetAnim,
       bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
       handStartChips: handStartChipsRef.current,
     };

@@ -68,7 +68,7 @@ export default function PokerTable({
 
       {/* Per-action bet chips — outer wrapper pins to the static bet position; inner div animates */}
       {playerBetAnim && (
-        <div style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+        <div data-testid="player-bet-anim" style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
           <div key={playerBetAnim.id} style={{ animation: 'chip-arc-player 340ms var(--ease-out-soft) both' }}>
             <TableBet amount={playerBetAnim.amount} />
           </div>
