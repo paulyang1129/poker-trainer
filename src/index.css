@@ -124,6 +124,12 @@ body {
 }
 .card-flip { animation: card-flip var(--dur-flip) ease-out both; }
 
+/* Player cards thrown toward center of table on fold / hand-end */
+@keyframes card-muck {
+  0%   { transform: translate3d(0,       0, 0) scale3d(1,   1,   1)   rotateY(  0deg) rotateZ(  0deg); opacity: 1; }
+  100% { transform: translate3d(0, -175px, 0) scale3d(0.1, 0.1, 0.1) rotateY(180deg) rotateZ(14deg); opacity: 0; }
+}
+
 /* ── Chip animations ──────────────────────────────────────────────────────── */
 
 /* Player's chips slide from player area forward to the betting line */

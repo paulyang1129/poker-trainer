@@ -2,9 +2,11 @@
 import { useState } from 'react';
 import { fmt, BIG_BLIND } from '../../lib/poker/gameState';
 
-export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, onCancel }) {
+export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel }) {
   const facingBet = oppSB > playerSB;
   const maxTotal  = playerChips + playerSB;
+  // Effective all-in is capped at the most any active opponent can cover.
+  const effectiveAllIn = Math.min(maxTotal, maxOppTotal ?? maxTotal);
   // Min raise = call amount + last raise increment (which is at least 1 BB).
   // When player has less than a full BB committed (only the forced SB or nothing),
   // the raise increment equals the full opponent bet (2× rule from the SB seat).
@@ -20,12 +22,12 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
     const threeX = Math.min(oppSB * 3, maxTotal);
     if (twoX === maxTotal) {
       // Player can't afford even 2×; only show All In to avoid duplicate buttons.
-      presets = [{ label: 'All In', total: maxTotal, extra: playerChips }];
+      presets = [{ label: 'All In', total: effectiveAllIn, extra: effectiveAllIn - playerSB }];
     } else {
       const raw = [
-        { label: '2×',     total: twoX,    extra: twoX   - playerSB },
-        { label: '3×',     total: threeX,  extra: threeX - playerSB },
-        { label: 'All In', total: maxTotal, extra: playerChips },
+        { label: '2×',     total: twoX,           extra: twoX   - playerSB },
+        { label: '3×',     total: threeX,          extra: threeX - playerSB },
+        { label: 'All In', total: effectiveAllIn,  extra: effectiveAllIn - playerSB },
       ];
       // Always keep All In (last); deduplicate middle entries only.
       presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
@@ -34,9 +36,9 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
     const halfPot = Math.max(BIG_BLIND, Math.round(pot / 2));
     const fullPot = Math.max(BIG_BLIND * 2, pot);
     const raw = [
-      { label: '½ Pot',  total: halfPot,  extra: halfPot },
-      { label: 'Pot',    total: fullPot,  extra: fullPot },
-      { label: 'All In', total: maxTotal, extra: playerChips },
+      { label: '½ Pot',  total: halfPot,          extra: halfPot },
+      { label: 'Pot',    total: fullPot,           extra: fullPot },
+      { label: 'All In', total: effectiveAllIn,    extra: effectiveAllIn - playerSB },
     ];
     presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
   }
@@ -95,7 +97,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, onRaise, 
         />
         <div className="flex items-center justify-between text-[10px] text-gray-600 -mt-1">
           <span data-testid="raise-min">{fmt(minTotal - playerSB)}</span>
-          <span>{fmt(playerChips)} all in</span>
+          <span>{fmt(effectiveAllIn - playerSB)} all in</span>
         </div>
         <div className="flex gap-2 pt-1">
           <input

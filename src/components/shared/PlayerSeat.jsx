@@ -71,13 +71,34 @@ export default function PlayerSeat({
           {avatar}
           <div className="flex gap-2">
             {[0, 1].map(i => (
-              <Card
-                key={`${dealKey}-${seatId}-${i}`}
-                card={cards[i] ?? null}
-                faceDown={faceDown || !cards[i]}
-                size="md"
-                animDelay={i * 150}
-              />
+              // Perspective wrapper provides the 3D viewing context
+              <div key={`${dealKey}-${seatId}-${i}`} style={{ perspective: '600px', display: 'inline-block' }}>
+                {/* Flip container: both faces live here; animation flies + rotates the whole thing */}
+                <div style={{
+                  position: 'relative',
+                  transformStyle: 'preserve-3d',
+                  ...(folded ? { animation: `card-muck 400ms ${i * 70}ms ease-in both` } : {}),
+                }}>
+                  {/* Front face — hidden once rotateY passes 90° */}
+                  <div style={{ backfaceVisibility: 'hidden' }}>
+                    <Card
+                      card={cards[i] ?? null}
+                      faceDown={faceDown || !cards[i]}
+                      size="md"
+                      animDelay={folded ? undefined : i * 150}
+                    />
+                  </div>
+                  {/* Back face — pre-rotated 180° so it appears after the flip */}
+                  <div style={{
+                    position: 'absolute', top: 0, left: 0,
+                    backfaceVisibility: 'hidden',
+                    transform: 'rotateY(180deg)',
+                    pointerEvents: 'none',
+                  }}>
+                    <Card card={null} faceDown size="md" />
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
         </div>

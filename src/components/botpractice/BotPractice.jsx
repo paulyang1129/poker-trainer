@@ -188,6 +188,7 @@ export default function BotPractice() {
   const [botRevealStep, setBotRevealStep]     = useState(null);
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
+  const [heroFolding, setHeroFolding]     = useState(false); // triggers card fold-away animation
   const [playerBetAnim, setPlayerBetAnim] = useState(null);
   const [botBetAnim, setBotBetAnim]       = useState(null);
   const [potWinAnim, setPotWinAnim]       = useState(null);
@@ -406,6 +407,7 @@ export default function BotPractice() {
     setResult(null);
     setChipFlash(null);
     setOutgoingBets(null);
+    setHeroFolding(false);
     setPlayerActedThisStreet(false);
     setRaiseLocked(false);
     setStreetRaiseCount(0);
@@ -564,14 +566,20 @@ export default function BotPractice() {
       setPhase('result');
     };
 
-    if (showWinAnim) {
+    if (playerFolded) {
+      // Cards thrown to center; no pot-win chip arc needed.
+      setHeroFolding(true);
+      setTimeout(commitResult, 370);
+    } else if (showWinAnim) {
       setTimeout(() => {
         const { rim, ins } = chipColorFor(finalPot);
         setPotWinAnim({ id: Date.now(), toPlayer, rim, ins });
+        setHeroFolding(true); // throw cards at same time as chip arc
         setTimeout(commitResult, 800);
       }, 100);
     } else {
-      commitResult();
+      setHeroFolding(true);
+      setTimeout(commitResult, 370);
     }
   };
 
@@ -1169,6 +1177,7 @@ export default function BotPractice() {
         chips={playerChips}
         name="You"
         chipFlash={chipFlash}
+        folded={heroFolding}
       />
 
       {/* Action buttons or all-in indicator */}
@@ -1192,6 +1201,12 @@ export default function BotPractice() {
                 playerSB={playerStreetBet}
                 oppSB={tableBet}
                 playerChips={playerChips}
+                maxOppTotal={(() => {
+                  const active = bots.filter(b => !b.folded && b.chips > 0);
+                  return active.length > 0
+                    ? Math.max(...active.map(b => b.chips + (b.streetBet || 0)))
+                    : playerChips + playerStreetBet;
+                })()}
                 onRaise={handleRaise}
                 onCancel={() => setShowRaiseMenu(false)}
               />
