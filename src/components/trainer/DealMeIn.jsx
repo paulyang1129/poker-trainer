@@ -497,8 +497,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     const playerBlind = playerPos === 'BTN' ? SMALL_BLIND : BIG_BLIND;
     const oppBlind    = playerPos === 'BTN' ? BIG_BLIND   : SMALL_BLIND;
     const startPot    = BIG_BLIND + SMALL_BLIND;
-    const newP        = pChips - playerBlind;
-    const newO        = oChips - oppBlind;
+    const newP        = pChips - Math.min(playerBlind, pChips);
+    const newO        = oChips - Math.min(oppBlind, oChips);
 
     const oppAct = getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
     // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they

@@ -317,8 +317,7 @@ export default function App() {
                 boxShadow: '0 2px 8px rgba(224,48,48,0.35)',
               }}
             >
-              <span className="xs:hidden">↺</span>
-              <span className="hidden xs:inline">Refill</span>
+              + Chips
             </button>
 
             {/* Profile button + dropdown */}

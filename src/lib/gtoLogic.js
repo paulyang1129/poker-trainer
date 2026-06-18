@@ -168,8 +168,9 @@ export function compareHands(playerCards, oppCards) {
 
 // ── GTO Preflop Ranges ────────────────────────────────────────────────────────
 
-// BTN HU opening range: pocket pairs, suited aces, broadway hands,
-// suited connectors 67s+, suited one-gappers 57s+, key offsuit broadways.
+// BTN/SB opening range (HU and 6-max BTN): ~52% of combos.
+// Pocket pairs, all suited aces, broadway connectors, suited connectors 67s+,
+// suited one-gappers 57s+, offsuit broadway hands.
 function isInBTNRange(c1, c2) {
   const hi = Math.max(RV[c1.rank], RV[c2.rank]);
   const lo = Math.min(RV[c1.rank], RV[c2.rank]);
@@ -177,7 +178,7 @@ function isInBTNRange(c1, c2) {
 
   if (hi === lo) return true;                            // All pocket pairs
   if (suited && hi === 14) return true;                  // A2s–AKs
-  if (suited && hi >= 10 && lo >= 10) return true;       // JTs, QJs, QTs, KTs+, ATs+
+  if (suited && hi >= 10 && lo >= 10) return true;       // JTs, QJs, QTs, KTs+
   if (suited && hi === 13 && lo >= 8) return true;       // K8s+
   if (suited && hi === 12 && lo >= 8) return true;       // Q8s+
   if (suited && hi - lo === 1 && lo >= 6) return true;   // Suited connectors 67s+
@@ -186,6 +187,71 @@ function isInBTNRange(c1, c2) {
   if (!suited && hi === 13 && lo >= 11) return true;     // KJo, KQo
   if (!suited && hi === 12 && lo === 11) return true;    // QJo
   return false;
+}
+
+// CO opening range: ~40% of combos. Drops weaker suited gappers,
+// weak offsuit broadways, and some of the weaker K/Q suited hands vs BTN.
+function isInCORange(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+
+  if (hi === lo) return true;                            // All pocket pairs
+  if (suited && hi === 14) return true;                  // A2s–AKs
+  if (suited && hi >= 10 && lo >= 10) return true;       // JTs, QJs, KTs+
+  if (suited && hi === 13 && lo >= 9) return true;       // K9s+
+  if (suited && hi === 12 && lo >= 9) return true;       // Q9s+
+  if (suited && hi - lo === 1 && lo >= 7) return true;   // Suited connectors 78s+
+  if (suited && hi - lo === 2 && lo >= 6) return true;   // Suited one-gappers 68s+
+  if (!suited && hi === 14 && lo >= 10) return true;     // ATo–AKo
+  if (!suited && hi === 13 && lo >= 12) return true;     // KQo
+  if (!suited && hi === 14 && lo === 9) return true;     // A9o
+  return false;
+}
+
+// MP opening range: ~26% of combos. Pairs 77+, strong suited broadways,
+// ATs+, suited connectors 89s+, AQo+, KQo.
+function isInMPRange(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+
+  if (hi === lo && hi >= 7) return true;                 // 77+
+  if (suited && hi === 14 && lo >= 9) return true;       // A9s–AKs
+  if (suited && hi === 13 && lo >= 10) return true;      // KTs+
+  if (suited && hi === 12 && lo >= 10) return true;      // QTs+
+  if (suited && hi === 11 && lo === 10) return true;     // JTs
+  if (suited && hi - lo === 1 && lo >= 8) return true;   // 89s, 9Ts
+  if (!suited && hi === 14 && lo >= 11) return true;     // AJo–AKo
+  if (!suited && hi === 13 && lo === 12) return true;    // KQo
+  return false;
+}
+
+// UTG opening range: ~17% of combos. Tight value-only range.
+// Pairs 99+, AJs+, KQs, AQo+, AKo.
+function isInUTGRange(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+
+  if (hi === lo && hi >= 9) return true;                 // 99+
+  if (suited && hi === 14 && lo >= 11) return true;      // AJs–AKs
+  if (suited && hi === 13 && lo === 12) return true;     // KQs
+  if (!suited && hi === 14 && lo >= 12) return true;     // AQo, AKo
+  return false;
+}
+
+// Opening range lookup by position name.
+// Returns true if the hand qualifies for an open-raise from this position.
+export function isInPositionRange(pos, c1, c2) {
+  switch (pos) {
+    case 'UTG': return isInUTGRange(c1, c2);
+    case 'MP':  return isInMPRange(c1, c2);
+    case 'CO':  return isInCORange(c1, c2);
+    case 'BTN': return isInBTNRange(c1, c2);
+    case 'SB':  return isInBTNRange(c1, c2); // SB opens BTN-wide heads-up vs BB
+    default:    return isInBTNRange(c1, c2); // BB never open-raises (already in)
+  }
 }
 
 // BB 3-bet range vs BTN open (value 3bets + suited-ace bluffs)
@@ -219,13 +285,121 @@ function isBBCall(c1, c2) {
   return false;
 }
 
+// SB calling/3bet range facing a raise (tighter than BB — SB acts first postflop).
+// 3bet: QQ+, AK, AQs. Call: 77+, ATs+, KQs, AJo+, KQo. Fold everything else.
+function isSB3bet(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+  if (hi === lo && hi >= 12) return true;               // QQ+
+  if (hi === 14 && lo === 13) return true;              // AK
+  if (suited && hi === 14 && lo === 12) return true;    // AQs
+  return false;
+}
+
+function isSBCall(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+  if (hi === lo && hi >= 7) return true;                // 77+
+  if (suited && hi === 14 && lo >= 10) return true;    // ATs–AJs
+  if (suited && hi === 13 && lo === 12) return true;   // KQs
+  if (!suited && hi === 14 && lo >= 11) return true;   // AJo–AKo
+  if (!suited && hi === 13 && lo === 12) return true;  // KQo
+  return false;
+}
+
+// CO/BTN 3bet range facing a re-raise from an earlier position.
+// 3bet: QQ+, AK. Call: 88+, AQs+, AKo, KQs.
+function isBTNCO3bet(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  if (hi === lo && hi >= 12) return true;               // QQ+
+  if (hi === 14 && lo === 13) return true;              // AK
+  return false;
+}
+
+function isBTNCOCall(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+  if (hi === lo && hi >= 8) return true;                // 88+
+  if (suited && hi === 14 && lo >= 12) return true;    // AQs–AKs
+  if (suited && hi === 13 && lo === 12) return true;   // KQs
+  if (!suited && hi === 14 && lo >= 12) return true;   // AQo–AKo
+  return false;
+}
+
+// MP/UTG 3bet/call range facing a raise (very tight — out of position, limited equity).
+// 3bet: KK+. Call: QQ, JJ, AKo, AQs+.
+function isEP3bet(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  if (hi === lo && hi >= 13) return true;               // KK+
+  return false;
+}
+
+function isEPCall(c1, c2) {
+  const hi = Math.max(RV[c1.rank], RV[c2.rank]);
+  const lo = Math.min(RV[c1.rank], RV[c2.rank]);
+  const suited = c1.suit === c2.suit;
+  if (hi === lo && hi >= 11) return true;               // JJ–QQ
+  if (hi === 14 && lo === 13) return true;              // AK (any)
+  if (suited && hi === 14 && lo >= 12) return true;    // AQs+
+  return false;
+}
+
+// Positions assigned to seats for each table size (seat 0 = player, 1..N = bots).
+// dealerIdx cycles through all seats; positions are relative to the dealer.
+// Returns position name ('BTN'|'CO'|'MP'|'UTG'|'SB'|'BB') for a given seatIdx
+// given the dealer seat and total seat count.
+export function seatPosition(seatIdx, dealerSeatIdx, numSeats) {
+  // Distance behind the dealer (dealer = 0, next = 1, ...)
+  const dist = (seatIdx - dealerSeatIdx + numSeats) % numSeats;
+  if (numSeats === 2) {
+    // HU: dealer = BTN/SB, other = BB
+    return dist === 0 ? 'BTN' : 'BB';
+  }
+  if (numSeats === 3) {
+    // BTN(0), SB(1), BB(2)
+    if (dist === 0) return 'BTN';
+    if (dist === 1) return 'SB';
+    return 'BB';
+  }
+  if (numSeats === 4) {
+    // BTN(0), SB(1), BB(2), UTG(3)
+    if (dist === 0) return 'BTN';
+    if (dist === 1) return 'SB';
+    if (dist === 2) return 'BB';
+    return 'UTG';
+  }
+  if (numSeats === 5) {
+    // BTN(0), SB(1), BB(2), UTG(3), CO(4 = last-to-act before BTN)
+    // Action order preflop: UTG → CO → BTN → SB → BB
+    // dist 0=BTN, 1=SB, 2=BB, 3=UTG, 4=CO
+    if (dist === 0) return 'BTN';
+    if (dist === 1) return 'SB';
+    if (dist === 2) return 'BB';
+    if (dist === 3) return 'UTG';
+    return 'CO';
+  }
+  // 6-handed: BTN(0), SB(1), BB(2), UTG(3), MP(4), CO(5)
+  if (dist === 0) return 'BTN';
+  if (dist === 1) return 'SB';
+  if (dist === 2) return 'BB';
+  if (dist === 3) return 'UTG';
+  if (dist === 4) return 'MP';
+  return 'CO';
+}
+
 // ── Opponent AI ───────────────────────────────────────────────────────────────
 
 // ctx: { didRaisePreflop, flopCbetMade, turnHadDraw }
 // style: one of BOT_STYLES values (defaults to GTO)
+// position: 'UTG'|'MP'|'CO'|'BTN'|'SB'|'BB' (optional; null → BTN-equivalent for HU compat)
 // Returns { action: 'check'|'bet', amount, raisedPreflop?, cbetMade?, hadDraw? }
 // Preflop check amount = BIG_BLIND (the blind already posted, not an extra bet).
-export function getOppAction(street, holeCards, board, pot, ctx = {}, style = null) {
+export function getOppAction(street, holeCards, board, pot, ctx = {}, style = null, position = null) {
   // Test hook: forces a deterministic preflop raise for E2E assertions
   if (street === 'preflop' && typeof window !== 'undefined' && window.__POKER_TEST_BOT_PREFLOP_RAISE__) {
     return { action: 'bet', amount: window.__POKER_TEST_BOT_PREFLOP_RAISE__, raisedPreflop: true };
@@ -245,14 +419,21 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}, style = nu
 
   if (street === 'preflop') {
     const c1 = holeCards[0], c2 = holeCards[1];
+    // BB never open-raises (they're already last to act and can check).
+    if (position === 'BB') return { action: 'check', amount: BIG_BLIND, raisedPreflop: false };
     let shouldOpen = false;
 
     if (s.id === 'nit') {
       shouldOpen = _isNitRange(c1, c2);
     } else {
-      const inGTO = isInBTNRange(c1, c2);
-      // Extra bluff-opens beyond GTO range — style-specific probability
-      const extraOpen = { gto: 0.07, callingStation: 0.02, maniac: 0.55, lag: 0.30, tilting: 0.36 }[s.id] ?? 0.07;
+      // Use position-appropriate base range; null/unknown → BTN (preserves HU compat).
+      const inGTO = isInPositionRange(position || 'BTN', c1, c2);
+      // Extra bluff-opens beyond GTO position range — style and position scaled.
+      // Maniac/LAG open extra from any spot; others scale with position.
+      const posBluffScale = (position === 'UTG' || position === 'MP') ? 0.4 : 1.0;
+      const extraOpen = ({
+        gto: 0.07, callingStation: 0.02, maniac: 0.55, lag: 0.30, tilting: 0.36,
+      }[s.id] ?? 0.07) * posBluffScale;
       shouldOpen = inGTO || Math.random() < extraOpen;
       // Calling station prefers passive play, occasionally passes even in-range hands
       if (s.id === 'callingStation' && shouldOpen && Math.random() < 0.12) shouldOpen = false;
@@ -362,31 +543,72 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}, style = nu
   return { action: 'check', amount: 0 };
 }
 
-// Returns { action: 'fold'|'call', amount } when player raises.
+// Returns { action: 'fold'|'call'|'raise', amount } when facing a raise.
 // playerTotal = player's total street commitment after raise.
 // oppCurrent  = opp's current total commitment this street.
 // style: one of BOT_STYLES values (defaults to GTO)
-export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}, style = null) {
+// position: 'UTG'|'MP'|'CO'|'BTN'|'SB'|'BB' (optional; null → BB-equivalent for HU compat)
+export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}, style = null, position = null) {
   // Test hook: forces a call regardless of hand strength (E2E only)
   if (typeof window !== 'undefined' && window.__POKER_TEST_BOT_CALL__) {
+    return { action: 'call', amount: playerTotal };
+  }
+  // Test hook: forces a 3-bet to 3× the facing bet (E2E only).
+  // __POKER_TEST_BOT_CALL__ takes priority if both are set.
+  if (typeof window !== 'undefined' && window.__POKER_TEST_BOT_3BET__) {
+    return { action: 'raise', amount: playerTotal * 3 };
+  }
+  // Sequential action hook: each call pops the next entry ('fold'|'call'|'raise').
+  // Used to script exact per-bot responses in order across multiple calls — e.g.,
+  // [Bot A calls, Bot B raises, Bot A folds on re-prompt].
+  if (typeof window !== 'undefined' && Array.isArray(window.__POKER_TEST_BOT_SEQ__) && window.__POKER_TEST_BOT_SEQ__.length > 0) {
+    const next = window.__POKER_TEST_BOT_SEQ__.shift();
+    if (next === 'fold')  return { action: 'fold',  amount: 0 };
+    if (next === 'raise') return { action: 'raise', amount: playerTotal * 3 };
     return { action: 'call', amount: playerTotal };
   }
 
   const s       = style || BOT_STYLES.gto;
   const toCall  = playerTotal - oppCurrent;
-  const potOdds = toCall / (pot + toCall + 1);
+  const potOdds = toCall / (pot + toCall);
   const r       = Math.random();
+  // 3-bet sizing: ~3× the open raise (minimum 2BB extra above the raise).
+  const threeBetAmt = Math.max(playerTotal * 3, playerTotal + 2 * BIG_BLIND);
 
   if (street === 'preflop') {
     const c1 = holeCards[0], c2 = holeCards[1];
+    // Calling-station and maniac styles: pure probability, no position scaling.
     if (s.id === 'callingStation') return r < 0.88 ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
     if (s.id === 'nit')            return isBB3bet(c1, c2) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
     if (s.id === 'maniac')         return (isBB3bet(c1, c2) || isBBCall(c1, c2) || r < 0.45) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
     if (s.id === 'lag')            return (isBB3bet(c1, c2) || isBBCall(c1, c2) || r < 0.28) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
     if (s.id === 'tilting')        return (isBB3bet(c1, c2) || isBBCall(c1, c2) || r < 0.36) ? { action: 'call', amount: playerTotal } : { action: 'fold', amount: oppCurrent };
-    // GTO: BB defense — call with 3bet range + call range, fold the rest
-    if (isBB3bet(c1, c2)) return { action: 'call', amount: playerTotal };
-    if (isBBCall(c1, c2)) return { action: 'call', amount: playerTotal };
+
+    // GTO: position-aware defense.
+    // null → BB (preserves heads-up behavior where the only defender is always BB).
+    const pos = position || 'BB';
+
+    if (pos === 'BB') {
+      // BB: widen defense. 3bet premiums, call mid-strength, fold the rest.
+      if (isBB3bet(c1, c2)) return { action: 'raise', amount: threeBetAmt };
+      if (isBBCall(c1, c2)) return { action: 'call', amount: playerTotal };
+      return { action: 'fold', amount: oppCurrent };
+    }
+    if (pos === 'SB') {
+      // SB: tighter than BB (will be OOP postflop). 3bet premiums, call top hands.
+      if (isSB3bet(c1, c2)) return { action: 'raise', amount: threeBetAmt };
+      if (isSBCall(c1, c2)) return { action: 'call', amount: playerTotal };
+      return { action: 'fold', amount: oppCurrent };
+    }
+    if (pos === 'BTN' || pos === 'CO') {
+      // Late position: reasonable 3bet range, call strong mid-hands.
+      if (isBTNCO3bet(c1, c2)) return { action: 'raise', amount: threeBetAmt };
+      if (isBTNCOCall(c1, c2)) return { action: 'call', amount: playerTotal };
+      return { action: 'fold', amount: oppCurrent };
+    }
+    // MP / UTG facing a raise: very tight — only monster hands continue.
+    if (isEP3bet(c1, c2)) return { action: 'raise', amount: threeBetAmt };
+    if (isEPCall(c1, c2)) return { action: 'call', amount: playerTotal };
     return { action: 'fold', amount: oppCurrent };
   }
 
