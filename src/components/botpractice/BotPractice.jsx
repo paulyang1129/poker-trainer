@@ -205,7 +205,9 @@ export default function BotPractice() {
   const triggerPlayerBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
     setPlayerBetAnim({ id: Date.now(), rim, ins, amount });
-    setTimeout(() => setPlayerBetAnim(null), 950);
+    // Clear just after the 340ms chip-arc-player animation ends so the chip
+    // doesn't linger frozen on the table when the next street starts.
+    setTimeout(() => setPlayerBetAnim(null), 380);
   };
   const triggerBotBet = (amount) => {
     const { rim, ins } = chipColorFor(amount);
