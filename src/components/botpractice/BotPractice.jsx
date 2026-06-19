@@ -368,18 +368,21 @@ export default function BotPractice() {
     const rawPlayerBlind = sbSeatIdx === 0 ? SMALL_BLIND : bbSeatIdx === 0 ? BIG_BLIND : 0;
     const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
 
+    // Allow tests to override a specific bot's chip count, e.g. { 0: 500 } to short-stack bot 0.
+    const _testChips = (typeof window !== 'undefined' && window.__POKER_TEST_BOT_CHIPS__) || {};
     const freshBots = botsForHand.map((bot, i) => {
       const seatIdx  = i + 1;
+      const chips    = _testChips[i] != null ? _testChips[i] : bot.chips;
       const rawBlind = seatIdx === sbSeatIdx ? SMALL_BLIND : seatIdx === bbSeatIdx ? BIG_BLIND : 0;
-      const blind    = Math.min(rawBlind, bot.chips); // cap to actual chips
+      const blind    = Math.min(rawBlind, chips); // cap to actual chips
       return {
         ...bot,
-        handStartChips: bot.chips,
+        handStartChips: chips,
         position: seatPosition(seatIdx, dealerIdx, numSeats),
         holeCards: [deck[idx++], deck[idx++]],
         folded: false, streetBet: blind,
         ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
-        chips: bot.chips - blind,
+        chips: chips - blind,
       };
     });
     const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
@@ -676,6 +679,11 @@ export default function BotPractice() {
 
     // Test hook: forces all bots to fold when the player raises (E2E only)
     const forceBotFold = typeof window !== 'undefined' && !!window.__POKER_TEST_BOT_FOLD__;
+    // Test hook: forces at most N bots to fold when the player raises on the flop only.
+    // Set __POKER_TEST_FLOP_FOLD_MAX__ = 1 to force exactly one flop fold while others use GTO.
+    const flopFoldMax = (typeof window !== 'undefined' && window.__POKER_TEST_FLOP_FOLD_MAX__ != null)
+      ? window.__POKER_TEST_FLOP_FOLD_MAX__ : -1; // -1 = inactive
+    let flopFolded = 0;
 
     // Multi-pass loop: each pass gives bots below effectiveTableBet a chance to act.
     // A bot 3-bet raises effectiveTableBet, which may re-expose earlier bots in a later pass.
@@ -686,8 +694,9 @@ export default function BotPractice() {
       for (let i = 0; i < updatedBots.length; i++) {
         const bot = updatedBots[i];
         if (bot.folded || bot.chips <= 0 || (bot.streetBet || 0) >= effectiveTableBet) continue;
-        if (forceBotFold) {
+        if (forceBotFold || (phase === 'flop' && flopFoldMax >= 0 && flopFolded < flopFoldMax)) {
           updatedBots[i] = { ...bot, folded: true };
+          if (!forceBotFold) flopFolded++;
           anyChange = true;
           continue;
         }
@@ -803,6 +812,7 @@ export default function BotPractice() {
       revealed, result, botActing, preAction,
       streetRaiseCount, isRaiseLocked,
       playerBetAnim,
+      outgoingBets: outgoingBets ? { id: outgoingBets.id, playerBet: outgoingBets.playerBet, botBetIds: outgoingBets.botBets.map(b => b.id) } : null,
       bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
       handStartChips: handStartChipsRef.current,
     };
@@ -1099,7 +1109,7 @@ export default function BotPractice() {
           {/* Per-bot chip stacks on the felt */}
           {!isResult && topRow.map((bot, i) =>
             bot.streetBet > 0 ? (
-              <div key={`chip-${bot.id}`} className="absolute"
+              <div key={`chip-${bot.id}`} data-testid={`bet-chip-${bot.id}`} className="absolute"
                 style={{ left: topXPositions[i], top: 12, transform: 'translateX(-50%)' }}
               >
                 <ChipStack amount={bot.streetBet} size="sm" />
@@ -1107,12 +1117,12 @@ export default function BotPractice() {
             ) : null
           )}
           {!isResult && leftBot && leftBot.streetBet > 0 && (
-            <div className="absolute" style={{ left: '7%', top: 12 }}>
+            <div data-testid={`bet-chip-${leftBot.id}`} className="absolute" style={{ left: '7%', top: 12 }}>
               <ChipStack amount={leftBot.streetBet} size="sm" />
             </div>
           )}
           {!isResult && rightBot && rightBot.streetBet > 0 && (
-            <div className="absolute" style={{ right: '7%', top: 12 }}>
+            <div data-testid={`bet-chip-${rightBot.id}`} className="absolute" style={{ right: '7%', top: 12 }}>
               <ChipStack amount={rightBot.streetBet} size="sm" />
             </div>
           )}
@@ -1128,7 +1138,7 @@ export default function BotPractice() {
 
           {/* Player street bet — hidden while the bet ghost is mid-flight to avoid duplication */}
           {!isResult && playerStreetBet > 0 && !playerBetAnim && (
-            <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
+            <div data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
               <TableBet amount={playerStreetBet} />
             </div>
           )}
