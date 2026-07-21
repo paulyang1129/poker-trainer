@@ -401,13 +401,15 @@ export function seatPosition(seatIdx, dealerSeatIdx, numSeats) {
 // Preflop check amount = BIG_BLIND (the blind already posted, not an extra bet).
 export function getOppAction(street, holeCards, board, pot, ctx = {}, style = null, position = null) {
   // Test hook: forces a deterministic preflop raise for E2E assertions
-  if (street === 'preflop' && typeof window !== 'undefined' && window.__POKER_TEST_BOT_PREFLOP_RAISE__) {
-    return { action: 'bet', amount: window.__POKER_TEST_BOT_PREFLOP_RAISE__, raisedPreflop: true };
-  }
-  // Test hooks: force all post-flop bot actions to check or always bet (pre-action E2E tests only)
-  if (street !== 'preflop' && typeof window !== 'undefined') {
-    if (window.__POKER_TEST_BOT_NEVER_BET__) return { action: 'check', amount: 0 };
-    if (window.__POKER_TEST_BOT_ALWAYS_BET__) return { action: 'bet', amount: Math.round(pot * 0.66) || 1000 };
+  if (typeof window !== 'undefined') {
+    const _to = window.__POKER_TEST_OVERRIDES__ ?? {};
+    if (street === 'preflop' && _to.botPreflopRaise) {
+      return { action: 'bet', amount: _to.botPreflopRaise, raisedPreflop: true };
+    }
+    if (street !== 'preflop') {
+      if (_to.botNeverBet)  return { action: 'check', amount: 0 };
+      if (_to.botAlwaysBet) return { action: 'bet', amount: Math.round(pot * 0.66) || 1000 };
+    }
   }
 
   const s = style || BOT_STYLES.gto;
@@ -550,22 +552,18 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}, style = nu
 // position: 'UTG'|'MP'|'CO'|'BTN'|'SB'|'BB' (optional; null → BB-equivalent for HU compat)
 export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}, style = null, position = null) {
   // Test hook: forces a call regardless of hand strength (E2E only)
-  if (typeof window !== 'undefined' && window.__POKER_TEST_BOT_CALL__) {
-    return { action: 'call', amount: playerTotal };
-  }
-  // Test hook: forces a 3-bet to 3× the facing bet (E2E only).
-  // __POKER_TEST_BOT_CALL__ takes priority if both are set.
-  if (typeof window !== 'undefined' && window.__POKER_TEST_BOT_3BET__) {
-    return { action: 'raise', amount: playerTotal * 3 };
-  }
-  // Sequential action hook: each call pops the next entry ('fold'|'call'|'raise').
-  // Used to script exact per-bot responses in order across multiple calls — e.g.,
-  // [Bot A calls, Bot B raises, Bot A folds on re-prompt].
-  if (typeof window !== 'undefined' && Array.isArray(window.__POKER_TEST_BOT_SEQ__) && window.__POKER_TEST_BOT_SEQ__.length > 0) {
-    const next = window.__POKER_TEST_BOT_SEQ__.shift();
-    if (next === 'fold')  return { action: 'fold',  amount: 0 };
-    if (next === 'raise') return { action: 'raise', amount: playerTotal * 3 };
-    return { action: 'call', amount: playerTotal };
+  if (typeof window !== 'undefined') {
+    const _to = window.__POKER_TEST_OVERRIDES__ ?? {};
+    // botCall takes priority if both botCall and bot3Bet are set.
+    if (_to.botCall) return { action: 'call', amount: playerTotal };
+    if (_to.bot3Bet) return { action: 'raise', amount: playerTotal * 3 };
+    // Sequential action hook: each call pops the next entry ('fold'|'call'|'raise').
+    if (Array.isArray(_to.botSeq) && _to.botSeq.length > 0) {
+      const next = _to.botSeq.shift();
+      if (next === 'fold')  return { action: 'fold',  amount: 0 };
+      if (next === 'raise') return { action: 'raise', amount: playerTotal * 3 };
+      return { action: 'call', amount: playerTotal };
+    }
   }
 
   const s       = style || BOT_STYLES.gto;

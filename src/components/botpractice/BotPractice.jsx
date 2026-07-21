@@ -24,8 +24,9 @@ const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function makeBot(i) {
-  const testChips = typeof window !== 'undefined' ? window.__POKER_TEST_CHIPS__ : null;
-  const testStyle = typeof window !== 'undefined' ? window.__POKER_TEST_BOT_STYLE__ : null;
+  const _to       = typeof window !== 'undefined' ? (window.__POKER_TEST_OVERRIDES__ ?? {}) : {};
+  const testChips = _to.chips  ?? null;
+  const testStyle = _to.botStyle ?? null;
   return {
     id: i, name: BOT_NAMES[i],
     style: testStyle ? (BOT_STYLES[testStyle] ?? BOT_STYLES.gto) : BOT_STYLES[BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]],
@@ -68,17 +69,52 @@ function botStreetAction(street, bots, board, runningPot, initialTableBet = 0) {
     } else {
       // Bot is all-in with 0 chips — already committed; cannot fold or call more.
       if (bot.chips <= 0) continue;
-      const resp = getOppRaiseResponse(street, bot.holeCards, board, tableBet, alreadyIn, runningPot, bot.ctx, bot.style, bot.position || null);
-      if (resp.action === 'fold') {
+
+      // Test hook: force specific bot indices to fold preflop (open or raise-response).
+      if (street === 'preflop' && typeof window !== 'undefined' && window.__POKER_TEST_OVERRIDES__?.preflopFoldIndices?.includes(i)) {
         updated[i] = { ...bot, folded: true };
+        continue;
+      }
+
+      // BUG D FIX: preflop with only blinds posted is an "unopened" pot.
+      // bots in that situation are opening, not responding to a raise —
+      // use open-raise ranges (getOppAction), not 3-bet-response ranges.
+      const isUnopenedPreflop = street === 'preflop' && tableBet <= BIG_BLIND;
+
+      if (isUnopenedPreflop) {
+        // Test hook: force call regardless (limps to BB).
+        if (typeof window !== 'undefined' && window.__POKER_TEST_OVERRIDES__?.botCall) {
+          const actual = Math.min(tableBet - alreadyIn, bot.chips);
+          runningPot  += actual;
+          updated[i]   = { ...bot, chips: bot.chips - actual, streetBet: alreadyIn + actual };
+        } else {
+          const act = getOppAction(street, bot.holeCards, board, runningPot, bot.ctx, bot.style, bot.position || null);
+          if (act.action === 'bet' && act.amount > tableBet) {
+            const extra    = Math.min(act.amount - alreadyIn, bot.chips);
+            const newTotal = alreadyIn + extra;
+            tableBet       = newTotal;
+            runningPot    += extra;
+            updated[i]     = { ...bot, chips: bot.chips - extra, streetBet: newTotal, ctx: updCtx(bot.ctx, street, act) };
+          } else {
+            // Call / limp to the big blind.
+            const actual  = Math.min(tableBet - alreadyIn, bot.chips);
+            runningPot   += actual;
+            updated[i]    = { ...bot, chips: bot.chips - actual, streetBet: alreadyIn + actual };
+          }
+        }
       } else {
-        // Both 'call' and 'raise' commit chips; raise sets a new tableBet.
-        const targetBet = resp.action === 'raise' ? Math.min(resp.amount, alreadyIn + bot.chips) : tableBet;
-        const actual    = Math.min(targetBet - alreadyIn, bot.chips);
-        runningPot     += actual;
-        const newTotal  = alreadyIn + actual;
-        if (resp.action === 'raise' && newTotal > tableBet) tableBet = newTotal;
-        updated[i]      = { ...bot, chips: bot.chips - actual, streetBet: newTotal };
+        const resp = getOppRaiseResponse(street, bot.holeCards, board, tableBet, alreadyIn, runningPot, bot.ctx, bot.style, bot.position || null);
+        if (resp.action === 'fold') {
+          updated[i] = { ...bot, folded: true };
+        } else {
+          // Both 'call' and 'raise' commit chips; raise sets a new tableBet.
+          const targetBet = resp.action === 'raise' ? Math.min(resp.amount, alreadyIn + bot.chips) : tableBet;
+          const actual    = Math.min(targetBet - alreadyIn, bot.chips);
+          runningPot     += actual;
+          const newTotal  = alreadyIn + actual;
+          if (resp.action === 'raise' && newTotal > tableBet) tableBet = newTotal;
+          updated[i]      = { ...bot, chips: bot.chips - actual, streetBet: newTotal };
+        }
       }
     }
   }
@@ -196,7 +232,10 @@ export default function BotPractice() {
   // with CSS collect animations so the actual stacks visually slide toward center.
   const [outgoingBets, setOutgoingBets]   = useState(null);
 
-  const handStartChipsRef  = useRef(STARTING_CHIPS);
+  const handStartChipsRef    = useRef(STARTING_CHIPS);
+  const playerActsFirstRef   = useRef(false); // true when player (BB) acts before bots postflop
+  const currentDealerIdxRef  = useRef(0);     // dealer seat index for the current hand
+  const playerPositionRef    = useRef(null);  // player's position name for the current hand
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
   const [buyIn, setBuyIn]  = useState(() => Math.max(TABLE_MIN, loadBotChips().player));
@@ -273,7 +312,7 @@ export default function BotPractice() {
       } else {
         setBotRevealStep(s => ({ ...s, idx: s.idx + 1 }));
       }
-    }, BOT_ACTION_DELAY);
+    }, window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY);
     return () => clearTimeout(timer);
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -291,11 +330,12 @@ export default function BotPractice() {
 
   useEffect(() => {
     if (phase !== 'result') return;
+    const delay = window.__POKER_TEST_OVERRIDES__?.nextHandDelay ?? 600;
     const t = setTimeout(() => {
       const alive = bots.filter(b => b.chips > 0);
       if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
       else dealHand(alive, playerChips);
-    }, 600);
+    }, delay);
     return () => clearTimeout(t);
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -346,6 +386,48 @@ export default function BotPractice() {
     setBotRevealStep({ steps, idx: 0, initBots: startBots, onDone });
   };
 
+  // ── beginStreet ───────────────────────────────────────────────────────────────
+  // Sets up a street: resets bets, determines who acts first, and either runs
+  // botStreetAction immediately (bots-first) or waits for the player (player-first).
+  // BUG C FIX: in HU when player is BB, player acts first postflop.
+
+  const beginStreet = (streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard) => {
+    const nextStreet = STREETS[streetIdx];
+    const board      = getBoardAtStreet(currentFullBoard, nextStreet);
+    const resetBots  = currentBots.map(b => ({ ...b, streetBet: 0 }));
+    const numSeats   = resetBots.length + 1;
+    const playerPos  = seatPosition(0, currentDealerIdxRef.current, numSeats);
+    // In HU, BB acts first postflop; BTN acts last. Skip botStreetAction for player-first streets.
+    const actFirst   = numSeats === 2 && playerPos === 'BB';
+    playerActsFirstRef.current = actFirst;
+
+    setBots(resetBots);
+    setPot(newPot);
+    setStreetPot(newPot);
+    setTableBet(0);
+    setPlayerStreetBet(0);
+    setPlayerChips(newPlayerChips);
+    setStreetRaiseCount(0);
+    setPhase(nextStreet);
+
+    if (actFirst) return; // player acts first — caller sets up phase, bots respond later
+
+    const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, board, newPot);
+    const active = finalBots.filter(b => !b.folded);
+
+    if (active.length === 0) {
+      animateBots(resetBots, finalBots, () => {
+        doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, currentFullBoard, playerHoleCards);
+      });
+      return;
+    }
+
+    animateBots(resetBots, finalBots, () => {
+      setPot(newPot + potAdded);
+      setTableBet(tBet);
+    });
+  };
+
   // ── dealHand ──────────────────────────────────────────────────────────────────
 
   const dealHand = (botsForHand, currentPlayerChips) => {
@@ -363,13 +445,17 @@ export default function BotPractice() {
     const sbSeatIdx = numSeats === 2 ? dealerIdx : (dealerIdx + 1) % numSeats;
     const bbSeatIdx = (sbSeatIdx + 1) % numSeats;
 
+    // Store for postflop position computation (Bug C fix).
+    currentDealerIdxRef.current = dealerIdx;
+    playerPositionRef.current   = seatPosition(0, dealerIdx, numSeats);
+
     // Seat 0 = player, seats 1..N = bots[i-1].
     // Cap blinds at the actual chip count to handle short-stack all-ins.
     const rawPlayerBlind = sbSeatIdx === 0 ? SMALL_BLIND : bbSeatIdx === 0 ? BIG_BLIND : 0;
     const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
 
     // Allow tests to override a specific bot's chip count, e.g. { 0: 500 } to short-stack bot 0.
-    const _testChips = (typeof window !== 'undefined' && window.__POKER_TEST_BOT_CHIPS__) || {};
+    const _testChips = (typeof window !== 'undefined' && window.__POKER_TEST_OVERRIDES__?.botChips) ?? {};
     const freshBots = botsForHand.map((bot, i) => {
       const seatIdx  = i + 1;
       const chips    = _testChips[i] != null ? _testChips[i] : bot.chips;
@@ -386,6 +472,22 @@ export default function BotPractice() {
       };
     });
     const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
+
+    // Test hook: override specific hole cards for deterministic E2E payout tests.
+    const _to2             = typeof window !== 'undefined' ? (window.__POKER_TEST_OVERRIDES__ ?? {}) : {};
+    const _testPlayerCards = _to2.playerHoleCards ?? null;
+    const _testBotCards    = _to2.botHoleCards    ?? null;
+    const _testCommunity   = _to2.communityCards  ?? null;
+    if (_testPlayerCards) { pCards[0] = _testPlayerCards[0]; pCards[1] = _testPlayerCards[1]; }
+    if (_testBotCards) {
+      freshBots.forEach((bot, i) => {
+        if (_testBotCards[i]) { bot.holeCards[0] = _testBotCards[i][0]; bot.holeCards[1] = _testBotCards[i][1]; }
+      });
+    }
+    if (_testCommunity) {
+      for (let ci = 0; ci < 5 && ci < _testCommunity.length; ci++) community[ci] = _testCommunity[ci];
+    }
+
     const newPlayerChips = currentPlayerChips - playerBlind;
     const startPot       = playerBlind + freshBots.reduce((s, b) => s + b.streetBet, 0);
 
@@ -419,6 +521,7 @@ export default function BotPractice() {
     setPreAction(null);
     setPreActionCallCost(0);
     setPreActionTableBet(0);
+    playerActsFirstRef.current = false; // preflop always runs botStreetAction first
     setPhase('preflop');
 
     animateBots(freshBots, finalBots, () => {
@@ -447,34 +550,7 @@ export default function BotPractice() {
 
   const advanceToStreet = (streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard) => {
     captureOutgoingBets(currentBots);
-
-    const nextStreet = STREETS[streetIdx];
-    const board      = getBoardAtStreet(currentFullBoard, nextStreet);
-    const resetBots  = currentBots.map(b => ({ ...b, streetBet: 0 }));
-
-    const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, board, newPot);
-    const active = finalBots.filter(b => !b.folded);
-
-    setBots(resetBots);
-    setPot(newPot);
-    setStreetPot(newPot);
-    setTableBet(0);
-    setPlayerStreetBet(0);
-    setPlayerChips(newPlayerChips);
-    setStreetRaiseCount(0);
-
-    if (active.length === 0) {
-      animateBots(resetBots, finalBots, () => {
-        doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, currentFullBoard, playerHoleCards);
-      });
-      return;
-    }
-
-    setPhase(nextStreet);
-    animateBots(resetBots, finalBots, () => {
-      setPot(newPot + potAdded);
-      setTableBet(tBet);
-    });
+    beginStreet(streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard);
   };
 
   // ── doEndHand ─────────────────────────────────────────────────────────────────
@@ -571,7 +647,11 @@ export default function BotPractice() {
       setPhase('result');
     };
 
-    if (playerFolded) {
+    const _commitMs = window.__POKER_TEST_OVERRIDES__?.commitResultDelay;
+    if (_commitMs != null) {
+      // Fast path: skip all hand-end animations, commit immediately (E2E speed mode).
+      setTimeout(commitResult, _commitMs);
+    } else if (playerFolded) {
       // Cards thrown to center; no pot-win chip arc needed.
       setHeroFolding(true);
       setTimeout(commitResult, 370);
@@ -626,7 +706,8 @@ export default function BotPractice() {
   // ── Action handlers ───────────────────────────────────────────────────────────
 
   const handleAction = (action) => {
-    if (phase === 'result' || botActing || potWinAnim) return;
+    // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
+    if (phase === 'result' || botActing || !!potWinAnim || heroFolding) return;
     const streetIdx = STREETS.indexOf(phase);
     let newPlayerChips = playerChips;
     let newPot         = pot;
@@ -642,23 +723,64 @@ export default function BotPractice() {
       newPlayerChips -= actual;
       newPot         += actual;
 
-      // If player went all-in, refund bots whose bets exceed the effective level.
+      // BUG B FIX: when player calls all-in for less than the current bet, only refund
+      // the uncontested excess — the portion above the second-highest participant's
+      // investment that no other active player can match. Bots in valid side pots
+      // against each other must NOT be collapsed to the player's level.
       if (actual < toCall) {
         const effectiveBet = playerStreetBet + actual;
+        // contestCeiling = the second-highest investment among all non-folded participants.
+        // Anything above this ceiling has no counterpart and is uncontested.
+        const allBets = [effectiveBet, ...bots.filter(b => !b.folded).map(b => b.streetBet)].sort((a, b) => b - a);
+        const contestCeiling = allBets.length >= 2 ? allBets[1] : allBets[0];
         currentBots = bots.map(bot => {
           if (bot.folded) return bot;
-          const refund = Math.max(0, bot.streetBet - effectiveBet);
+          const refund = Math.max(0, bot.streetBet - contestCeiling);
           if (refund > 0) {
             newPot -= refund;
-            return { ...bot, chips: bot.chips + refund, streetBet: effectiveBet };
+            return { ...bot, chips: bot.chips + refund, streetBet: bot.streetBet - refund };
           }
           return bot;
         });
       }
     }
 
-    const isLast = streetIdx === STREETS.length - 1;
     setPlayerActedThisStreet(true);
+
+    // BUG C FIX: in HU when player is BB, player acts first postflop.
+    // After player checks (toCall===0), run bots on this street before advancing.
+    if (playerActsFirstRef.current && toCall === 0) {
+      playerActsFirstRef.current = false;
+      const activeBotsCurrent = currentBots.filter(b => !b.folded);
+      // If all bots are all-in, the allInRunout effect handles advancement.
+      if (!activeBotsCurrent.every(b => b.chips <= 0)) {
+        const board = getBoardAtStreet(fullBoard, phase);
+        const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(phase, currentBots, board, newPot);
+        const activeAfter = finalBots.filter(b => !b.folded);
+        const isLast      = streetIdx === STREETS.length - 1;
+
+        if (tBet === 0 || activeAfter.length === 0) {
+          // All bots checked or folded — street is over.
+          animateBots(currentBots, finalBots, () => {
+            if (isLast || activeAfter.length === 0) {
+              doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, fullBoard, playerHoleCards);
+            } else {
+              captureOutgoingBets(finalBots);
+              beginStreet(streetIdx + 1, newPot + potAdded, newPlayerChips, finalBots, fullBoard);
+            }
+          });
+        } else {
+          // Bots bet — player gets another action this street.
+          animateBots(currentBots, finalBots, () => {
+            setPot(newPot + potAdded);
+            setTableBet(tBet);
+          });
+        }
+        return;
+      }
+    }
+
+    const isLast = streetIdx === STREETS.length - 1;
     if (isLast) {
       doEndHand(false, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
     } else {
@@ -667,7 +789,9 @@ export default function BotPractice() {
   };
 
   const handleRaise = (raiseTotal) => {
-    if (botActing || potWinAnim) return;
+    // BUG E FIX: heroFolding guard (consistent with handleAction).
+    if (botActing || !!potWinAnim || heroFolding) return;
+    playerActsFirstRef.current = false; // player raised, bots will respond inline
     setPlayerActedThisStreet(true);
     const board = getBoardAtStreet(fullBoard, phase);
     const extra = raiseTotal - playerStreetBet;
@@ -678,11 +802,11 @@ export default function BotPractice() {
     let raiseCount        = streetRaiseCount + 1; // count the player's raise
 
     // Test hook: forces all bots to fold when the player raises (E2E only)
-    const forceBotFold = typeof window !== 'undefined' && !!window.__POKER_TEST_BOT_FOLD__;
+    const _to3         = typeof window !== 'undefined' ? (window.__POKER_TEST_OVERRIDES__ ?? {}) : {};
+    const forceBotFold = !!_to3.botFold;
     // Test hook: forces at most N bots to fold when the player raises on the flop only.
-    // Set __POKER_TEST_FLOP_FOLD_MAX__ = 1 to force exactly one flop fold while others use GTO.
-    const flopFoldMax = (typeof window !== 'undefined' && window.__POKER_TEST_FLOP_FOLD_MAX__ != null)
-      ? window.__POKER_TEST_FLOP_FOLD_MAX__ : -1; // -1 = inactive
+    // Set overrides.flopFoldMax = 1 to force exactly one flop fold while others use GTO.
+    const flopFoldMax  = _to3.flopFoldMax != null ? _to3.flopFoldMax : -1; // -1 = inactive
     let flopFolded = 0;
 
     // Multi-pass loop: each pass gives bots below effectiveTableBet a chance to act.
@@ -764,34 +888,8 @@ export default function BotPractice() {
       if (isLast || stillActive.length === 0) {
         doEndHand(false, finalPot, finalPlayerChips, updatedBots, fullBoard, playerHoleCards);
       } else {
-        const nextStreet = STREETS[streetIdx + 1];
-        const nextBoard  = getBoardAtStreet(fullBoard, nextStreet);
-        const resetBots  = updatedBots.map(b => ({ ...b, streetBet: 0 }));
-        const { updatedBots: nb, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, nextBoard, finalPot);
-        const activeNext = nb.filter(b => !b.folded);
-
         captureOutgoingBets(updatedBots);
-
-        setBots(resetBots);
-        setPot(finalPot);
-        setStreetPot(finalPot);
-        setPlayerChips(finalPlayerChips);
-        setTableBet(0);
-        setPlayerStreetBet(0);
-        setStreetRaiseCount(0);
-
-        if (activeNext.length === 0) {
-          animateBots(resetBots, nb, () => {
-            doEndHand(false, finalPot + potAdded, finalPlayerChips, nb, fullBoard, playerHoleCards);
-          });
-          return;
-        }
-
-        setPhase(nextStreet);
-        animateBots(resetBots, nb, () => {
-          setPot(finalPot + potAdded);
-          setTableBet(tBet);
-        });
+        beginStreet(streetIdx + 1, finalPot, finalPlayerChips, updatedBots, fullBoard);
       }
     });
   };
@@ -815,6 +913,9 @@ export default function BotPractice() {
       outgoingBets: outgoingBets ? { id: outgoingBets.id, playerBet: outgoingBets.playerBet, botBetIds: outgoingBets.botBets.map(b => b.id) } : null,
       bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
       handStartChips: handStartChipsRef.current,
+      playerPosition: playerPositionRef.current,
+      playerActsFirst: playerActsFirstRef.current,
+      heroFolding,
     };
     window.__POKER_STATE__ = snap;
     if (result !== null && phase === 'result') {
@@ -1226,7 +1327,7 @@ export default function BotPractice() {
             )}
             <ActionButtons
               onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-              disabled={botActing || !!potWinAnim}
+              disabled={botActing || !!potWinAnim || heroFolding}
               toCall={toCall}
               raiseLocked={isRaiseLocked}
             />

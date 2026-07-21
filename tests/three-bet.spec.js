@@ -73,11 +73,11 @@ test('3B-01 · player raises → bot 3-bets (all-in) → player calls → chip c
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    // Prevent the bot from opening preflop so tableBet=1000 (BB) when the player acts.
-    window.__POKER_TEST_BOT_NEVER_BET__ = true;
-    // Force bot to always 3-bet (to 3× the facing bet) when facing a player raise.
-    window.__POKER_TEST_BOT_3BET__      = true;
-    window.__POKER_TEST_CHIPS__         = [9_000];
+    window.__POKER_TEST_OVERRIDES__ = {
+      botNeverBet: true, // Prevent the bot from opening preflop so tableBet=1000 (BB) when the player acts.
+      bot3Bet: true,     // Force bot to always 3-bet (to 3× the facing bet) when facing a player raise.
+      chips: [9_000],
+    };
   });
   await page.addInitScript((c) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: c }));
@@ -125,8 +125,7 @@ test('3B-02 · player raises → bot 3-bets → player folds → chip conservati
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    window.__POKER_TEST_BOT_3BET__ = true;
-    window.__POKER_TEST_CHIPS__    = [500_000];
+    window.__POKER_TEST_OVERRIDES__ = { bot3Bet: true, chips: [500_000] };
   });
   await page.addInitScript((c) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: c }));
@@ -176,8 +175,7 @@ test('3B-03 · player raises → bot 3-bets → player goes all-in → chip cons
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    window.__POKER_TEST_BOT_3BET__ = true;
-    window.__POKER_TEST_CHIPS__    = [500_000];
+    window.__POKER_TEST_OVERRIDES__ = { bot3Bet: true, chips: [500_000] };
   });
   await page.addInitScript((c) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: c }));
@@ -198,8 +196,10 @@ test('3B-03 · player raises → bot 3-bets → player goes all-in → chip cons
 
   // Delete 3-bet hook, set fold hook so bot folds the player's all-in quickly.
   await page.evaluate(() => {
-    delete window.__POKER_TEST_BOT_3BET__;
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    if (window.__POKER_TEST_OVERRIDES__) {
+      delete window.__POKER_TEST_OVERRIDES__.bot3Bet;
+      window.__POKER_TEST_OVERRIDES__.botFold = true;
+    }
   });
 
   // Player goes all-in → bot folds → hand ends immediately.
@@ -234,11 +234,11 @@ test('3B-04 · raise cap: Raise button locks after STREET_RAISE_CAP raises, then
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    // NEVER_BET prevents bot from opening preflop, keeping tableBet=1000 (BB).
-    window.__POKER_TEST_BOT_NEVER_BET__ = true;
-    // 3BET causes the bot to always re-raise when facing a player raise.
-    window.__POKER_TEST_BOT_3BET__      = true;
-    window.__POKER_TEST_CHIPS__         = [1_000_000];
+    window.__POKER_TEST_OVERRIDES__ = {
+      botNeverBet: true, // NEVER_BET prevents bot from opening preflop, keeping tableBet=1000 (BB).
+      bot3Bet: true,     // 3BET causes the bot to always re-raise when facing a player raise.
+      chips: [1_000_000],
+    };
   });
   await page.addInitScript((c) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: c }));

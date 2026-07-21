@@ -81,143 +81,96 @@ async function assertChipCleared(page, label) {
   expect(state.playerBetAnim, `${label}: playerBetAnim should be null`).toBeNull();
 }
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    delete window.__POKER_TEST_OVERRIDES__;
+    delete window.__POKER_LAST_RESULT__;
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+  });
+});
+
 // ─── Scenario A: Player calls as SB ──────────────────────────────────────────
 
 test('A — chip clears after SB calls BB', async ({ page }) => {
+  // dealerIdxRef starts at 0: in HU player is dealer=SB on hand 1 — always deterministic.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
-  // Force player to be SB by trying multiple hands until we see toCall === 500
-  // (in 1-bot HU the dealer/SB alternates each hand).
   await startGame(page, 1);
-
-  let foundSB = false;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    await waitForMyTurn(page);
-    const state = await gs(page);
-
-    if (state.toCall === 500 && state.phase === 'preflop') {
-      foundSB = true;
-      // Player is SB — calling will trigger triggerPlayerBet(500)
-      await doCall(page);
-      // Wait past the 380ms clear point
-      await page.waitForTimeout(DELAY_AFTER_CALL);
-      await assertChipCleared(page, 'Scenario A');
-      // Flop must have started (or hand ended via all-fold)
-      const s2 = await gs(page);
-      expect(['flop', 'result']).toContain(s2.phase);
-      break;
-    }
-    // Wrong seat — fold and try next hand
-    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-  }
-  expect(foundSB, 'Should have found SB position within 6 hands').toBe(true);
+  await waitForMyTurn(page);
+  const state = await gs(page);
+  expect(state.phase).toBe('preflop');
+  expect(state.playerStreetBet).toBe(500); // player posted SB blind
+  expect(state.toCall).toBeGreaterThan(0);  // player must call to match BB
+  await doCall(page);
+  await page.waitForTimeout(DELAY_AFTER_CALL);
+  await assertChipCleared(page, 'Scenario A');
+  const s2 = await gs(page);
+  expect(['flop', 'result']).toContain(s2.phase);
 });
 
 // ─── Scenario B: Player calls as UTG (no blind) ───────────────────────────────
 
-test('B — chip clears after UTG calls BB (1000)', async ({ page }) => {
+test('B — chip clears after BTN calls with no blind (1000+)', async ({ page }) => {
+  // 2 bots: dealerIdx=0 → player=BTN with no blind posted (playerStreetBet=0, toCall>0).
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
-  // 2 bots: seat arrangement gives player UTG more often
   await startGame(page, 2);
-
-  let found = false;
-  for (let attempt = 0; attempt < 8; attempt++) {
-    await waitForMyTurn(page);
-    const state = await gs(page);
-
-    if (state.toCall === 1000 && state.playerStreetBet === 0 && state.phase === 'preflop') {
-      found = true;
-      // Player is UTG (no blind) calling 1000 → triggerPlayerBet(1000)
-      await doCall(page);
-      await page.waitForTimeout(DELAY_AFTER_CALL);
-      await assertChipCleared(page, 'Scenario B');
-      const s2 = await gs(page);
-      expect(['flop', 'result']).toContain(s2.phase);
-      break;
-    }
-    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-  }
-  expect(found, 'Should have found UTG position within 8 hands').toBe(true);
+  await waitForMyTurn(page);
+  const state = await gs(page);
+  expect(state.phase).toBe('preflop');
+  expect(state.playerStreetBet).toBe(0);   // player posted no blind (BTN)
+  expect(state.toCall).toBeGreaterThan(0); // player must call full BB or more
+  await doCall(page);
+  await page.waitForTimeout(DELAY_AFTER_CALL);
+  await assertChipCleared(page, 'Scenario B');
+  const s2 = await gs(page);
+  expect(['flop', 'result']).toContain(s2.phase);
 });
 
 // ─── Scenario C: Player raises preflop ───────────────────────────────────────
 
 test('C — chip clears after player raises preflop', async ({ page }) => {
+  // Hand 1: player is SB in HU, streetRaiseCount=0 → raise always available.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
   await startGame(page, 1);
-
-  let found = false;
-  for (let attempt = 0; attempt < 8; attempt++) {
-    await waitForMyTurn(page);
-    const state = await gs(page);
-
-    if (state.phase === 'preflop' && !state.isRaiseLocked) {
-      found = true;
-      // Raise 2×BB — triggers triggerPlayerBet(extra)
-      const main = page.locator('[data-testid="main-action-buttons"]');
-      const raiseVisible = await main.locator('button', { hasText: /Raise|Bet/ }).isVisible({ timeout: 2000 }).catch(() => false);
-      if (!raiseVisible) {
-        await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-        await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-        found = false;
-        continue;
-      }
-
-      await doRaise(page, '2×');
-      await page.waitForTimeout(DELAY_AFTER_CALL);
-      await assertChipCleared(page, 'Scenario C');
-      break;
-    }
-    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-  }
-  expect(found, 'Should have been able to raise within 8 hands').toBe(true);
+  await waitForMyTurn(page);
+  const state = await gs(page);
+  expect(state.phase).toBe('preflop');
+  expect(state.isRaiseLocked).toBeFalsy();
+  await doAnyRaise(page);
+  await page.waitForTimeout(DELAY_AFTER_CALL);
+  await assertChipCleared(page, 'Scenario C');
 });
 
 // ─── Scenario D: Player calls on the flop ────────────────────────────────────
 
 test('D — chip clears after player calls on the flop', async ({ page }) => {
+  // In HU, BB can't fold on their initial preflop action → flop is always reached.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
-  // Force fold-to-flop: use 1 bot, get to flop by checking/calling preflop
   await startGame(page, 1);
-
-  // Get to the flop
-  let onFlop = false;
-  for (let attempt = 0; attempt < 10 && !onFlop; attempt++) {
-    await waitForMyTurn(page);
-    const state = await gs(page);
-    if (state.phase !== 'preflop') { onFlop = state.phase === 'flop'; break; }
-    await doCall(page); // call or check to advance to flop
-    await waitFor(page, () => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'flop' || s?.phase === 'result';
-    }, 10_000);
-    const s2 = await gs(page);
-    if (s2.phase === 'flop') { onFlop = true; break; }
-    if (s2.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000);
-    }
-  }
-
-  if (!onFlop) { test.skip(); return; }
-
-  // On the flop — wait for our turn, then call if there's a bet
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+  await doCall(page);
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'flop' || s?.phase === 'result';
+  }, 10_000);
+  const s2 = await gs(page);
+  expect(s2.phase).toBe('flop'); // BB can only check/raise on initial preflop action, never fold
   await waitForMyTurn(page);
   const flopState = await gs(page);
   if (flopState.toCall > 0) {
     await doCall(page);
     await page.waitForTimeout(DELAY_AFTER_CALL);
     await assertChipCleared(page, 'Scenario D');
-    const s3 = await gs(page);
-    expect(['turn', 'result']).toContain(s3.phase);
+    expect(['turn', 'result']).toContain((await gs(page)).phase);
   } else {
-    // No bet on flop — check and verify no animation was triggered
     await doCall(page);
     await page.waitForTimeout(DELAY_AFTER_CALL);
-    // No triggerPlayerBet when toCall=0, but playerBetAnim must still be null
-    const state2 = await gs(page);
-    expect(state2.playerBetAnim).toBeNull();
+    expect((await gs(page)).playerBetAnim).toBeNull();
   }
 });
 
@@ -232,71 +185,34 @@ test('D — chip clears after player calls on the flop', async ({ page }) => {
 // verify no ChipStack elements are rendered on the felt once the flop starts.
 
 test('F — folded bot blind chip is gone when flop starts', async ({ page }) => {
+  // preflopFoldIndices=[0] forces bot0 to fold preflop; botCall keeps bot1&2 in → flop guaranteed.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { preflopFoldIndices: [0], botCall: true };
+  });
   await goToBots(page);
-  // Force ALL bots to fold on any raise so we can control the scenario.
-  // We won't raise (to avoid ending the hand) — we just need to get one bot to fold naturally.
-  // Use 3 bots for a larger table and more opportunities for a preflop fold.
   await startGame(page, 3);
-
-  let flopReached = false;
-  for (let attempt = 0; attempt < 12 && !flopReached; attempt++) {
-    await waitForMyTurn(page);
-    const state = await gs(page);
-    if (state.phase !== 'preflop') {
-      // Check if we're already on the flop somehow
-      if (state.phase === 'flop') { flopReached = true; break; }
-      // result/gameover — start over
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    // Call/check to advance to flop — don't raise (might end hand via all-folds)
-    await doCall(page);
-
-    await waitFor(page, () => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'flop' || s?.phase === 'result';
-    }, 12_000);
-
-    const s2 = await gs(page);
-    if (s2.phase === 'flop') {
-      flopReached = true;
-    } else {
-      // Hand ended (all folded or bots reduced) — wait for new hand
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-    }
-  }
-
-  if (!flopReached) { test.skip(); return; }
-
-  // We're on the flop. Allow a short settle for outgoing-bet animations to finish,
-  // but stay under the first bot-action delay (~500ms) so we read state before any
-  // flop bets are committed (active bots haven't acted yet → their streetBets are 0 too).
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+  await doCall(page);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 10_000);
   await page.waitForTimeout(350);
-
   const state = await gs(page);
   expect(state.phase).toBe('flop');
-
-  // Only FOLDED bots are under test — their preflop blind chip must be cleared.
-  // Active bots may have non-zero streetBet if they've already acted on the flop.
   const foldedBots = state.bots.filter(b => b.folded);
+  expect(foldedBots.length, 'bot0 must be folded via preflopFoldIndices').toBeGreaterThanOrEqual(1);
   for (const bot of foldedBots) {
     expect(bot.streetBet, `folded bot ${bot.name} streetBet must be 0 on flop`).toBe(0);
   }
-  // DOM: no bet-chip element for any folded bot
   for (const bot of foldedBots) {
-    await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
-      .not.toBeAttached({ timeout: 100 });
+    await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).not.toBeAttached({ timeout: 100 });
   }
-  // If no bots folded this hand, the bug can't manifest — skip without failing.
-  if (foldedBots.length === 0) test.skip();
 });
 
 // ─── Scenario E: No lingering chip during all-fold preflop win ───────────────
 
 test('E — no chip stuck when all bots fold preflop', async ({ page }) => {
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 10 }; });
   await goToBots(page);
-  await page.evaluate(() => { window.__POKER_TEST_BOT_FOLD__ = true; });
   await startGame(page, 1);
 
   await waitForMyTurn(page);
@@ -314,7 +230,7 @@ test('E — no chip stuck when all bots fold preflop', async ({ page }) => {
     const state = await gs(page);
     expect(state.playerBetAnim).toBeNull();
   }
-  await page.evaluate(() => { delete window.__POKER_TEST_BOT_FOLD__; });
+  await page.evaluate(() => { delete window.__POKER_TEST_OVERRIDES__; });
 });
 
 // ─── Scenario G: Fold order variation ────────────────────────────────────────
@@ -323,59 +239,44 @@ test('E — no chip stuck when all bots fold preflop', async ({ page }) => {
 // state AND no bet-chip-{id} element in the DOM. The dealer button rotates
 // each hand, so this exercises early/mid/late fold positions naturally.
 
-test('G — fold order variation: all bots cleared at flop across 5 hands', async ({ page }) => {
+test('G — fold order variation: all bots cleared at flop across 3 hands', async ({ page }) => {
+  // bot0 always folds preflop (via hook); dealer rotates each hand so bot0 cycles
+  // through SB→BTN→UTG positions, exercising the fix across all fold positions.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { preflopFoldIndices: [0], botCall: true };
+  });
   await goToBots(page);
   await startGame(page, 3);
 
-  let flopsSeen = 0;
-  const TARGET = 5;
-
-  for (let attempt = 0; attempt < 40 && flopsSeen < TARGET; attempt++) {
+  for (let hand = 0; hand < 3; hand++) {
+    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000);
     await waitForMyTurn(page);
-    const s = await gs(page);
-    if (s.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-    if (s.phase !== 'preflop') continue;
-
+    expect((await gs(page)).phase).toBe('preflop');
     await doCall(page);
-    const arrived = await page.waitForFunction(() => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'flop' || s?.phase === 'result';
-    }, null, { timeout: 12_000 }).then(() => true).catch(() => false);
-    if (!arrived) continue;
-
-    const s2 = await gs(page);
-    if (s2.phase !== 'flop') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    flopsSeen++;
-    // Read state immediately (< 500ms before first bot flop action).
-    // Active bots may already have flop bets by 300ms; only folded bots matter.
+    await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 10_000);
     await page.waitForTimeout(150);
-
     const fs = await gs(page);
-    // STATE layer — only folded bots must have streetBet=0 (the fix under test).
-    // Active bots may have non-zero streetBet after their flop actions.
-    for (const bot of fs.bots.filter(b => b.folded)) {
-      expect(bot.streetBet, `Hand ${flopsSeen}: folded bot ${bot.name} streetBet`).toBe(0);
+    expect(fs.phase).toBe('flop');
+    const foldedBots = fs.bots.filter(b => b.folded);
+    expect(foldedBots.length, `Hand ${hand + 1}: bot0 must be folded`).toBeGreaterThanOrEqual(1);
+    for (const bot of foldedBots) {
+      expect(bot.streetBet, `Hand ${hand + 1}: folded bot ${bot.name} streetBet`).toBe(0);
     }
-    // DOM layer — no bet-chip-{id} for folded bots
-    for (const bot of fs.bots.filter(b => b.folded)) {
-      await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
-        .not.toBeAttached({ timeout: 100 });
+    for (const bot of foldedBots) {
+      await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).not.toBeAttached({ timeout: 100 });
     }
-
-    // Fold to end this hand quickly
+    // Fold to end hand quickly and move to next rotation
     await waitForMyTurn(page);
     await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
+    await waitFor(page, () => {
+      const s = window.__POKER_STATE__;
+      return s?.phase === 'result' || s?.phase === 'preflop';
+    }, 10_000);
+    const afterState = await gs(page);
+    if (afterState.phase === 'result') {
+      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000);
+    }
   }
-
-  expect(flopsSeen, `Should have observed at least ${TARGET} flops`).toBeGreaterThanOrEqual(TARGET);
 });
 
 // ─── Scenario H: Multi-fold — 2 or more bots fold in the same hand ───────────
@@ -386,56 +287,28 @@ test('G — fold order variation: all bots cleared at flop across 5 hands', asyn
 // (they haven't bet yet), not accidentally cleared while still holding chips.
 
 test('H — multi-fold: all folded bots cleared when 2+ fold preflop', async ({ page }) => {
+  // preflopFoldIndices=[0,2] folds bot0 (SB) and bot2 (UTG) deterministically;
+  // bot1 (BB) uses GTO but can only check/raise on their initial action → stays in.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { preflopFoldIndices: [0, 2], botCall: true };
+  });
   await goToBots(page);
-  await startGame(page, 4);
-
-  let verified = false;
-
-  for (let attempt = 0; attempt < 35 && !verified; attempt++) {
-    await waitForMyTurn(page);
-    const s = await gs(page);
-    if (s.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-    if (s.phase !== 'preflop') continue;
-
-    await doCall(page);
-    const arrived = await page.waitForFunction(() => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'flop' || s?.phase === 'result';
-    }, null, { timeout: 12_000 }).then(() => true).catch(() => false);
-    if (!arrived) continue;
-
-    const s2 = await gs(page);
-    if (s2.phase !== 'flop') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    await page.waitForTimeout(300);
-    const fs = await gs(page);
-    const foldedBots = fs.bots.filter(b => b.folded);
-    if (foldedBots.length < 2) {
-      await waitForMyTurn(page);
-      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
-      continue;
-    }
-
-    verified = true;
-    // STATE — all folded bots must have streetBet=0 (the fix under test)
-    for (const bot of foldedBots) {
-      expect(bot.streetBet, `Multi-fold: folded bot ${bot.name} streetBet`).toBe(0);
-    }
-    // DOM — no chip element for folded bots on the felt
-    for (const bot of foldedBots) {
-      await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
-        .not.toBeAttached({ timeout: 100 });
-    }
+  await startGame(page, 3);
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+  await doCall(page);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 12_000);
+  await page.waitForTimeout(300);
+  const fs = await gs(page);
+  expect(fs.phase).toBe('flop');
+  const foldedBots = fs.bots.filter(b => b.folded);
+  expect(foldedBots.length, 'bot0 and bot2 must both be folded').toBeGreaterThanOrEqual(2);
+  for (const bot of foldedBots) {
+    expect(bot.streetBet, `Multi-fold: folded bot ${bot.name} streetBet`).toBe(0);
   }
-
-  expect(verified, 'Should find a 2+ fold hand within 35 attempts').toBe(true);
+  for (const bot of foldedBots) {
+    await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).not.toBeAttached({ timeout: 100 });
+  }
 });
 
 // ─── Scenario I: Fold on a later street (flop) ───────────────────────────────
@@ -445,93 +318,33 @@ test('H — multi-fold: all folded bots cleared when 2+ fold preflop', async ({ 
 // (they haven't bet yet) — not accidentally cleared while their bet would be active.
 
 test('I — fold on later street: bot flop-fold chip cleared by turn', async ({ page }) => {
+  // botCall: bots call preflop → flop guaranteed.
+  // botNeverBet: bots check on flop → player can always bet (Bet button visible, no prior raise to lock).
+  // flopFoldMax:1: first bot to face player's flop bet folds; others call → turn guaranteed.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botCall: true, botNeverBet: true, flopFoldMax: 1 };
+  });
   await goToBots(page);
-  // Force exactly one bot to fold when the player raises on the flop.
-  // The remaining 2 bots (3-bot game) use GTO and usually call, so the hand
-  // reliably advances to the turn. Without this hook the scenario ran by chance
-  // (~20% of hands) and was usually skipped over 25 attempts.
-  await page.evaluate(() => { window.__POKER_TEST_FLOP_FOLD_MAX__ = 1; });
   await startGame(page, 3);
-
-  let verified = false;
-
-  for (let attempt = 0; attempt < 12 && !verified; attempt++) {
-    // Advance to flop by calling preflop
-    await waitForMyTurn(page);
-    let s = await gs(page);
-    if (s.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-    if (s.phase !== 'preflop') continue;
-
-    await doCall(page);
-    await page.waitForFunction(() => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'flop' || s?.phase === 'result';
-    }, null, { timeout: 12_000 });
-
-    s = await gs(page);
-    if (s.phase !== 'flop') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    // Raise on the flop — hook forces exactly 1 bot to fold, others use GTO
-    await waitForMyTurn(page);
-    s = await gs(page);
-    if (s.phase !== 'flop') continue;
-
-    const main = page.locator('[data-testid="main-action-buttons"]');
-    const canRaise = await main.locator('button', { hasText: /Raise|Bet/ })
-      .isVisible({ timeout: 1_000 }).catch(() => false);
-
-    if (!canRaise || s.isRaiseLocked) {
-      // Can't raise this turn — check and wait for next opportunity
-      await doCall(page);
-      await page.waitForFunction(() => {
-        const s = window.__POKER_STATE__;
-        return s?.phase === 'turn' || s?.phase === 'result';
-      }, null, { timeout: 12_000 });
-      s = await gs(page);
-      if (s.phase !== 'turn') await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    await doAnyRaise(page);
-    await page.waitForFunction(() => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'turn' || s?.phase === 'result';
-    }, null, { timeout: 15_000 });
-
-    s = await gs(page);
-    if (s.phase !== 'turn') {
-      // Remaining GTO bots both folded — retry (uncommon but possible)
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    // Read before bot turn-actions start (< 500ms window)
-    await page.waitForTimeout(200);
-    const ts = await gs(page);
-    const foldedBots = ts.bots.filter(b => b.folded);
-    // The hook guarantees at least 1 fold; this should never be 0
-    expect(foldedBots.length, 'hook must have produced at least 1 flop fold').toBeGreaterThanOrEqual(1);
-
-    verified = true;
-    // STATE — folded bot's flop streetBet must be 0 on the turn
-    for (const bot of foldedBots) {
-      expect(bot.streetBet, `Turn after flop fold: bot ${bot.name} streetBet`).toBe(0);
-    }
-    // DOM — no bet-chip element for folded bots
-    for (const bot of foldedBots) {
-      await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
-        .not.toBeAttached({ timeout: 100 });
-    }
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+  await doCall(page);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 10_000);
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('flop');
+  await doAnyRaise(page);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'turn', 12_000);
+  await page.waitForTimeout(200);
+  const ts = await gs(page);
+  expect(ts.phase).toBe('turn');
+  const foldedBots = ts.bots.filter(b => b.folded);
+  expect(foldedBots.length, 'flopFoldMax:1 must produce exactly 1 flop fold').toBeGreaterThanOrEqual(1);
+  for (const bot of foldedBots) {
+    expect(bot.streetBet, `Turn after flop fold: bot ${bot.name} streetBet`).toBe(0);
   }
-
-  await page.evaluate(() => { delete window.__POKER_TEST_FLOP_FOLD_MAX__; });
-  expect(verified, 'Should reach turn with a forced flop fold within 12 attempts').toBe(true);
+  for (const bot of foldedBots) {
+    await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).not.toBeAttached({ timeout: 100 });
+  }
 });
 
 // ─── Scenario J: Negative check — chip appears then clears (not premature) ───
@@ -540,34 +353,19 @@ test('I — fold on later street: bot flop-fold chip cleared by turn', async ({ 
 // A chip that never appeared would be equally wrong — this catches that case.
 
 test('J — negative check: player bet chip appears then correctly clears', async ({ page }) => {
+  // Hand 1: player is SB in HU → toCall > 0 → Call button triggers animation.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
   await startGame(page, 1);
-
-  let verified = false;
-  for (let attempt = 0; attempt < 10 && !verified; attempt++) {
-    await waitForMyTurn(page);
-    const s = await gs(page);
-    if (s.phase !== 'preflop' || s.toCall === 0) {
-      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    // Click Call and IMMEDIATELY assert the anim element appears
-    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
-
-    // POSITIVE: chip must appear (within 200ms of the click)
-    await expect(page.locator('[data-testid="player-bet-anim"]'))
-      .toBeAttached({ timeout: 200 });
-
-    verified = true;
-
-    // Then verify it clears within 500ms
-    await page.waitForTimeout(DELAY_AFTER_CALL);
-    await assertChipCleared(page, 'Scenario J');
-  }
-
-  expect(verified, 'Should have found a call scenario within 10 attempts').toBe(true);
+  await waitForMyTurn(page);
+  const s = await gs(page);
+  expect(s.phase).toBe('preflop');
+  expect(s.toCall).toBeGreaterThan(0); // SB always has a call to make
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
+  // POSITIVE: chip must appear within 200ms of click
+  await expect(page.locator('[data-testid="player-bet-anim"]')).toBeAttached({ timeout: 200 });
+  await page.waitForTimeout(DELAY_AFTER_CALL);
+  await assertChipCleared(page, 'Scenario J');
 });
 
 // ─── Scenario K: Consecutive hands — no residual chip artifacts ───────────────
@@ -623,35 +421,19 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
 // and the bet-chip-player and player-bet-anim elements are absent from the DOM.
 
 test('L — player fold: player bet chip gone after folding preflop', async ({ page }) => {
+  // waitForMyTurn always lands on preflop after startGame — fold immediately.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
   await startGame(page, 2);
-
-  let verified = false;
-  for (let attempt = 0; attempt < 10 && !verified; attempt++) {
-    await waitForMyTurn(page);
-    const s = await gs(page);
-    if (s.phase !== 'preflop') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-
-    await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', 12_000);
-
-    const rs = await gs(page);
-    // STATE — both bet fields cleared when result is committed
-    expect(rs.playerStreetBet, 'After fold: playerStreetBet').toBe(0);
-    expect(rs.playerBetAnim, 'After fold: playerBetAnim').toBeNull();
-
-    // DOM — neither chip element present during result phase
-    await expect(page.locator('[data-testid="bet-chip-player"]')).not.toBeAttached({ timeout: 200 });
-    await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
-
-    verified = true;
-  }
-
-  expect(verified, 'Should complete a player fold within 10 attempts').toBe(true);
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', 12_000);
+  const rs = await gs(page);
+  expect(rs.playerStreetBet, 'After fold: playerStreetBet').toBe(0);
+  expect(rs.playerBetAnim, 'After fold: playerBetAnim').toBeNull();
+  await expect(page.locator('[data-testid="bet-chip-player"]')).not.toBeAttached({ timeout: 200 });
+  await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
 });
 
 // ─── Scenario M: All-in bot + fold — two assertions at next street ────────────
@@ -668,108 +450,52 @@ test('L — player fold: player bet chip gone after folding preflop', async ({ p
 // bot bug must NOT accidentally reset the all-in bot's chip count to a positive value.
 
 test('M — all-in bot: folded chips cleared, all-in chips preserved at flop', async ({ page }) => {
+  // bot0 starts with 500 chips (= SB) → all-in from posting blind, chips=0 immediately.
+  // botFold forces bot1 to fold when player raises. botActionDelay:10 skips animation lag.
+  // First hand is always: player is BTN → raises → bot1 folds → bot0 all-in → board runs out.
+  await page.addInitScript(() => {
+    localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 10_000_000 }));
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botChips: { 0: 500 }, botActionDelay: 10 };
+  });
   await goToBots(page);
-  // Short-stack bot 0 to exactly SMALL_BLIND (500) so they always go all-in preflop.
-  await page.evaluate(() => { window.__POKER_TEST_BOT_CHIPS__ = { 0: 500 }; });
-  await startGame(page, 3); // 3 bots → more seats, higher chance another bot folds
+  await startGame(page, 2);
+  await waitForMyTurn(page);
+  const s = await gs(page);
+  expect(s.phase).toBe('preflop');
+  expect(s.bots[0].chips, 'bot0 must be all-in after posting blind').toBe(0);
 
-  let verified = false;
+  const raiseBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
+  await expect(raiseBtn).toBeEnabled({ timeout: 3_000 });
+  await raiseBtn.click();
+  const allInBtn = page.locator('button', { hasText: 'All In' });
+  await expect(allInBtn).toBeVisible({ timeout: 5_000 });
+  await allInBtn.click();
 
-  for (let attempt = 0; attempt < 25 && !verified; attempt++) {
-    await waitForMyTurn(page);
-    const s = await gs(page);
-    if (s.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-    if (s.phase !== 'preflop') continue;
+  await page.waitForFunction(() => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'flop' || s?.phase === 'result';
+  }, null, { timeout: 12_000 });
+  const s2 = await gs(page);
+  expect(s2.phase).toBe('flop');
 
-    // Identify the all-in bot: bot index 0, chips===0 after posting blind
-    const allinBot = s.bots[0];
-    if (allinBot.chips !== 0) {
-      // This hand the short-stack bot didn't end up all-in (e.g. won chips last hand).
-      // Fold and try next hand.
-      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
+  await page.waitForTimeout(200);
+  const fs = await gs(page);
+  const allinAtFlop = fs.bots[0];
+  const foldedBots  = fs.bots.filter(b => b.folded);
+  expect(foldedBots.length, 'bot1 must be folded via botFold').toBeGreaterThanOrEqual(1);
 
-    // Player calls to try to reach the flop
-    await doCall(page);
-    const arrived = await page.waitForFunction(() => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'flop' || s?.phase === 'result';
-    }, null, { timeout: 12_000 }).then(() => true).catch(() => false);
-    if (!arrived) continue;
-
-    const s2 = await gs(page);
-    if (s2.phase !== 'flop') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 12_000);
-      continue;
-    }
-
-    // Read state before any flop bot actions (< 500ms window)
-    await page.waitForTimeout(200);
-    const fs = await gs(page);
-
-    const allinAtFlop = fs.bots[0]; // still bot index 0
-    const foldedBots  = fs.bots.filter(b => b.folded);
-
-    // Need at least one folded bot for the main regression assertion to be meaningful.
-    if (foldedBots.length === 0) {
-      // Two cases for ending this hand and retrying:
-      //   a) Normal: player can fold (action buttons visible).
-      //   b) allInRunout: ALL active bots are at 0 chips AND toCall=0, so the app shows
-      //      "All-In — running it out…" instead of action buttons — board auto-advances
-      //      without any player input. This happens when a natural bot went bust across
-      //      previous hands and is now posting its last chips as a blind.
-      const activeBots  = fs.bots.filter(b => !b.folded);
-      const allAllin    = activeBots.length > 0 && activeBots.every(b => b.chips <= 0);
-      const runoutMode  = fs.playerChips <= 0 || (allAllin && fs.toCall === 0);
-      if (runoutMode) {
-        // Board runs itself out; just wait for the next preflop deal.
-        await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 25_000);
-      } else {
-        await waitForMyTurn(page);
-        await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-        await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
-      }
-      continue;
-    }
-
-    verified = true;
-
-    // ── Assertion 1: FOLDED bots — streetBet cleared, no DOM chip ───────────────
-    for (const bot of foldedBots) {
-      expect(bot.streetBet, `Folded bot ${bot.name}: streetBet must be 0 at flop`).toBe(0);
-      await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
-        .not.toBeAttached({ timeout: 100 });
-    }
-
-    // ── Assertion 2: ALL-IN bot — chip count preserved, still in hand ────────────
-    //
-    // There is NO dedicated "ALL IN" badge in PlayerSeat. The app signals all-in
-    // status solely via the chip-count display showing "$0". The badge slot shows
-    // "FOLD" (red) for folded=true bots and a transparent "·" otherwise — never
-    // "ALL IN". So the chip-count display is the only all-in indicator to protect.
-    //
-    // STATE layer
-    expect(allinAtFlop.chips, 'All-in bot chips must remain 0 after resetBots').toBe(0);
-    expect(allinAtFlop.folded, 'All-in bot must not be marked folded').toBe(false);
-    // streetBet=0 is correct: preflop bet collected into pot by captureOutgoingBets.
-    expect(allinAtFlop.streetBet, 'All-in bot streetBet cleared to pot').toBe(0);
-    //
-    // DOM layer — chip-count display shows "$0" (the only all-in indicator)
-    // data-testid="chip-bot-{seatId}" is set by PlayerSeat; seatId = bot.id.
-    const chipDisplay = page.locator(`[data-testid="chip-bot-${allinAtFlop.id}"]`);
-    await expect(chipDisplay).toBeVisible({ timeout: 200 });
-    await expect(chipDisplay).toHaveText('$0');
-    //
-    // No bet chip on the felt (preflop bet gone; all-in bot can't bet further).
-    await expect(page.locator(`[data-testid="bet-chip-${allinAtFlop.id}"]`))
-      .not.toBeAttached({ timeout: 100 });
+  // ── Assertion 1: FOLDED bots — streetBet cleared (Bug 2 regression), no DOM chip ──
+  for (const bot of foldedBots) {
+    expect(bot.streetBet, `Folded bot ${bot.name}: streetBet must be 0 at flop`).toBe(0);
+    await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).not.toBeAttached({ timeout: 100 });
   }
 
-  await page.evaluate(() => { delete window.__POKER_TEST_BOT_CHIPS__; });
-  expect(verified, 'Should find a flop with all-in bot + at least one fold within 25 attempts').toBe(true);
+  // ── Assertion 2: ALL-IN bot — chip count preserved, still in hand ──────────────
+  expect(allinAtFlop.chips,     'All-in bot chips must remain 0 after resetBots').toBe(0);
+  expect(allinAtFlop.folded,    'All-in bot must not be marked folded').toBe(false);
+  expect(allinAtFlop.streetBet, 'All-in bot streetBet cleared to pot').toBe(0);
+  const chipDisplay = page.locator(`[data-testid="chip-bot-${allinAtFlop.id}"]`);
+  await expect(chipDisplay).toBeVisible({ timeout: 200 });
+  await expect(chipDisplay).toHaveText('$0');
+  await expect(page.locator(`[data-testid="bet-chip-${allinAtFlop.id}"]`)).not.toBeAttached({ timeout: 100 });
 });

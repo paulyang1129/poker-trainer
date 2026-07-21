@@ -58,12 +58,8 @@ function totalChips(snap) {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    delete window.__POKER_TEST_CHIPS__;
+    delete window.__POKER_TEST_OVERRIDES__;
     delete window.__POKER_LAST_RESULT__;
-    delete window.__POKER_TEST_BOT_PREFLOP_RAISE__;
-    delete window.__POKER_TEST_BOT_STYLE__;
-    delete window.__POKER_TEST_BOT_FOLD__;
-    delete window.__POKER_TEST_BOT_CALL__;
   });
   await page.addInitScript(() => {
     localStorage.removeItem('poker-trainer-botpractice-chips');
@@ -82,8 +78,7 @@ test('SP-01 · equal stacks all-in: chip conservation, no side pot', async ({ pa
 
   await page.addInitScript((chips) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips }));
-    window.__POKER_TEST_CHIPS__    = [200_000];
-    window.__POKER_TEST_BOT_CALL__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { chips: [200_000], botCall: true };
   }, PLAYER_CHIPS);
 
   await page.goto('/');
@@ -118,8 +113,7 @@ test('SP-02 · short-stack bot: side pot created, chip conservation', async ({ p
 
   await page.addInitScript((chips) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips }));
-    window.__POKER_TEST_CHIPS__    = [3_000, 200_000];
-    window.__POKER_TEST_BOT_CALL__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { chips: [3_000, 200_000], botCall: true };
   }, PLAYER_CHIPS);
 
   await page.goto('/');
@@ -162,8 +156,7 @@ test('SP-03 · player is shorter stack: chip conservation', async ({ page }) => 
 
   await page.addInitScript((chips) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips }));
-    window.__POKER_TEST_CHIPS__    = [1_000_000, 1_000_000];
-    window.__POKER_TEST_BOT_CALL__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { chips: [1_000_000, 1_000_000], botCall: true };
   }, PLAYER_CHIPS);
 
   await page.goto('/');
@@ -202,8 +195,7 @@ test('SP-04 · 5-way mixed stacks: chip conservation across multiple side pots',
 
   await page.addInitScript((chips) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips }));
-    window.__POKER_TEST_CHIPS__    = [50_000, 200_000, 100_000, 300_000];
-    window.__POKER_TEST_BOT_CALL__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { chips: [50_000, 200_000, 100_000, 300_000], botCall: true };
   }, PLAYER_CHIPS);
 
   await page.goto('/');

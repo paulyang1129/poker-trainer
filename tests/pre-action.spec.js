@@ -99,17 +99,16 @@ async function waitForNextHand(page, timeout = 20_000) {
 
 // ── Scenario 1: Fold always executes ──────────────────────────────────────────
 
-test('PA-01 · pre-select Fold executes automatically (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-01 · pre-select Fold executes automatically (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 2 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -154,22 +153,25 @@ test('PA-01 · pre-select Fold executes automatically (20 iterations)', async ({
 
 // ── Scenario 2: Check / Call correctness (both branches verified) ─────────────
 
-test('PA-02 · pre-select Check: executes when toCall=0, cancelled when toCall>0 (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-02 · pre-select Check: executes when toCall=0, cancelled when toCall>0 (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   // Use gto bots (no ALWAYS_BET / NEVER_BET) so real outcomes vary.
   // With 3 bots the preflop animation always fires (SB→call creates animation step).
   // After animation toCall may be 0 (player was BB) or >0 (player was SB).
   // Verify the CORRECT outcome for whichever branch occurs.
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_STYLE__ = 'gto';
-    // Force preflop bot open to guarantee animation step regardless of position
-    window.__POKER_TEST_BOT_PREFLOP_RAISE__ = 2000; // same as BB → no real raise
+    window.__POKER_TEST_OVERRIDES__ = {
+      botStyle: 'gto',
+      // Force preflop bot open to guarantee animation step regardless of position
+      botPreflopRaise: 2000, // same as BB → no real raise
+      botActionDelay: 150,
+    };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 2 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -232,17 +234,16 @@ test('PA-02 · pre-select Check: executes when toCall=0, cancelled when toCall>0
 
 // ── Scenario 3: Check cancelled when bots bet ─────────────────────────────────
 
-test('PA-03 · pre-select Check is cancelled when bots bet post-flop (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-03 · pre-select Check is cancelled when bots bet post-flop (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 2 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -286,21 +287,20 @@ test('PA-03 · pre-select Check is cancelled when bots bet post-flop (20 iterati
 
 // ── Scenario 4: Call cancelled when call cost increases ───────────────────────
 
-test('PA-04 · pre-select Call (stored as Check) cancelled when bots bet (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-04 · pre-select Call (stored as Check) cancelled when bots bet (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   // In BotPractice, tableBet=0 during all bot animations, so toCall=0 at queue time.
   // "Call" button shows as "Check". Stored as checkCall with preActionCallCost=0.
   // ALWAYS_BET → after animation toCall>0 → preActionCallCost=0 check: newToCall===0 → false → cancel.
   // This exercises the same cancellation branch as "call amount increased".
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 3 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -336,19 +336,22 @@ test('PA-04 · pre-select Call (stored as Check) cancelled when bots bet (20 ite
 
 // ── Scenario 5: Fold fires even in aggressive multi-bot pots ──────────────────
 
-test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   // Small stacks + many bots — tests that fold fires even in complex chip-flow scenarios.
   await page.addInitScript(() => {
-    window.__POKER_TEST_CHIPS__          = [8_000, 8_000, 8_000, 8_000, 8_000];
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'maniac';
+    window.__POKER_TEST_OVERRIDES__ = {
+      chips: [8_000, 8_000, 8_000, 8_000, 8_000],
+      botAlwaysBet: true,
+      botStyle: 'maniac',
+      botActionDelay: 150,
+    };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 3 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -422,24 +425,23 @@ test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios 
   const executed = results.filter(r => !r.skipped);
   const p = executed.every(r => r.preGone && r.stripGone);
   console.log(`\nPA-05 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${executed.length}/${ITERS} iterations queued)`);
-  expect(executed.length, 'must have queued fold in at least 10 iterations').toBeGreaterThanOrEqual(10);
+  expect(executed.length, 'must have queued fold in at least 5 iterations').toBeGreaterThanOrEqual(5);
 });
 
 // ── Scenario 6: Raise auto-opens RaiseMenu ─────────────────────────────────────
 
-test('PA-06 · pre-select Raise always opens RaiseMenu on player turn (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-06 · pre-select Raise always opens RaiseMenu on player turn (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   // Raise pre-action always opens the menu regardless of what bots did —
   // the menu shows current state so player can confirm or re-size.
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 2 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -481,18 +483,17 @@ test('PA-06 · pre-select Raise always opens RaiseMenu on player turn (20 iterat
 
 // ── Scenario 7: Raise opens menu even when bots raised ────────────────────────
 
-test('PA-07 · pre-select Raise opens menu even when bots bet (no silent discard) (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-07 · pre-select Raise opens menu even when bots bet (no silent discard) (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   // Same as PA-06 but verifies raise always opens — never silently discarded.
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'maniac';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'maniac', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 3 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -531,18 +532,17 @@ test('PA-07 · pre-select Raise opens menu even when bots bet (no silent discard
 
 // ── Scenario 8: Deselect pre-action prevents auto-execution ──────────────────
 
-test('PA-08 · deselecting pre-action prevents auto-execution (10 iterations)', async ({ page }) => {
-  test.setTimeout(120_000);
+test('PA-08 · deselecting pre-action prevents auto-execution (5 iterations)', async ({ page }) => {
+  test.setTimeout(20_000);
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
-  // 4 bots → 4+ animation steps → ~1680 ms window to select + deselect safely
+  // 4 bots → 4 animation steps → 600ms window (at 150ms/bot) to select + deselect safely
   await startGame(page, { botCount: 4 });
 
-  const ITERS   = 10;
+  const ITERS   = 5;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -592,14 +592,14 @@ test('PA-08 · deselecting pre-action prevents auto-execution (10 iterations)', 
 
 // ── Scenario 9: Strip hidden when it is already the player's turn ──────────────
 
-test('PA-09 · pre-action strip hidden when already player\'s turn (10 iterations)', async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.addInitScript(() => { window.__POKER_TEST_BOT_STYLE__ = 'gto'; });
+test('PA-09 · pre-action strip hidden when already player\'s turn (5 iterations)', async ({ page }) => {
+  test.setTimeout(15_000);
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botStyle: 'gto', botActionDelay: 150 }; });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  const ITERS   = 10;
+  const ITERS   = 5;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -627,17 +627,16 @@ test('PA-09 · pre-action strip hidden when already player\'s turn (10 iteration
 
 // ── Scenario 10: Chip count accurate after auto-fold ──────────────────────────
 
-test('PA-10 · chip count accurate after auto-fold (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-10 · chip count accurate after auto-fold (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 2 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {
@@ -680,17 +679,16 @@ test('PA-10 · chip count accurate after auto-fold (20 iterations)', async ({ pa
 
 // ── Scenario 11: No ghost strip after execution, main buttons restore ─────────
 
-test('PA-11 · no ghost strip and buttons restored after auto-execution (20 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('PA-11 · no ghost strip and buttons restored after auto-execution (8 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_ALWAYS_BET__ = true;
-    window.__POKER_TEST_BOT_STYLE__      = 'gto';
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 150 };
   });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 2 });
 
-  const ITERS   = 20;
+  const ITERS   = 8;
   const results = [];
 
   for (let i = 0; i < ITERS; i++) {

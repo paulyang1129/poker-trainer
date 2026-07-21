@@ -104,12 +104,8 @@ function totalChips(snap) {
 /** Clear test state before each test. */
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    delete window.__POKER_TEST_CHIPS__;
+    delete window.__POKER_TEST_OVERRIDES__;
     delete window.__POKER_LAST_RESULT__;
-    delete window.__POKER_TEST_BOT_PREFLOP_RAISE__;
-    delete window.__POKER_TEST_BOT_STYLE__;
-    delete window.__POKER_TEST_BOT_FOLD__;
-    delete window.__POKER_TEST_BOT_CALL__;
   });
   // Reset localStorage to clean defaults
   await page.addInitScript(() => {
@@ -130,7 +126,7 @@ test('01 · side-pot: chip conservation with 3 different stacks', async ({ page 
 
   await page.addInitScript((chips) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips }));
-    window.__POKER_TEST_CHIPS__ = [300_000, 700_000];
+    window.__POKER_TEST_OVERRIDES__ = { chips: [300_000, 700_000] };
   }, PLAYER_CHIPS);
 
   await page.goto('/');
@@ -156,7 +152,7 @@ test('01 · side-pot: chip conservation with 3 different stacks', async ({ page 
 test('02 · player wins: chips added correctly, not double-counted', async ({ page }) => {
   // Force bot to fold on the player's raise so the player wins deterministically.
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true };
   });
   await page.goto('/');
   await goToBots(page);
@@ -181,63 +177,47 @@ test('02 · player wins: chips added correctly, not double-counted', async ({ pa
 });
 
 test('03 · split pot: chips divided correctly, none lost', async ({ page }) => {
-  test.setTimeout(120_000);
+  // Force a known Broadway split: both player and bot hold AK, board runs out QJTR2.
+  // Both make the same straight (Broadway) → split pot every time.
+  const TOTAL = STARTING_CHIPS * 2;
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = {
+      botCall:         true,
+      playerHoleCards: ['As', 'Ks'],
+      botHoleCards:    [['Ah', 'Kh']],
+      communityCards:  ['Qd', 'Jd', 'Td', '2c', '3c'],
+    };
+  });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  let splitSnap = null;
-  let prevTotal = STARTING_CHIPS * 2; // 1 bot + player
-
-  for (let hand = 0; hand < 20 && !splitSnap; hand++) {
-    const stCheck = await gs(page).catch(() => null);
-    if (!stCheck || stCheck.phase === 'gameover') break;
-    await waitForMyTurn(page).catch(() => {});
-    const ts = Date.now();
-    // Check through all streets to maximize split chance
-    for (let street = 0; street < 4; street++) {
+  const ts = Date.now();
+  // Check/call through all streets until hand result arrives
+  for (let street = 0; street < 4; street++) {
+    try {
+      await waitForMyTurn(page, 8_000);
       const st = await gs(page);
-      if (!st || st.phase === 'result' || st.phase === 'setup') break;
-      if (st.botActing) await waitFor(page, () => !window.__POKER_STATE__?.botActing, 8_000);
-      await waitForMyTurn(page).catch(() => {});
-      await doCall(page).catch(() => {});
-      await waitFor(page, () => {
-        const s = window.__POKER_STATE__;
-        return !s?.botActing && s?.phase !== 'preflop' || s?.phase === 'result';
-      }, 8_000).catch(() => {});
-    }
-    const snap = await waitForHandResult(page, ts - 100).catch(() => null);
-    if (!snap) continue;
-
-    if (snap.result?.won === null) {
-      splitSnap = snap;
-    }
-    // Conservation check on every hand
-    const t = totalChips(snap);
-    if (Math.abs(t - prevTotal) > 10) {
-      // chip loss detected — fail immediately
-      console.log(`\n03 · Split pot — CHIP LEAK on hand ${hand + 1}: expected ~${prevTotal}, got ${t}`);
-      expect(t, 'chips must be conserved').toBeCloseTo(prevTotal, -2);
-    }
-    prevTotal = t;
-    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 8_000).catch(() => {});
+      if (!st || st.phase === 'result' || st.phase === 'gameover') break;
+      await doCall(page);
+    } catch { break; }
+    const snap = await page.evaluate((ts) => {
+      const r = window.__POKER_LAST_RESULT__;
+      return (r?.timestamp ?? 0) > ts ? r : null;
+    }, ts);
+    if (snap) break;
   }
 
-  if (!splitSnap) {
-    console.log(`\n03 · Split pot — no split in 30 hands; conservation verified ✓`);
-    // Conservation was checked every hand — pass
-    return;
-  }
-
-  const total   = totalChips(splitSnap);
-  const expect2 = prevTotal;
+  const snap = await waitForHandResult(page, ts - 100, 15_000);
+  const total = totalChips(snap);
 
   console.log(`\n03 · Split pot`);
-  console.log(`  EXPECTED: total chips conserved (${expect2.toLocaleString()}), player got ~half pot`);
-  console.log(`  ACTUAL:   total=${total.toLocaleString()}  playerChips=${splitSnap.playerChips.toLocaleString()}`);
-  console.log(`  ${total === expect2 ? 'PASS ✓' : 'FAIL ✗'}`);
+  console.log(`  EXPECTED: total=${TOTAL.toLocaleString()}, result.won=null (split)`);
+  console.log(`  ACTUAL:   total=${total.toLocaleString()}, result.won=${snap.result?.won}`);
+  console.log(`  ${snap.result?.won === null && total === TOTAL ? 'PASS ✓' : 'FAIL ✗'}`);
 
-  expect(total, 'chips must be conserved on split').toBe(expect2);
+  expect(snap.result?.won, 'split pot: result.won must be null').toBeNull();
+  expect(total, 'split pot: chip conservation').toBe(TOTAL);
 });
 
 test('04 · fold after preflop chips: folded chips go to bot correctly', async ({ page }) => {
@@ -277,55 +257,33 @@ test('04 · fold after preflop chips: folded chips go to bot correctly', async (
 // ══════════════════════════════════════════════════════════════════════════════
 
 test('05 · minimum raise is enforced by RaiseMenu', async ({ page }) => {
+  // Hand 1: player is SB in HU (dealerIdx=0) — streetRaiseCount=0, Raise always available.
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
-
-  // Try multiple hands until we can open the raise menu
-  let tested = false;
-  for (let hand = 0; hand < 10 && !tested; hand++) {
-    await waitForMyTurn(page);
-    const st = await gs(page);
-    const raiseBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
-
-    if (await raiseBtn.isEnabled()) {
-      await raiseBtn.click();
-      // Raise menu should appear
-      await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });
-
-      const st2 = await gs(page);
-      const oppSB     = st2.tableBet;
-      const playerSB  = st2.playerStreetBet;
-      const maxTotal  = st2.playerChips + playerSB;
-      const facingBet = oppSB > playerSB;
-      // When player has less than a full BB committed (SB or unposted), increment = full opponent bet.
-      const lastIncr  = facingBet ? (playerSB < BIG_BLIND ? oppSB : oppSB - playerSB) : BIG_BLIND;
-      const expectedMin = Math.min(oppSB + Math.max(lastIncr, BIG_BLIND), maxTotal);
-      const expectedExtra = expectedMin - playerSB;
-
-      // Read the displayed minimum from the slider's min label
-      const minLabel = await page.locator('[data-testid="raise-min"]').textContent();
-      const actualMin = parseAmt(minLabel);
-
-      console.log(`\n05 · Minimum raise enforced`);
-      console.log(`  EXPECTED min extra: $${expectedExtra.toLocaleString()}  (oppSB=${oppSB}, playerSB=${playerSB})`);
-      console.log(`  ACTUAL   min extra: $${actualMin.toLocaleString()}`);
-      console.log(`  ${actualMin === expectedExtra ? 'PASS ✓' : 'FAIL ✗'}`);
-
-      tested = true;
-      // Cancel best-effort (layout can shift briefly; we don't need cleanup since test ends here)
-      await page.locator('.raise-popup button[aria-label="Cancel raise"]').click({ timeout: 2_000 }).catch(() => {});
-
-      expect(actualMin, 'RaiseMenu must display correct minimum raise').toBe(expectedExtra);
-    } else {
-      // Check or fold and try next hand
-      await doFold(page);
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 10_000).catch(() => {});
-    }
-  }
-  if (!tested) {
-    console.log(`\n05 · Min raise — could not open raise menu in 10 hands (all-in or no raise available)`);
-  }
+  await waitForMyTurn(page);
+  const st = await gs(page);
+  expect(st.phase).toBe('preflop');
+  const raiseBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last();
+  await expect(raiseBtn).toBeEnabled({ timeout: 2_000 });
+  await raiseBtn.click();
+  await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });
+  const st2 = await gs(page);
+  const oppSB     = st2.tableBet;
+  const playerSB  = st2.playerStreetBet;
+  const maxTotal  = st2.playerChips + playerSB;
+  const facingBet = oppSB > playerSB;
+  const lastIncr  = facingBet ? (playerSB < BIG_BLIND ? oppSB : oppSB - playerSB) : BIG_BLIND;
+  const expectedMin = Math.min(oppSB + Math.max(lastIncr, BIG_BLIND), maxTotal);
+  const expectedExtra = expectedMin - playerSB;
+  const minLabel = await page.locator('[data-testid="raise-min"]').textContent();
+  const actualMin = parseAmt(minLabel);
+  console.log(`\n05 · Minimum raise enforced`);
+  console.log(`  EXPECTED min extra: $${expectedExtra.toLocaleString()}  (oppSB=${oppSB}, playerSB=${playerSB})`);
+  console.log(`  ACTUAL   min extra: $${actualMin.toLocaleString()}`);
+  console.log(`  ${actualMin === expectedExtra ? 'PASS ✓' : 'FAIL ✗'}`);
+  await page.locator('.raise-popup button[aria-label="Cancel raise"]').click({ timeout: 2_000 }).catch(() => {});
+  expect(actualMin, 'RaiseMenu must display correct minimum raise').toBe(expectedExtra);
 });
 
 test('06 · BB option: player can check or raise when toCall = 0 preflop', async ({ page }) => {
@@ -333,7 +291,7 @@ test('06 · BB option: player can check or raise when toCall = 0 preflop', async
   // Hand 1: dealerIdx=0 → player is SB → toCall=500 → fold.
   // Hand 2: dealerIdx=1 → player is BB → bot is SB → bot calls via hook → toCall=0.
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_CALL__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botCall: true };
   });
   await page.goto('/');
   await goToBots(page);
@@ -370,7 +328,7 @@ test('06 · BB option: player can check or raise when toCall = 0 preflop', async
 
 test('07 · bot all-in for less than min-raise: only call available', async ({ page }) => {
   // Give bot only 200 chips — less than BIG_BLIND (1000), so its all-in is an incomplete raise
-  await page.addInitScript(() => { window.__POKER_TEST_CHIPS__ = [200]; });
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { chips: [200] }; });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
@@ -402,7 +360,7 @@ test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ pag
   const FORCED_RAISE = 3 * BIG_BLIND; // 3000
 
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_PREFLOP_RAISE__ = 3000;
+    window.__POKER_TEST_OVERRIDES__ = { botPreflopRaise: 3000 };
   });
   await page.goto('/');
   await goToBots(page);
@@ -451,8 +409,7 @@ test('09 · player busts and rebuys: state resets cleanly', async ({ page }) => 
   // Force callingStation style so the bot reliably calls the all-in shove.
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000 }));
-    window.__POKER_TEST_CHIPS__    = [100_000];
-    window.__POKER_TEST_BOT_STYLE__ = 'callingStation';
+    window.__POKER_TEST_OVERRIDES__ = { chips: [100_000], botStyle: 'callingStation' };
   });
   await page.goto('/');
   await goToBots(page);
@@ -503,7 +460,7 @@ test('10 · bot folds to raise: pot awarded to player immediately', async ({ pag
   // The hook fires only inside handleRaise (not botStreetAction), so the bot still
   // posts blinds normally and the player gets their turn before the bot folds.
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true };
   });
   await page.goto('/');
   await goToBots(page);
@@ -670,7 +627,7 @@ test('14 · pot display equals sum of all chips committed', async ({ page }) => 
 
 test('15 · bot chip display correct when going all-in across multiple streets', async ({ page }) => {
   // Give bot small stack so it goes all-in quickly
-  await page.addInitScript(() => { window.__POKER_TEST_CHIPS__ = [3_000]; });
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { chips: [3_000] }; });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });

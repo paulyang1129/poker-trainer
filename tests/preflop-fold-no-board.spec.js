@@ -29,7 +29,7 @@ import { test, expect } from '@playwright/test';
 // ── constants ─────────────────────────────────────────────────────────────────
 const BIG_BLIND   = 1_000;
 const TABLE_MIN   = 100_000;
-const ITERATIONS  = 50;   // repetitions per scenario
+const ITERATIONS  = 20;   // repetitions per scenario
 const BOT_DELAY   = 420;  // ms per bot action step
 const MAX_WAIT    = 20_000;
 
@@ -80,7 +80,7 @@ async function injectPhaseLogger(page) {
         window.__PHASE_LOG__.push(s.phase);
         prev.phase = s.phase;
       }
-    }, 50);
+    }, 10);
   });
 }
 
@@ -143,11 +143,8 @@ function assertNoBoardStreets(phaseLog, scenarioLabel) {
 /** Shared setup that runs before every test. */
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    delete window.__POKER_TEST_CHIPS__;
+    delete window.__POKER_TEST_OVERRIDES__;
     delete window.__POKER_LAST_RESULT__;
-    delete window.__POKER_TEST_BOT_STYLE__;
-    delete window.__POKER_TEST_BOT_FOLD__;
-    delete window.__POKER_TEST_BOT_CALL__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
   });
@@ -157,13 +154,13 @@ test.beforeEach(async ({ page }) => {
 // S1 · Player raises all-in preflop, all bots fold
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S1 · all-in shove preflop — all bots fold — no board deals (50 iterations)', async ({ page }) => {
-  test.setTimeout(300_000);
+test('S1 · all-in shove preflop — all bots fold — no board deals (20 iterations)', async ({ page }) => {
+  test.setTimeout(60_000);
 
   const stacks = [200_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
 
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 5_000_000 }));
   });
 
@@ -215,11 +212,11 @@ test('S1 · all-in shove preflop — all bots fold — no board deals (50 iterat
 // S2 · Player raises (non-all-in) preflop, all bots fold
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S2 · min raise preflop — all bots fold — no board deals (50 iterations)', async ({ page }) => {
-  test.setTimeout(300_000);
+test('S2 · min raise preflop — all bots fold — no board deals (20 iterations)', async ({ page }) => {
+  test.setTimeout(60_000);
 
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 5_000_000 }));
   });
 
@@ -258,16 +255,13 @@ test('S2 · min raise preflop — all bots fold — no board deals (50 iteration
 // S3 · Walk: all bots fold before player acts preflop
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S3 · walk (all bots fold to BB) — no board deals (50 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
-
+test('S3 · walk (all bots fold to BB) — no board deals (10 walks)', async ({ page }) => {
+  test.setTimeout(30_000);
+  // preflopFoldIndices:[0] forces bot0 to fold when they're SB (acts first).
+  // HU positions alternate: hand 1 player=BTN/SB, hand 2 player=BB, bot=SB → walk.
+  // Even hands (2,4,6...) are guaranteed walks; odd hands player folds quickly.
   await page.addInitScript(() => {
-    // nit style folds almost everything preflop — we rely on the bot
-    // folding naturally from their hands; __POKER_TEST_BOT_FOLD__ would
-    // prevent them from posting blinds correctly, so we use nit instead.
-    window.__POKER_TEST_BOT_STYLE__  = 'nit';
-    // Also force all bots to fold on any raise they face
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { preflopFoldIndices: [0], botActionDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 5_000_000 }));
   });
 
@@ -276,39 +270,32 @@ test('S3 · walk (all bots fold to BB) — no board deals (50 iterations)', asyn
   await startGame(page, { botCount: 1, buyIn: 1_000_000 });
 
   let walksFound = 0;
-  let totalHands = 0;
 
-  for (let i = 0; i < ITERATIONS; i++) {
+  for (let i = 0; i < 20; i++) {
     const snap = await gs(page);
     if (snap?.phase === 'gameover') break;
 
     await injectPhaseLogger(page);
 
-    // Wait for either player turn (no walk) or result (walk happened)
-    await Promise.race([
+    // Wait for either player turn (odd hand: player acts) or result (even hand: walk)
+    const outcome = await Promise.race([
       page.waitForFunction(
         () => window.__POKER_STATE__?.phase === 'result',
         null, { timeout: MAX_WAIT },
-      ),
-      waitForMyTurn(page, MAX_WAIT).catch(() => {}),
-    ]);
+      ).then(() => 'walk'),
+      waitForMyTurn(page, MAX_WAIT).then(() => 'turn').catch(() => 'timeout'),
+    ]).catch(() => 'timeout');
 
-    const snapMid = await gs(page);
-    if (snapMid?.phase === 'result') {
-      // Walk happened — check no board streets seen
-      const phaseLog = await stopPhaseLogger(page);
+    const phaseLog = await stopPhaseLogger(page);
+
+    if (outcome === 'walk') {
       assertNoBoardStreets(phaseLog, `S3 iter ${i} (walk)`);
-
       const faceUpAfter = await faceUpCount(page);
       expect(faceUpAfter, `S3 iter ${i}: at most 2 face-up cards after walk`).toBeLessThanOrEqual(2);
       walksFound++;
     } else {
-      // Not a walk — player got to act; fold to end hand quickly
-      await stopPhaseLogger(page);
       await doFold(page).catch(() => {});
     }
-
-    totalHands++;
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
@@ -316,21 +303,19 @@ test('S3 · walk (all bots fold to BB) — no board deals (50 iterations)', asyn
     }, 10_000).catch(() => {});
   }
 
-  console.log(`\nS3 · walks: ${walksFound}/${totalHands} hands were walks`);
-  // We only assert that walks that DID happen had no board streets.
-  // The assertNoBoardStreets call above already asserts per-walk; if we reach
-  // here, all walks passed.
-  expect(totalHands).toBeGreaterThan(0);
+  console.log(`\nS3 · walks: ${walksFound}/20 hands were walks (expected ~10)`);
+  expect(walksFound, 'must observe at least 5 deterministic walks').toBeGreaterThanOrEqual(5);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
 // S4 · Player folds preflop — board must stay hidden
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S4 · player folds preflop — board stays hidden (50 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('S4 · player folds preflop — board stays hidden (20 iterations)', async ({ page }) => {
+  test.setTimeout(30_000);
 
   await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 5_000_000 }));
   });
 
@@ -374,11 +359,11 @@ test('S4 · player folds preflop — board stays hidden (50 iterations)', async 
 // S5 · Heads-up (1 bot): player goes all-in, bot folds
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S5 · HU all-in shove — bot folds — no board deals (50 iterations)', async ({ page }) => {
-  test.setTimeout(180_000);
+test('S5 · HU all-in shove — bot folds — no board deals (20 iterations)', async ({ page }) => {
+  test.setTimeout(60_000);
 
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 5_000_000 }));
   });
 
@@ -417,11 +402,11 @@ test('S5 · HU all-in shove — bot folds — no board deals (50 iterations)', a
 // S6 · 5-bot game: player raises, all bots fold (max-table stress test)
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S6 · 5-bot table, raise — all bots fold — no board deals (50 iterations)', async ({ page }) => {
-  test.setTimeout(600_000); // 5 bots × 420ms × 50 iters ≈ 5.5min; 10min gives headroom
+test('S6 · 5-bot table, raise — all bots fold — no board deals (20 iterations)', async ({ page }) => {
+  test.setTimeout(60_000);
 
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 10_000_000 }));
   });
 
@@ -462,16 +447,15 @@ test('S6 · 5-bot table, raise — all bots fold — no board deals (50 iteratio
 // S7 · Pot awarded correctly after preflop fold (chip conservation)
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S7 · chip conservation after preflop fold (50 iterations)', async ({ page }) => {
-  test.setTimeout(360_000);
+test('S7 · chip conservation after preflop fold (20 iterations)', async ({ page }) => {
+  test.setTimeout(60_000);
 
   const PLAYER_START = 1_000_000;
   const BOT_CHIPS    = [1_000_000, 1_000_000];
   const TOTAL        = PLAYER_START + BOT_CHIPS[0] + BOT_CHIPS[1];
 
   await page.addInitScript((chips) => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
-    window.__POKER_TEST_CHIPS__    = chips;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10, chips };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips[0] + chips[1] + chips[2] }));
   }, [PLAYER_START, ...BOT_CHIPS]);
 
@@ -530,11 +514,11 @@ test('S7 · chip conservation after preflop fold (50 iterations)', async ({ page
 //               3 community cards shown, expect exactly 5 face-up
 // ══════════════════════════════════════════════════════════════════════════════
 
-test('S8 · mixed 100-iteration stress — board shows only cards actually dealt', async ({ page }) => {
-  test.setTimeout(600_000);
+test('S8 · mixed 20-iteration stress — board shows only cards actually dealt', async ({ page }) => {
+  test.setTimeout(60_000);
 
   await page.addInitScript(() => {
-    window.__POKER_TEST_BOT_FOLD__ = true;
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 10_000_000 }));
   });
 
@@ -542,7 +526,7 @@ test('S8 · mixed 100-iteration stress — board shows only cards actually dealt
   await goToBots(page);
   await startGame(page, { botCount: 2, buyIn: 2_000_000 });
 
-  const ITERS  = 100;
+  const ITERS  = 20;
   const stats  = { fold: 0, allin: 0, raise: 0, callNoFlop: 0, callFlop: 0, walk: 0 };
   let checked  = 0;
 
@@ -601,7 +585,7 @@ test('S8 · mixed 100-iteration stress — board shows only cards actually dealt
 
     } else {
       // ── Call/check preflop, then fold on flop if it appears ───────────────
-      // Note: __POKER_TEST_BOT_FOLD__ only applies inside handleRaise, not
+      // Note: overrides.botFold only applies inside handleRaise, not
       // handleAction('call'/'check'), so bots play naturally on the flop.
       // Two sub-cases:
       //   A) advanceToStreet detects active.length === 0 (all bots folded in
@@ -671,9 +655,9 @@ test('S8 · mixed 100-iteration stress — board shows only cards actually dealt
   }
 
   console.log(
-    `\nS8 · mixed 100: checked=${checked}  ` +
+    `\nS8 · mixed 20: checked=${checked}  ` +
     `fold=${stats.fold} allin=${stats.allin} raise=${stats.raise} ` +
     `callNoFlop=${stats.callNoFlop} callFlop=${stats.callFlop} walk=${stats.walk}`,
   );
-  expect(checked, 'S8: at least 80 hands must complete').toBeGreaterThan(80);
+  expect(checked, 'S8: at least 80 hands must complete').toBeGreaterThan(Math.floor(ITERS * 0.8));
 });

@@ -80,13 +80,11 @@ test('3W-01 · 3-way: Bot A calls → Bot B 3-bets → Bot A folds (re-prompt) �
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    // NEVER_BET keeps tableBet=BB(1000) after preflop — no bot open-raises.
-    window.__POKER_TEST_BOT_NEVER_BET__ = true;
-    // CALL ensures SB's preflop getOppRaiseResponse returns 'call' deterministically
-    // (SB faces BB's blind during botStreetAction preflop).
-    window.__POKER_TEST_BOT_CALL__ = true;
-    // Chip override for both bots.
-    window.__POKER_TEST_CHIPS__ = [500_000, 500_000];
+    window.__POKER_TEST_OVERRIDES__ = {
+      botNeverBet: true, // NEVER_BET keeps tableBet=BB(1000) after preflop — no bot open-raises.
+      botCall: true,     // CALL ensures SB's preflop getOppRaiseResponse returns 'call' deterministically
+      chips: [500_000, 500_000],
+    };
   });
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000 }));
@@ -104,8 +102,8 @@ test('3W-01 · 3-way: Bot A calls → Bot B 3-bets → Bot A folds (re-prompt) �
   //   [1] Bot B (BB) faces player's 3× raise → RAISE (3-bet to 9000)
   //   [2] Bot A re-prompted after Bot B's 3-bet → FOLD
   await page.evaluate(() => {
-    delete window.__POKER_TEST_BOT_CALL__;
-    window.__POKER_TEST_BOT_SEQ__ = ['call', 'raise', 'fold'];
+    delete window.__POKER_TEST_OVERRIDES__.botCall;
+    window.__POKER_TEST_OVERRIDES__.botSeq = ['call', 'raise', 'fold'];
   });
 
   // Player raises 3× (to 3×BB = 3000).
@@ -123,7 +121,7 @@ test('3W-01 · 3-way: Bot A calls → Bot B 3-bets → Bot A folds (re-prompt) �
 
   // ── Key assertion: action was reopened and Bot A's fold was processed ────────
   // If Bot A were skipped, only 2 SEQ entries would be consumed.
-  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_BOT_SEQ__?.length ?? -1);
+  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
   console.log(`  SEQ remaining: ${seqRemaining} (expected 0 → Bot A was re-prompted)`);
   expect(seqRemaining, 'all 3 SEQ entries consumed → Bot A was re-prompted').toBe(0);
 
@@ -164,9 +162,11 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    window.__POKER_TEST_BOT_NEVER_BET__ = true;
-    window.__POKER_TEST_BOT_CALL__ = true;
-    window.__POKER_TEST_CHIPS__ = [500_000, 500_000];
+    window.__POKER_TEST_OVERRIDES__ = {
+      botNeverBet: true,
+      botCall: true,
+      chips: [500_000, 500_000],
+    };
   });
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000 }));
@@ -183,8 +183,8 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
   //   [1] Bot B → RAISE (3-bet)
   //   [2] Bot A → CALL the 3-bet (re-prompted)
   await page.evaluate(() => {
-    delete window.__POKER_TEST_BOT_CALL__;
-    window.__POKER_TEST_BOT_SEQ__ = ['call', 'raise', 'call'];
+    delete window.__POKER_TEST_OVERRIDES__.botCall;
+    window.__POKER_TEST_OVERRIDES__.botSeq = ['call', 'raise', 'call'];
   });
 
   await openRaiseAndPick(page, '3×');
@@ -199,7 +199,7 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
   console.log(`  Bot B (BB/idx1): folded=${bots[1].folded}, streetBet=${bots[1].streetBet}, chips=${bots[1].chips}`);
 
   // ── Key assertion: Bot A was re-prompted and called ─────────────────────────
-  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_BOT_SEQ__?.length ?? -1);
+  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
   console.log(`  SEQ remaining: ${seqRemaining} (expected 0 → Bot A was re-prompted)`);
   expect(seqRemaining, 'all 3 SEQ entries consumed → Bot A was re-prompted').toBe(0);
 
