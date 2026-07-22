@@ -49,10 +49,6 @@ async function doCallOrCheck(page) {
   else await checkBtn.click();
 }
 
-async function waitForResult(page, timeout = 30_000) {
-  await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', timeout);
-}
-
 async function waitForHistory(page, minLen, timeout = 30_000) {
   await page.waitForFunction(
     (args) => {
@@ -137,8 +133,7 @@ test('HH-01 · showdown: action sequence, board, result, and bot hole cards reco
   await waitForMyTurn(page);
   await doCallOrCheck(page);                        // check river → showdown
 
-  // Wait for result + history save
-  await waitForResult(page);
+  // Wait for history save (localStorage write is the reliable gate, not React phase)
   await waitForHistory(page, 1);
 
   const history = await readHistory(page);
@@ -227,7 +222,6 @@ test('HH-02 · preflop fold: fold action recorded, no postflop actions, result w
   const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await foldBtn.click();
 
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   const history = await readHistory(page);
@@ -290,8 +284,7 @@ test('HH-03 · all-in runout: 5-card board recorded, player all-in action captur
   await expect(allInBtn).toBeVisible({ timeout: 5_000 });
   await allInBtn.click();
 
-  // Board runs out automatically (allInRunout effect) then result fires
-  await waitForResult(page, 25_000);
+  // Board runs out automatically (allInRunout effect); wait for history save
   await waitForHistory(page, 1);
 
   const history = await readHistory(page);
@@ -360,7 +353,6 @@ test('HH-04 · split pot: result.won is null when pot is split evenly', async ({
     await doCallOrCheck(page);
   }
 
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   const history = await readHistory(page);
@@ -495,7 +487,6 @@ test('HH-06 · persistence: hand history survives full page reload', async ({ pa
   const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await foldBtn.click();
 
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   // Record the first history entry before reload
@@ -554,7 +545,6 @@ test('HH-07 · grades: player action entries carry evaluateDecision grades', asy
   const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await foldBtn.click();
 
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   const history = await readHistory(page);
@@ -620,8 +610,7 @@ test('HH-08 · multi-action street: bot bet+call recorded as two distinct entrie
   await expect(allInBtn).toBeVisible({ timeout: 5_000 });
   await allInBtn.click();
 
-  // Both all-in → allInRunout auto-advances to result
-  await waitForResult(page, 20_000);
+  // Both all-in → allInRunout auto-advances to result; wait for history save
   await waitForHistory(page, 1);
 
   const history = await readHistory(page);

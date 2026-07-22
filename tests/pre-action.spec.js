@@ -36,15 +36,11 @@ async function startGame(page, { botCount = 2 } = {}) {
   await waitFor(page, () => window.__POKER_STATE__?.phase !== 'setup');
 }
 
-/** Wait until it is the player's turn (bots done, phase in STREETS). */
+/** Wait until it is the player's turn. Fold button enabled is the authoritative DOM signal. */
 async function waitForMyTurn(page, timeout = 20_000) {
-  await waitFor(page, () => {
-    const s = window.__POKER_STATE__;
-    return s && !s.botActing && ['preflop','flop','turn','river'].includes(s.phase);
-  }, timeout);
   await expect(
     page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
-  ).toBeEnabled({ timeout: 6_000 });
+  ).toBeEnabled({ timeout });
 }
 
 /** Call or check preflop — advances to the post-flop street where ALWAYS_BET fires. */

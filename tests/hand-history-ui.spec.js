@@ -38,10 +38,6 @@ async function waitForMyTurn(page, timeout = 30_000) {
   await expect(fold).toBeEnabled({ timeout });
 }
 
-async function waitForResult(page, timeout = 30_000) {
-  await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', timeout);
-}
-
 async function waitForHistory(page, minLen, timeout = 15_000) {
   await page.waitForFunction(
     (args) => {
@@ -166,7 +162,6 @@ test('UI-02 · detail view: action log text and inline grade badge', async ({ pa
   // Fold AA preflop — generates a graded fold action
   await waitForMyTurn(page);
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   // Open history, click the row to open detail
@@ -295,7 +290,6 @@ test('UI-05 · mobile 380px: panel opens, list visible, action buttons not block
   // Play one hand
   await waitForMyTurn(page);
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   // Advance to next hand
@@ -363,7 +357,6 @@ test('UI-04 · empty state and clear-history flow', async ({ page }) => {
   // 4b: Play one hand
   await waitForMyTurn(page);
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-  await waitForResult(page);
   await waitForHistory(page, 1);
 
   // 4c: Open panel → 1 row visible
