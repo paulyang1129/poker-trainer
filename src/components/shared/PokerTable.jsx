@@ -75,7 +75,7 @@ export default function PokerTable({
         </div>
       )}
       {oppBetAnim && (
-        <div style={{ position: 'absolute', left: '50%', top: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+        <div data-testid="opp-bet-anim" style={{ position: 'absolute', left: '50%', top: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
           <div key={oppBetAnim.id} style={{ animation: 'chip-arc-opp var(--dur-chip) var(--ease-out-soft) both' }}>
             <TableBet amount={oppBetAnim.amount} />
           </div>

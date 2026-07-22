@@ -257,14 +257,17 @@ export default function BotPractice() {
     // doesn't linger frozen on the table when the next street starts.
     setTimeout(() => setPlayerBetAnim(null), 380);
   };
-  const triggerBotBet = (amount) => {
+  const triggerBotBet = (amount, botId) => {
+    if ((window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY) < 100) return;
     const { rim, ins } = chipColorFor(amount);
-    setBotBetAnim({ id: Date.now() + 1, rim, ins, amount });
-    setTimeout(() => setBotBetAnim(null), 950);
+    const id = Date.now() + 1;
+    setBotBetAnim({ id, botId, rim, ins, amount });
+    setTimeout(() => setBotBetAnim(cur => (cur?.id === id ? null : cur)), 820);
   };
 
   // Snapshot the current bet stacks before clearing state so they can animate toward pot.
   const captureOutgoingBets = (currentBots) => {
+    setBotBetAnim(null);
     const { topRow, leftBot, rightBot } = getBotArrangement(currentBots);
     const hasSideBots  = leftBot !== null || rightBot !== null;
     const xPositions   = hasSideBots
@@ -305,11 +308,13 @@ export default function BotPractice() {
     const timer = setTimeout(() => {
       const prevBots = idx === 0 ? initBots : steps[idx - 1];
       const curBots  = steps[idx];
-      let betDelta   = 0;
+      let betDelta = 0;
+      let bettingBotId = null;
       for (let i = 0; i < curBots.length; i++) {
-        if (curBots[i].streetBet > prevBots[i].streetBet) betDelta += curBots[i].streetBet - prevBots[i].streetBet;
+        const delta = curBots[i].streetBet - prevBots[i].streetBet;
+        if (delta > 0) { betDelta += delta; if (bettingBotId == null) bettingBotId = curBots[i].id; }
       }
-      if (betDelta > 0) triggerBotBet(betDelta);
+      if (betDelta > 0) triggerBotBet(betDelta, bettingBotId);
       setBots(curBots);
       // Keep tableBet current during animation so the pre-action overlay shows the right call amount.
       const runningMax = curBots.reduce((m, b) => b.folded ? m : Math.max(m, b.streetBet), 0);
@@ -545,6 +550,7 @@ export default function BotPractice() {
     setResult(null);
     setChipFlash(null);
     setOutgoingBets(null);
+    setBotBetAnim(null);
     setHeroFolding(false);
     setPlayerActedThisStreet(false);
     setRaiseLocked(false);
@@ -602,8 +608,9 @@ export default function BotPractice() {
     let updatedBots    = finalBots.map(b => ({ ...b, streetBet: 0 }));
     let message, sub, won;
     const startChips = handStartChipsRef.current;
-    // Cancel any in-flight player bet animation when the hand ends.
+    // Cancel any in-flight bet animations when the hand ends.
     if (playerFolded) setPlayerBetAnim(null);
+    setBotBetAnim(null);
 
     // Build side pots from each participant's total investment for this hand.
     const playerInv  = startChips - finalPlayerChips;
@@ -1011,6 +1018,7 @@ export default function BotPractice() {
       revealed, result, botActing, preAction,
       streetRaiseCount, isRaiseLocked,
       playerBetAnim,
+      botBetAnim: botBetAnim ? { id: botBetAnim.id, botId: botBetAnim.botId } : null,
       outgoingBets: outgoingBets ? { id: outgoingBets.id, playerBet: outgoingBets.playerBet, botBetIds: outgoingBets.botBets.map(b => b.id) } : null,
       bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
       handStartChips: handStartChipsRef.current,
@@ -1319,26 +1327,26 @@ export default function BotPractice() {
           flex={true}
           pot={collectedPot > 0 && !isResult ? collectedPot : 0}
           playerBetAnim={playerBetAnim}
-          oppBetAnim={null}
+          oppBetAnim={botBetAnim}
           potWinAnim={potWinAnim}
         >
-          {/* Per-bot chip stacks on the felt */}
+          {/* Per-bot chip stacks on the felt — suppressed while that bot's animation is in flight */}
           {!isResult && topRow.map((bot, i) =>
-            bot.streetBet > 0 ? (
-              <div key={`chip-${bot.id}`} data-testid={`bet-chip-${bot.id}`} className="absolute"
+            bot.streetBet > 0 && bot.id !== botBetAnim?.botId ? (
+              <div key={`chip-${dealKey}-${bot.id}`} data-testid={`bet-chip-${bot.id}`} className="absolute chip-post"
                 style={{ left: topXPositions[i], top: 12, transform: 'translateX(-50%)' }}
               >
                 <ChipStack amount={bot.streetBet} size="sm" />
               </div>
             ) : null
           )}
-          {!isResult && leftBot && leftBot.streetBet > 0 && (
-            <div data-testid={`bet-chip-${leftBot.id}`} className="absolute" style={{ left: '7%', top: 12 }}>
+          {!isResult && leftBot && leftBot.streetBet > 0 && leftBot.id !== botBetAnim?.botId && (
+            <div key={`chip-${dealKey}-${leftBot.id}`} data-testid={`bet-chip-${leftBot.id}`} className="absolute chip-post" style={{ left: '7%', top: 12 }}>
               <ChipStack amount={leftBot.streetBet} size="sm" />
             </div>
           )}
-          {!isResult && rightBot && rightBot.streetBet > 0 && (
-            <div data-testid={`bet-chip-${rightBot.id}`} className="absolute" style={{ right: '7%', top: 12 }}>
+          {!isResult && rightBot && rightBot.streetBet > 0 && rightBot.id !== botBetAnim?.botId && (
+            <div key={`chip-${dealKey}-${rightBot.id}`} data-testid={`bet-chip-${rightBot.id}`} className="absolute chip-post" style={{ right: '7%', top: 12 }}>
               <ChipStack amount={rightBot.streetBet} size="sm" />
             </div>
           )}
@@ -1354,7 +1362,7 @@ export default function BotPractice() {
 
           {/* Player street bet — hidden while the bet ghost is mid-flight to avoid duplication */}
           {!isResult && playerStreetBet > 0 && !playerBetAnim && (
-            <div data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
+            <div key={`chip-${dealKey}-player`} data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2 chip-post" style={{ bottom: 14 }}>
               <TableBet amount={playerStreetBet} />
             </div>
           )}

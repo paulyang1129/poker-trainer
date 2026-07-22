@@ -231,3 +231,89 @@ test('RT-03 · hand-to-hand transition at real 600ms delay — no chip artifacts
   expect(ns.result,        'RT-03: result must be null in new deal').toBeNull();
   await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
 });
+
+// ─── RT-04: Full hand with 2 bots at real timing — no animation elements survive ─
+//
+// 2-bot game at production timing (no overrides) so sequential bot animations fire.
+// At every street boundary: opp-bet-anim, player-bet-anim, and all bet-chip-{id}
+// elements must be absent (they're cleared by captureOutgoingBets/advanceToStreet).
+// This exercises the botBetAnim id-guard path (bots bet at ~420ms apart) and
+// verifies no chip elements orphan across the street or hand boundary.
+
+test('RT-04 · 2-bot hand at real timing — no animation elements survive street/hand boundary @realtime', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botCall: true }; // all bots call → reaches showdown
+  });
+  await goToBots(page);
+  await startGame(page, 2); // 2 bots → sequential animations when they both act
+
+  async function assertNoAnimElements(label) {
+    await expect(page.locator('[data-testid="opp-bet-anim"]')).not.toBeAttached({ timeout: 500 });
+    await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
+    const cs = await gs(page);
+    expect(cs.botBetAnim,   `${label}: botBetAnim`).toBeNull();
+    expect(cs.playerBetAnim, `${label}: playerBetAnim`).toBeNull();
+    for (const bot of cs.bots) {
+      expect(bot.streetBet, `${label}: bot ${bot.name} streetBet at street start`).toBe(0);
+      await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).not.toBeAttached({ timeout: 200 });
+    }
+  }
+
+  // ── Preflop ──
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+  await doCallOrCheck(page);
+
+  // ── Flop boundary ──
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'flop' || s?.phase === 'result';
+  }, 20_000);
+  let s = await gs(page);
+  if (s.phase === 'result') return;
+  expect(s.phase).toBe('flop');
+  // Poll until playerBetAnim and botBetAnim are both clear (380ms / 820ms timers)
+  await waitFor(page, () => !window.__POKER_STATE__?.playerBetAnim && !window.__POKER_STATE__?.botBetAnim, 3_000);
+  await assertNoAnimElements('RT-04 flop');
+
+  await waitForMyTurn(page, 20_000);
+  await doCallOrCheck(page);
+
+  // ── Turn boundary ──
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'turn' || s?.phase === 'result';
+  }, 20_000);
+  s = await gs(page);
+  if (s.phase === 'result') return;
+  expect(s.phase).toBe('turn');
+  await waitFor(page, () => !window.__POKER_STATE__?.playerBetAnim && !window.__POKER_STATE__?.botBetAnim, 3_000);
+  await assertNoAnimElements('RT-04 turn');
+
+  await waitForMyTurn(page, 20_000);
+  await doCallOrCheck(page);
+
+  // ── River boundary ──
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'river' || s?.phase === 'result';
+  }, 20_000);
+  s = await gs(page);
+  if (s.phase === 'result') return;
+  expect(s.phase).toBe('river');
+  await waitFor(page, () => !window.__POKER_STATE__?.playerBetAnim && !window.__POKER_STATE__?.botBetAnim, 3_000);
+  await assertNoAnimElements('RT-04 river');
+
+  await waitForMyTurn(page, 20_000);
+  await doCallOrCheck(page);
+
+  // ── Result boundary ──
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', 15_000);
+  await waitFor(page, () => !window.__POKER_STATE__?.potWinAnim, 2_000);
+  const rs = await gs(page);
+  expect(rs.botBetAnim,    'RT-04 result: botBetAnim').toBeNull();
+  expect(rs.playerBetAnim, 'RT-04 result: playerBetAnim').toBeNull();
+  await expect(page.locator('[data-testid="opp-bet-anim"]')).not.toBeAttached({ timeout: 200 });
+  await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
+});

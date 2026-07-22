@@ -241,6 +241,23 @@ body {
 .chip-flash-win  { animation: chip-count-win  1s var(--ease-out-soft) both; }
 .chip-flash-lose { animation: chip-count-lose 1s var(--ease-out-soft) both; }
 
+/* Blind-post / static chip appear — fires on every DOM mount of a bet-chip element */
+@keyframes chip-post {
+  from { transform: translateY(-6px) scale(0.88); opacity: 0; }
+  to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+.chip-post { animation: chip-post 0.18s var(--ease-out-soft) both; }
+
+/* Reduced motion: skip all chip movement animations */
+@media (prefers-reduced-motion: reduce) {
+  .chip-fly-player, .chip-fly-opp,
+  .chip-fly-pot-player, .chip-fly-pot-opp,
+  .chip-collect-up, .chip-collect-down,
+  .chip-collect-from-left, .chip-collect-from-right,
+  .chip-flash-win, .chip-flash-lose,
+  .chip-post { animation: none; }
+}
+
 /* ── Opponent thinking dots ───────────────────────────────────────────────── */
 @keyframes opp-dot-pulse {
   0%, 80%, 100% { transform: scale(0.6); opacity: 0.3; }

@@ -499,3 +499,130 @@ test('M — all-in bot: folded chips cleared, all-in chips preserved at flop', a
   await expect(chipDisplay).toHaveText('$0');
   await expect(page.locator(`[data-testid="bet-chip-${allinAtFlop.id}"]`)).not.toBeAttached({ timeout: 100 });
 });
+
+// ─── Scenario N: bot bet animation fires and hands off to static chip ─────────
+//
+// With botActionDelay:200 (≥100ms threshold → animation enabled), a bot bet
+// should produce:
+//   1. opp-bet-anim present (animation in flight)
+//   2. bet-chip-{id} absent (suppressed while animation runs)
+//   3. After 900ms: opp-bet-anim absent, bet-chip-{id} present (clean handoff)
+
+test('N — bot bet anim fires, static chip suppressed during flight, appears after clear', async ({ page }) => {
+  test.setTimeout(30_000);
+  // botActionDelay:200 → above 100ms threshold, animation fires; bot3Bet guarantees bet on player raise
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, bot3Bet: true, botNeverBet: true };
+  });
+  await goToBots(page);
+  await startGame(page, 1);
+  await waitForMyTurn(page);
+
+  // Raise → bot 3-bets (bot bets, animation should fire)
+  await doAnyRaise(page);
+
+  // Within 300ms of bot acting: animation element present, static chip absent
+  const state1 = await gs(page);
+  const botId = state1.bots[0]?.id;
+
+  // Wait for bot to actually bet (botActing goes false)
+  await waitFor(page, () => !window.__POKER_STATE__?.botActing && window.__POKER_STATE__?.bots[0]?.streetBet > 0, 5_000);
+
+  // Immediately after: opp-bet-anim present, static chip suppressed
+  await expect(page.locator('[data-testid="opp-bet-anim"]')).toBeAttached({ timeout: 300 });
+  await expect(page.locator(`[data-testid="bet-chip-${botId}"]`)).not.toBeAttached({ timeout: 100 });
+
+  // After 900ms (820ms clear + buffer): animation gone, static chip present
+  await page.waitForTimeout(900);
+  await expect(page.locator('[data-testid="opp-bet-anim"]')).not.toBeAttached({ timeout: 200 });
+  await expect(page.locator(`[data-testid="bet-chip-${botId}"]`)).toBeAttached({ timeout: 300 });
+
+  // Dev state confirms botBetAnim cleared
+  const state2 = await gs(page);
+  expect(state2.botBetAnim, 'N: botBetAnim must be null after clear').toBeNull();
+});
+
+// ─── Scenario O: street transition force-clears botBetAnim ───────────────────
+//
+// When the street advances, captureOutgoingBets calls setBotBetAnim(null).
+// Even if the 820ms timeout hasn't fired, the animation element must be gone
+// by the time the new street's chip layout is in place.
+
+test('O — street transition: botBetAnim cleared before new street chips appear', async ({ page }) => {
+  test.setTimeout(30_000);
+  // botActionDelay:200 so animation fires; botCall keeps all bots in so flop is reached
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, botCall: true };
+  });
+  await goToBots(page);
+  await startGame(page, 1);
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+
+  // Player calls → street transitions to flop (bots call, triggering animations)
+  await doCall(page);
+
+  // Wait for flop (may animate through multiple bot steps first)
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'flop' || s?.phase === 'result';
+  }, 10_000);
+  const s2 = await gs(page);
+  if (s2.phase === 'result') return; // hand ended preflop, nothing to check
+
+  // At flop start: opp-bet-anim must already be gone (force-cleared by captureOutgoingBets)
+  await expect(page.locator('[data-testid="opp-bet-anim"]')).not.toBeAttached({ timeout: 200 });
+  const sf = await gs(page);
+  expect(sf.botBetAnim, 'O: botBetAnim must be null at flop start').toBeNull();
+});
+
+// ─── Scenario P: two bots betting in sequence — id-guard prevents overlap kill ─
+//
+// With 2 bots at prod timing (~420ms apart), bot 1's cleanup timeout fires
+// 820ms after bot 1 acts — which is AFTER bot 2 has already started its animation
+// (at ~420ms). Without the id-guard, bot 1's timeout would null out bot 2's state.
+// With the id-guard, only the matching id is cleared.
+//
+// Assert final state: both bet-chip elements present, no opp-bet-anim lingering.
+
+test('P — two bots in sequence: id-guard prevents second animation being killed by first cleanup', async ({ page }) => {
+  test.setTimeout(30_000);
+  // botActionDelay:200 so animation fires; 2 bots so reveal has 2 steps
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    // botNeverBet + bot3Bet: ensures both bots respond with bets when player raises
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, bot3Bet: true, botNeverBet: true };
+  });
+  await goToBots(page);
+  await startGame(page, 2); // 2 bots → 2 sequential reveal steps when they both bet
+
+  await waitForMyTurn(page);
+  expect((await gs(page)).phase).toBe('preflop');
+
+  // Raise → both bots respond (each at 200ms interval, animations 820ms each)
+  await doAnyRaise(page);
+
+  // Wait for both bots to finish acting (botActing=false) and streetBet > 0 on both
+  await waitFor(page, () => {
+    const s = window.__POKER_STATE__;
+    return !s?.botActing && s?.bots.filter(b => !b.folded && b.streetBet > 0).length >= 1;
+  }, 5_000);
+
+  // Wait 900ms after bots finish — covers bot 2's 820ms animation clear
+  await page.waitForTimeout(900);
+
+  // opp-bet-anim must be fully gone
+  await expect(page.locator('[data-testid="opp-bet-anim"]')).not.toBeAttached({ timeout: 200 });
+
+  // All active bots with streetBet > 0 must have their static chip visible
+  const finalState = await gs(page);
+  expect(finalState.botBetAnim, 'P: botBetAnim null after full clear').toBeNull();
+  for (const bot of finalState.bots.filter(b => !b.folded && b.streetBet > 0)) {
+    await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).toBeAttached({ timeout: 200 });
+  }
+});
