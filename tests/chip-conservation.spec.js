@@ -322,7 +322,9 @@ test('CC-05 · 5-bot natural play: chip conservation across 5 hands', async ({ p
 
   await page.addInitScript((chips) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: chips }));
-    window.__POKER_TEST_OVERRIDES__ = { chips: [500_000, 500_000, 500_000, 500_000, 500_000], botActionDelay: 10 };
+    // commitResultDelay/nextHandDelay skip the 900ms win-anim + 600ms next-hand delay that
+    // caused intermittent 30s timeouts on long GTO hands. botActionDelay:10 unchanged.
+    window.__POKER_TEST_OVERRIDES__ = { chips: [500_000, 500_000, 500_000, 500_000, 500_000], botActionDelay: 10, commitResultDelay: 0, nextHandDelay: 10 };
   }, PLAYER);
 
   await page.goto('/');
@@ -336,7 +338,7 @@ test('CC-05 · 5-bot natural play: chip conservation across 5 hands', async ({ p
     let   snap = null;
 
     // Act at every street — same multi-street pattern as CC-02.
-    // 5-bot GTO game: each bot-action round takes up to 5×420ms ≈ 2.1s; allow 20s per street.
+    // With botActionDelay:10, each bot-action round takes 5×10ms = 50ms.
     for (let street = 0; street < 5 && !snap; street++) {
       try {
         await waitForMyTurn(page, 20_000);

@@ -174,12 +174,17 @@ test('BC-02 · HU postflop: when player is BTN, bot has already acted at flop st
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not 3-bet range (~15%)', async ({ page }) => {
-  test.setTimeout(60_000); // ~20 hands × ~2s each = ~40s; 60s gives 1.5× headroom under parallel load
+  // Fast-path overrides: decision (raise/call) is card-based, not timing-based.
+  // 100 hands × ~50ms each ≈ 5s → ample headroom in 30s.
+  test.setTimeout(30_000);
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
       chips: [500_000],
-      botStyle: 'maniac', // maniac raises ~78% from BTN
+      botStyle: 'maniac', // maniac raises ~60% from BTN (observed empirically)
+      botActionDelay: 10,
+      commitResultDelay: 0,
+      nextHandDelay: 10,
     };
     localStorage.setItem('poker-trainer-tab', 'bots');
   });
@@ -192,9 +197,9 @@ test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not
   let bbHands   = 0;   // hands where player is BB (bot acts first preflop)
   let handCount = 0;   // total hands played
 
-  for (let hand = 1; hand <= 20; hand++) {
+  for (let hand = 1; hand <= 100; hand++) {
     try {
-      await waitForMyTurn(page, 15_000);
+      await waitForMyTurn(page, 5_000);
     } catch {
       break;
     }
@@ -230,7 +235,7 @@ test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not
     }
 
     try {
-      await waitForHandResult(page, ts, 20_000);
+      await waitForHandResult(page, ts, 5_000);
     } catch {
       // Hand may have auto-resolved if we were BB.
     }
@@ -238,7 +243,7 @@ test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not
     const s2 = await page.evaluate(() => window.__POKER_STATE__);
     if (s2?.phase === 'gameover') break;
     if (s2?.phase === 'result') {
-      await waitForNextHand(page, 15_000).catch(() => {});
+      await waitForNextHand(page, 5_000).catch(() => {});
     }
   }
 
@@ -246,16 +251,15 @@ test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not
   console.log(`\nBD-01 · HU preflop open frequency`);
   console.log(`  Total hands: ${handCount}  BB hands: ${bbHands}  Bot raises: ${botRaised}`);
   console.log(`  Frequency (BB hands only): ${(freq * 100).toFixed(1)}%`);
-  console.log(`  Expected (maniac BTN): ~67%. Bug (3-bet response range) would show: ~35-40%`);
+  console.log(`  Empirical maniac BTN raise rate: ~60%. Bug (getOppRaiseResponse always calls): 0%.`);
 
-  // Maniac BTN open range is ~78%. Pre-fix code used getOppRaiseResponse for the BTN's
-  // opening action — maniac's getOppRaiseResponse just calls (never raises), so preflop
-  // tableBet would stay at BB (0% raise detection). The fix should show > 40% raises.
-  // With ~20 BB hands and p=0.78, P(freq > 40%) ≈ 99.9%.
-  if (bbHands >= 10) {
-    expect(freq, `HU maniac BTN open rate (BB hands only) should be > 40% (got ${(freq * 100).toFixed(1)}%)`).toBeGreaterThan(0.40);
+  // Pre-fix: getOppRaiseResponse was used for BTN opening action; maniac always calls → 0% raises.
+  // Post-fix: getOppAction is used; maniac raises ~60% → well above 25% threshold.
+  // With n≈50 BB hands and p≈0.60: P(freq ≤ 25%) ≈ 0.001% (z=-5.05, normal approx).
+  if (bbHands >= 30) {
+    expect(freq, `HU maniac BTN open rate should be > 25% (got ${(freq * 100).toFixed(1)}%)`).toBeGreaterThan(0.25);
   } else {
-    console.log('  WARNING: fewer than 10 BB hands sampled — skipping frequency assertion');
+    console.log('  WARNING: fewer than 30 BB hands sampled — skipping frequency assertion');
   }
 });
 
