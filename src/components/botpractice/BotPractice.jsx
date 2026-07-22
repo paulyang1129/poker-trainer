@@ -15,6 +15,12 @@ import { createDeck, getBoardAtStreet } from '../../lib/gtoLogic';
 import { evaluateBestHand } from '../../lib/handEvaluator';
 import { HERO_AVATAR } from '../../lib/poker/theme';
 import { loadBotChips, saveBotChips } from '../../lib/storage';
+import {
+  initHandRecord, recordAction, recordBotDiff,
+  finalizeHandRecord, saveHandToHistory,
+} from '../../lib/handHistory';
+import { evaluateDecision } from '../../lib/decisionAnalyzer';
+import HandHistoryPanel from './HandHistoryPanel';
 
 const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
 const STREET_RAISE_CAP = 4; // max aggressive actions per street; prevents unbounded re-raise loops
@@ -204,6 +210,7 @@ export default function BotPractice() {
   const [playerStreetBet, setPlayerStreetBet] = useState(0);
   const [dealKey, setDealKey]                 = useState(0);
   const [showRaiseMenu, setShowRaiseMenu]     = useState(false);
+  const [showHistory,  setShowHistory]        = useState(false);
   const [result, setResult]                   = useState(null);
   const [chipFlash, setChipFlash]             = useState(null);
   const [revealed, setRevealed]               = useState(false);
@@ -238,6 +245,8 @@ export default function BotPractice() {
   const playerPositionRef    = useRef(null);  // player's position name for the current hand
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
+  const handNumRef         = useRef(0);  // monotonic hand counter (1-based)
+  const handRecordRef      = useRef(null); // in-flight hand history record; null between hands
   const [buyIn, setBuyIn]  = useState(() => Math.max(TABLE_MIN, loadBotChips().player));
   const [buyInText, setBuyInText] = useState(() => Math.max(TABLE_MIN, loadBotChips().player).toLocaleString());
 
@@ -413,6 +422,7 @@ export default function BotPractice() {
     if (actFirst) return; // player acts first — caller sets up phase, bots respond later
 
     const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(nextStreet, resetBots, board, newPot);
+    try { recordBotDiff(handRecordRef.current, resetBots, finalBots, nextStreet); } catch {}
     const active = finalBots.filter(b => !b.folded);
 
     if (active.length === 0) {
@@ -496,7 +506,28 @@ export default function BotPractice() {
     // Use the actual maximum blind as the initial table bet (not the declared BIG_BLIND),
     // so short-stack all-in blinds don't inflate the calling price.
     const actualMaxBlind = Math.max(playerBlind, ...freshBots.map(b => b.streetBet), 0);
+
+    // Initialize hand history record for this hand (read-only capture; game always continues).
+    try {
+      handNumRef.current++;
+      handRecordRef.current = initHandRecord({
+        handNum:        handNumRef.current,
+        timestamp:      Date.now(),
+        playerPosition: playerPositionRef.current,
+        blinds:         { sb: SMALL_BLIND, bb: BIG_BLIND },
+        startingStacks: { player: currentPlayerChips, bots: freshBots.map(b => ({ id: b.id, name: b.name, chips: b.handStartChips })) },
+        playerHoleCards: pCards,
+      });
+      if (playerBlind > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'blind', amount: playerBlind, street: 'preflop' });
+      freshBots.forEach(b => {
+        if ((b.streetBet || 0) > 0) recordAction(handRecordRef.current, { actor: String(b.id), action: 'blind', amount: b.streetBet, street: 'preflop' });
+      });
+    } catch {}
+
     const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction('preflop', freshBots, [], startPot, actualMaxBlind);
+
+    // Record preflop bot actions (changesOnly skips the BB who wasn't given an explicit option).
+    try { recordBotDiff(handRecordRef.current, freshBots, finalBots, 'preflop', { changesOnly: true, initialMax: actualMaxBlind }); } catch {}
     const activePre = finalBots.filter(b => !b.folded);
 
     setPlayerChips(newPlayerChips);
@@ -533,6 +564,14 @@ export default function BotPractice() {
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
         setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
         setResultBoardStreet('preflop');
+        try {
+          const hRec = handRecordRef.current;
+          if (hRec) {
+            finalizeHandRecord(hRec, { pot: gainedPot, won: true, message: `All folded! +${fmt(gainedPot)}`, playerNet: gainedPot - playerBlind, handName: null, revealedBots: [], board: community });
+            saveHandToHistory(hRec);
+            handRecordRef.current = null;
+          }
+        } catch {}
         setResult({ message: `All folded! +${fmt(gainedPot)}`, sub: '', won: true });
         setChipFlash('win');
         setPhase('result');
@@ -645,6 +684,25 @@ export default function BotPractice() {
       setResult({ message, sub, won });
       setChipFlash(won === true ? 'win' : won === false ? 'lose' : null);
       setPhase('result');
+      try {
+        const hRec = handRecordRef.current;
+        if (hRec) {
+          const hn = (won === true && !playerFolded && activeBots.length > 0)
+            ? (evaluateBestHand([...pCards, ...board])?.name || null)
+            : null;
+          finalizeHandRecord(hRec, {
+            pot:          finalPot,
+            won,
+            message,
+            playerNet:    newPlayerChips - startChips,
+            handName:     hn,
+            revealedBots: (!playerFolded && activeBots.length > 0) ? activeBots : [],
+            board,
+          });
+          saveHandToHistory(hRec);
+          handRecordRef.current = null;
+        }
+      } catch {}
     };
 
     const _commitMs = window.__POKER_TEST_OVERRIDES__?.commitResultDelay;
@@ -713,7 +771,18 @@ export default function BotPractice() {
     let newPot         = pot;
     let currentBots    = bots;
 
+    const _actionBoard = getBoardAtStreet(fullBoard, phase);
+    const _gradeCtx    = { pot, toCall };
+
     if (action === 'fold') {
+      try {
+        let _grade = null;
+        try {
+          const _r = evaluateDecision(phase, 'fold', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+        } catch {}
+        recordAction(handRecordRef.current, { actor: 'player', action: 'fold', amount: 0, street: phase, grade: _grade });
+      } catch {}
       doEndHand(true, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
       return;
     }
@@ -722,6 +791,14 @@ export default function BotPractice() {
       triggerPlayerBet(actual);
       newPlayerChips -= actual;
       newPot         += actual;
+      try {
+        let _grade = null;
+        try {
+          const _r = evaluateDecision(phase, 'call', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+        } catch {}
+        recordAction(handRecordRef.current, { actor: 'player', action: 'call', amount: actual, street: phase, grade: _grade });
+      } catch {}
 
       // BUG B FIX: when player calls all-in for less than the current bet, only refund
       // the uncontested excess — the portion above the second-highest participant's
@@ -745,6 +822,17 @@ export default function BotPractice() {
       }
     }
 
+    if (action === 'check') {
+      try {
+        let _grade = null;
+        try {
+          const _r = evaluateDecision(phase, 'check', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+        } catch {}
+        recordAction(handRecordRef.current, { actor: 'player', action: 'check', amount: 0, street: phase, grade: _grade });
+      } catch {}
+    }
+
     setPlayerActedThisStreet(true);
 
     // BUG C FIX: in HU when player is BB, player acts first postflop.
@@ -756,6 +844,7 @@ export default function BotPractice() {
       if (!activeBotsCurrent.every(b => b.chips <= 0)) {
         const board = getBoardAtStreet(fullBoard, phase);
         const { updatedBots: finalBots, tableBet: tBet, potAdded } = botStreetAction(phase, currentBots, board, newPot);
+        try { recordBotDiff(handRecordRef.current, currentBots, finalBots, phase); } catch {}
         const activeAfter = finalBots.filter(b => !b.folded);
         const isLast      = streetIdx === STREETS.length - 1;
 
@@ -798,6 +887,16 @@ export default function BotPractice() {
     triggerPlayerBet(extra);
     let finalPlayerChips  = playerChips - extra;
     let runningPot        = pot + extra;
+    try {
+      const currentToCall = Math.max(0, tableBet - playerStreetBet);
+      const playerRaiseAction = finalPlayerChips === 0 ? 'all-in' : (currentToCall === 0 ? 'bet' : 'raise');
+      let _grade = null;
+      try {
+        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall });
+        _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+      } catch {}
+      recordAction(handRecordRef.current, { actor: 'player', action: playerRaiseAction, amount: extra, street: phase, grade: _grade });
+    } catch {}
     let effectiveTableBet = raiseTotal; // highest bet after player + all bot responses
     let raiseCount        = streetRaiseCount + 1; // count the player's raise
 
@@ -858,6 +957,7 @@ export default function BotPractice() {
       // A bot raised above the player's bet — give the player another action on this street.
       setTableBet(effectiveTableBet);
       setPlayerChips(finalPlayerChips);
+      try { recordBotDiff(handRecordRef.current, bots, updatedBots, phase, { changesOnly: true, initialMax: raiseTotal }); } catch {}
       animateBots(bots, updatedBots, () => {
         setPot(runningPot);
       });
@@ -884,6 +984,7 @@ export default function BotPractice() {
     setTableBet(raiseTotal);
     setPlayerChips(finalPlayerChips);
 
+    try { recordBotDiff(handRecordRef.current, bots, updatedBots, phase, { changesOnly: true, initialMax: raiseTotal }); } catch {}
     animateBots(bots, updatedBots, () => {
       if (isLast || stillActive.length === 0) {
         doEndHand(false, finalPot, finalPlayerChips, updatedBots, fullBoard, playerHoleCards);
@@ -1144,12 +1245,22 @@ export default function BotPractice() {
         <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
           {!isResult ? STREET_LABEL[phase] : ''}
         </span>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {!isResult && (
             <span className="text-[10px] text-gray-600">
               {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
+          <button
+            data-testid="history-btn"
+            onClick={() => setShowHistory(true)}
+            className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
+            style={{ color: '#666', borderColor: '#2a2a32', background: 'transparent' }}
+            onMouseEnter={e => { e.currentTarget.style.color = '#c6a128'; e.currentTarget.style.borderColor = 'rgba(198,161,40,0.4)'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#666'; e.currentTarget.style.borderColor = '#2a2a32'; }}
+          >
+            ≡ History
+          </button>
           <button
             onClick={handleLeave}
             className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
@@ -1345,6 +1456,7 @@ export default function BotPractice() {
           </div>
         )
       )}
+      <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
     </div>
   );
 }

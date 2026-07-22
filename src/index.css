@@ -97,6 +97,12 @@ body {
   );
 }
 
+/* ── Hand History panel slide-up ─────────────────────────────────────────── */
+@keyframes slide-up {
+  from { transform: translateY(100%); opacity: 0.6; }
+  to   { transform: translateY(0);    opacity: 1;   }
+}
+
 /* ── Raise popup / range-grid expand ──────────────────────────────────────── */
 @keyframes raise-popup {
   from { opacity: 0; transform: translateY(10px); }
