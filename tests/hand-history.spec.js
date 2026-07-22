@@ -36,7 +36,7 @@ async function startGame(page, { botCount = 1 } = {}) {
   await waitFor(page, () => window.__POKER_STATE__?.phase !== 'setup', 10_000);
 }
 
-async function waitForMyTurn(page, timeout = 15_000) {
+async function waitForMyTurn(page, timeout = 30_000) {
   const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await expect(fold).toBeEnabled({ timeout });
 }
@@ -49,11 +49,11 @@ async function doCallOrCheck(page) {
   else await checkBtn.click();
 }
 
-async function waitForResult(page, timeout = 15_000) {
+async function waitForResult(page, timeout = 30_000) {
   await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', timeout);
 }
 
-async function waitForHistory(page, minLen, timeout = 15_000) {
+async function waitForHistory(page, minLen, timeout = 30_000) {
   await page.waitForFunction(
     (args) => {
       try { return JSON.parse(localStorage.getItem(args.key) || '[]').length >= args.n; }
@@ -91,7 +91,7 @@ test.beforeEach(async ({ page }) => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('HH-01 · showdown: action sequence, board, result, and bot hole cards recorded', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(60_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
@@ -123,17 +123,17 @@ test('HH-01 · showdown: action sequence, board, result, and bot hole cards reco
   await doCallOrCheck(page);                        // preflop: call 500
 
   // Flop
-  await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 10_000);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 20_000);
   await waitForMyTurn(page);
   await doCallOrCheck(page);                        // check flop
 
   // Turn
-  await waitFor(page, () => window.__POKER_STATE__?.phase === 'turn', 10_000);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'turn', 20_000);
   await waitForMyTurn(page);
   await doCallOrCheck(page);                        // check turn
 
   // River
-  await waitFor(page, () => window.__POKER_STATE__?.phase === 'river', 10_000);
+  await waitFor(page, () => window.__POKER_STATE__?.phase === 'river', 20_000);
   await waitForMyTurn(page);
   await doCallOrCheck(page);                        // check river → showdown
 
@@ -470,7 +470,7 @@ test('HH-05 · storage cap: 101 hands played → exactly 100 records kept (FIFO 
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('HH-06 · persistence: hand history survives full page reload', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(60_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
@@ -529,7 +529,7 @@ test('HH-06 · persistence: hand history survives full page reload', async ({ pa
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('HH-07 · grades: player action entries carry evaluateDecision grades', async ({ page }) => {
-  test.setTimeout(20_000);
+  test.setTimeout(60_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {

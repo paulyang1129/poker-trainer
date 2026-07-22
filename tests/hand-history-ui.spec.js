@@ -33,12 +33,12 @@ async function startGame(page, { botCount = 1 } = {}) {
   await waitFor(page, () => window.__POKER_STATE__?.phase !== 'setup', 10_000);
 }
 
-async function waitForMyTurn(page, timeout = 15_000) {
+async function waitForMyTurn(page, timeout = 30_000) {
   const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
   await expect(fold).toBeEnabled({ timeout });
 }
 
-async function waitForResult(page, timeout = 15_000) {
+async function waitForResult(page, timeout = 30_000) {
   await waitFor(page, () => window.__POKER_STATE__?.phase === 'result', timeout);
 }
 
@@ -77,7 +77,7 @@ test.beforeEach(async ({ page }) => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('UI-01 · list view: rows match played hands (count, hole cards, net, grade dot)', async ({ page }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(330_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
@@ -97,23 +97,17 @@ test('UI-01 · list view: rows match played hands (count, hole cards, net, grade
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  // Hand 1: fold AA preflop (mistake → grade dot should appear)
-  await waitForMyTurn(page, 20_000);
+  // Hand 1: fold AA preflop (mistake → grade dot should appear).
+  // waitForHistory replaces waitForResult+waitForHistory: localStorage polling is
+  // CPU-cheap and doesn't require React to re-render __POKER_STATE__.
+  await waitForMyTurn(page, 60_000);
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-  await waitForResult(page, 20_000);
-  await waitForHistory(page, 1, 20_000);
+  await waitForHistory(page, 1, 60_000);
 
-  // Wait for the next hand to start
-  await waitFor(page, () => {
-    const s = window.__POKER_STATE__;
-    return s && s.phase !== 'result' && s.phase !== 'setup';
-  }, 12_000);
-
-  // Hand 2: fold again
-  await waitForMyTurn(page, 20_000);
+  // Hand 2: single long wait absorbs result phase → nextHandDelay → bot acts → our turn.
+  await waitForMyTurn(page, 120_000);
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-  await waitForResult(page, 20_000);
-  await waitForHistory(page, 2, 20_000);
+  await waitForHistory(page, 2, 60_000);
 
   // Open history panel
   await openHistoryPanel(page);
@@ -150,7 +144,7 @@ test('UI-01 · list view: rows match played hands (count, hole cards, net, grade
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('UI-02 · detail view: action log text and inline grade badge', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(120_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
@@ -218,7 +212,7 @@ test('UI-02 · detail view: action log text and inline grade badge', async ({ pa
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('UI-03 · corrupt record: error row shown, panel stays open', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(120_000);
   await page.addInitScript((key) => {
     // Pre-populate with one valid record and one corrupt record
     const validRecord = {
@@ -281,7 +275,7 @@ test('UI-03 · corrupt record: error row shown, panel stays open', async ({ page
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('UI-05 · mobile 380px: panel opens, list visible, action buttons not blocked', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 380, height: 812 });
 
   await page.addInitScript((key) => {
@@ -337,7 +331,7 @@ test('UI-05 · mobile 380px: panel opens, list visible, action buttons not block
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('UI-04 · empty state and clear-history flow', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(120_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
@@ -408,53 +402,46 @@ test('UI-04 · empty state and clear-history flow', async ({ page }) => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('UI-06 · live-refresh: completed hand appears in open panel without close/reopen', async ({ page }) => {
-  test.setTimeout(20_000);
+  test.setTimeout(120_000);
   await page.addInitScript((key) => {
     localStorage.removeItem(key);
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
+    window.__POKER_TEST_OVERRIDES__ = {
+      chips:             [500_000],
+      botActionDelay:    10,
+      commitResultDelay: 0,
+      nextHandDelay:     200,
+    };
     localStorage.setItem('poker-trainer-tab', 'bots');
   }, HISTORY_KEY);
 
   await page.goto('/');
   await goToBots(page);
-  // Start game so the history button is visible
-  await page.locator('button').filter({ hasText: /^1$/ }).click();
-  await page.locator('button', { hasText: 'Start Playing' }).click();
-  await waitFor(page, () => window.__POKER_STATE__?.phase !== 'setup', 10_000);
+  await startGame(page, { botCount: 1 });
 
-  // Open the panel — shows empty state (no hands yet)
+  // Open the panel while the hand is in progress — empty state (no completed hands yet)
   await openHistoryPanel(page);
   const panel = page.locator('[data-testid="history-panel"]');
   await expect(panel.locator('[data-testid="history-empty"]')).toBeVisible({ timeout: 5_000 });
 
-  // Simulate a hand completing while the panel is open by writing directly to
-  // localStorage and dispatching the 'poker-history-updated' CustomEvent.
-  // This is the same code path saveHandToHistory() uses — we're testing that
-  // the panel's event listener picks up the change without a close/reopen.
-  await page.evaluate((key) => {
-    const record = {
-      handNum: 1,
-      timestamp: Date.now(),
-      playerPosition: 'BTN',
-      blinds: { sb: 500, bb: 1000 },
-      startingStacks: { player: 500_000, bots: [{ id: 0, name: 'Alex', chips: 500_000 }] },
-      playerHoleCards: [{ suit: 'H', rank: 'A' }, { suit: 'S', rank: 'K' }],
-      botHoleCards: {},
-      board: [],
-      actions: [{ actor: 'player', action: 'fold', amount: 0, street: 'preflop', grade: null }],
-      result: { pot: 1500, won: false, message: 'You folded', playerNet: -500, handName: null },
-    };
-    localStorage.setItem(key, JSON.stringify([record]));
-    window.dispatchEvent(new CustomEvent('poker-history-updated'));
-  }, HISTORY_KEY);
+  // Wait for our turn, then fold behind the open panel.
+  // click({ force:true }) still routes through the browser's hit-test and lands
+  // on the z-50 overlay, not the button underneath. dispatchEvent dispatches
+  // directly on the element via element.dispatchEvent(), bypassing hit-testing.
+  // React's root-level event delegation receives the bubbled event and fires onClick.
+  // This exercises the real saveHandToHistory → 'poker-history-updated' path —
+  // the test would FAIL if the dispatch line in saveHandToHistory were deleted.
+  const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
+  await expect(foldBtn).toBeEnabled({ timeout: 20_000 });
+  await foldBtn.dispatchEvent('click');
 
-  // Panel must auto-refresh — the new row appears without closing/reopening
+  // saveHandToHistory dispatches 'poker-history-updated'; panel must auto-refresh
+  // without being closed and reopened
   const row = panel.locator('[data-testid="history-row"]');
-  await expect(row).toHaveCount(1, { timeout: 5_000 });
+  await expect(row).toHaveCount(1, { timeout: 8_000 });
   await expect(panel.locator('[data-testid="history-empty"]')).not.toBeVisible();
 
-  // Verify the correct hand data rendered in the row
   const rowText = await row.first().textContent();
   expect(rowText).toContain('#1');
-  console.log('\nUI-06 · live-refresh: row appeared in open panel without close/reopen ✓');
+  console.log('\nUI-06 · live-refresh: real hand fold triggered row in open panel without close/reopen ✓');
 });

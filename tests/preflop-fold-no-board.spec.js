@@ -71,23 +71,17 @@ async function waitForMyTurn(page, timeout = 15_000) {
 async function injectPhaseLogger(page) {
   await page.evaluate(() => {
     window.__PHASE_LOG__ = [];
-    const prev = { phase: null };
-    // Poll at 50 ms intervals — fast enough to catch any flop flash
-    window.__PHASE_POLL__ = setInterval(() => {
-      const s = window.__POKER_STATE__;
-      if (!s) return;
-      if (s.phase !== prev.phase) {
-        window.__PHASE_LOG__.push(s.phase);
-        prev.phase = s.phase;
-      }
-    }, 10);
+    // BotPractice's __POKER_STATE__ useEffect pushes phase transitions directly
+    // into __PHASE_LOG__ on every render — no polling needed.
+    if (window.__PHASE_POLL__) { clearInterval(window.__PHASE_POLL__); window.__PHASE_POLL__ = null; }
   });
 }
 
 async function stopPhaseLogger(page) {
   return page.evaluate(() => {
-    clearInterval(window.__PHASE_POLL__);
-    return window.__PHASE_LOG__ ?? [];
+    const log = Array.isArray(window.__PHASE_LOG__) ? [...window.__PHASE_LOG__] : [];
+    window.__PHASE_LOG__ = undefined; // stop further pushes from the app
+    return log;
   });
 }
 

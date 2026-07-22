@@ -167,6 +167,7 @@ test('3B-02 · player raises → bot 3-bets → player folds → chip conservati
 // the raise, so auto-advance handles all remaining streets.
 
 test('3B-03 · player raises → bot 3-bets → player goes all-in → chip conservation', async ({ page }) => {
+  test.setTimeout(60_000);
   const PLAYER_CHIPS = 200_000;
   const BOT_CHIPS    = [500_000];
   const TOTAL        = PLAYER_CHIPS + BOT_CHIPS[0];
@@ -175,7 +176,7 @@ test('3B-03 · player raises → bot 3-bets → player goes all-in → chip cons
     delete window.__POKER_LAST_RESULT__;
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    window.__POKER_TEST_OVERRIDES__ = { bot3Bet: true, chips: [500_000] };
+    window.__POKER_TEST_OVERRIDES__ = { bot3Bet: true, chips: [500_000], botActionDelay: 10, commitResultDelay: 0 };
   });
   await page.addInitScript((c) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: c }));

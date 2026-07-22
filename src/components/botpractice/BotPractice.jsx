@@ -1019,6 +1019,10 @@ export default function BotPractice() {
       heroFolding,
     };
     window.__POKER_STATE__ = snap;
+    if (Array.isArray(window.__PHASE_LOG__)) {
+      const last = window.__PHASE_LOG__[window.__PHASE_LOG__.length - 1];
+      if (phase !== last) window.__PHASE_LOG__.push(phase);
+    }
     if (result !== null && phase === 'result') {
       window.__POKER_LAST_RESULT__ = { ...snap, timestamp: Date.now() };
     }

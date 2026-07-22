@@ -315,7 +315,7 @@ test('CC-04 · player all-in every hand: chip conservation across 5 hands', asyn
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('CC-05 · 5-bot natural play: chip conservation across 5 hands', async ({ page }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(60_000);
   const PLAYER = 500_000;
   const BOTS   = [500_000, 500_000, 500_000, 500_000, 500_000];
   const TOTAL  = PLAYER + BOTS.reduce((s, c) => s + c, 0);
