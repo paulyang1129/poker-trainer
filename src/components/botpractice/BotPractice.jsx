@@ -196,6 +196,20 @@ function getBotArrangement(bots) {
   return { topRow: [bots[1], bots[2], bots[3]], leftBot: bots[0], rightBot: bots[4] };
 }
 
+// Compute the pixel offset from the pot center (top:118px in the table) to a bot's seat.
+// Used to drive the --pot-dx / --pot-dy CSS variables on chip-fly-pot-target animations.
+function getBotSeatOffset(botId) {
+  const tableEl = document.querySelector('[data-testid="poker-table"]');
+  const seatEl  = document.querySelector(`[data-testid="bot-seat-${botId}"]`);
+  if (!tableEl || !seatEl) return { dx: 0, dy: -60 };
+  const tr = tableEl.getBoundingClientRect();
+  const sr = seatEl.getBoundingClientRect();
+  return {
+    dx: (sr.left + sr.width  / 2) - (tr.left + tr.width  / 2),
+    dy: (sr.top  + sr.height / 2) - (tr.top  + 118),
+  };
+}
+
 // ── Main component ─────────────────────────────────────────────────────────────
 
 export default function BotPractice() {
@@ -357,7 +371,7 @@ export default function BotPractice() {
   useEffect(() => {
     if (playerChips > 0 && !allInRunout) return;
     if (!STREETS.includes(phase)) return;
-    if (botActing || potWinAnim) return;
+    if (botActing || potWinAnim?.length) return;
     if (activeBots.length === 0) return;
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
@@ -678,8 +692,8 @@ export default function BotPractice() {
     // visibly gather into the pot since there's no showdown.
     if (!playerFolded) captureOutgoingBets(finalBots);
 
-    const showWinAnim = finalPot > 0;
-    const toPlayer    = won !== false;
+    const showWinAnim   = finalPot > 0;
+    const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
 
     const commitResult = () => {
       saveBotChips(reserveChipsRef.current + newPlayerChips);
@@ -723,7 +737,15 @@ export default function BotPractice() {
     } else if (showWinAnim) {
       setTimeout(() => {
         const { rim, ins } = chipColorFor(finalPot);
-        setPotWinAnim({ id: Date.now(), toPlayer, rim, ins });
+        let chipId = Date.now() * 10;
+        const anims = [];
+        if ((winnings['player'] ?? 0) > 0)
+          anims.push({ id: chipId++, rim, ins, animClass: 'chip-fly-pot-player', seatId: 'player' });
+        for (const botId of winningBotIds) {
+          const { dx, dy } = getBotSeatOffset(botId);
+          anims.push({ id: chipId++, rim, ins, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy });
+        }
+        if (anims.length) setPotWinAnim(anims);
         setHeroFolding(true); // throw cards at same time as chip arc
         setTimeout(commitResult, 800);
       }, 100);
@@ -772,7 +794,7 @@ export default function BotPractice() {
 
   const handleAction = (action) => {
     // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
-    if (phase === 'result' || botActing || !!potWinAnim || heroFolding) return;
+    if (phase === 'result' || botActing || !!potWinAnim?.length || heroFolding) return;
     const streetIdx = STREETS.indexOf(phase);
     let newPlayerChips = playerChips;
     let newPot         = pot;
@@ -886,7 +908,7 @@ export default function BotPractice() {
 
   const handleRaise = (raiseTotal) => {
     // BUG E FIX: heroFolding guard (consistent with handleAction).
-    if (botActing || !!potWinAnim || heroFolding) return;
+    if (botActing || !!potWinAnim?.length || heroFolding) return;
     playerActsFirstRef.current = false; // player raised, bots will respond inline
     setPlayerActedThisStreet(true);
     const board = getBoardAtStreet(fullBoard, phase);
@@ -1019,6 +1041,7 @@ export default function BotPractice() {
       streetRaiseCount, isRaiseLocked,
       playerBetAnim,
       botBetAnim: botBetAnim ? { id: botBetAnim.id, botId: botBetAnim.botId } : null,
+      potWinAnim: potWinAnim ? potWinAnim.map(a => ({ id: a.id, animClass: a.animClass, seatId: a.seatId, dx: a.dx ?? null, dy: a.dy ?? null })) : null,
       outgoingBets: outgoingBets ? { id: outgoingBets.id, playerBet: outgoingBets.playerBet, botBetIds: outgoingBets.botBets.map(b => b.id) } : null,
       bots: bots.map(b => ({ id: b.id, name: b.name, chips: b.chips, folded: b.folded, streetBet: b.streetBet })),
       handStartChips: handStartChipsRef.current,
@@ -1289,19 +1312,20 @@ export default function BotPractice() {
       {topRow.length > 0 && (
         <div className="flex justify-center gap-3">
           {topRow.map(bot => (
-            <PlayerSeat
-              key={bot.id}
-              variant="top"
-              avatarEmoji={bot.style.emoji}
-              avatarColor={bot.style.color}
-              cards={bot.holeCards}
-              faceDown={!revealed || bot.folded}
-              dealKey={dealKey}
-              seatId={bot.id}
-              chips={bot.chips}
-              name={bot.name}
-              folded={bot.folded}
-            />
+            <div key={bot.id} data-testid={`bot-seat-${bot.id}`}>
+              <PlayerSeat
+                variant="top"
+                avatarEmoji={bot.style.emoji}
+                avatarColor={bot.style.color}
+                cards={bot.holeCards}
+                faceDown={!revealed || bot.folded}
+                dealKey={dealKey}
+                seatId={bot.id}
+                chips={bot.chips}
+                name={bot.name}
+                folded={bot.folded}
+              />
+            </div>
           ))}
         </div>
       )}
@@ -1309,18 +1333,20 @@ export default function BotPractice() {
       {/* Middle row: side bots + oval table */}
       <div className="flex items-center gap-2">
         {leftBot && (
-          <PlayerSeat
-            variant="side"
-            avatarEmoji={leftBot.style.emoji}
-            avatarColor={leftBot.style.color}
-            cards={leftBot.holeCards}
-            faceDown={!revealed || leftBot.folded}
-            dealKey={dealKey}
-            seatId={leftBot.id}
-            chips={leftBot.chips}
-            name={leftBot.name}
-            folded={leftBot.folded}
-          />
+          <div data-testid={`bot-seat-${leftBot.id}`}>
+            <PlayerSeat
+              variant="side"
+              avatarEmoji={leftBot.style.emoji}
+              avatarColor={leftBot.style.color}
+              cards={leftBot.holeCards}
+              faceDown={!revealed || leftBot.folded}
+              dealKey={dealKey}
+              seatId={leftBot.id}
+              chips={leftBot.chips}
+              name={leftBot.name}
+              folded={leftBot.folded}
+            />
+          </div>
         )}
 
         <PokerTable
@@ -1386,18 +1412,20 @@ export default function BotPractice() {
         </PokerTable>
 
         {rightBot && (
-          <PlayerSeat
-            variant="side"
-            avatarEmoji={rightBot.style.emoji}
-            avatarColor={rightBot.style.color}
-            cards={rightBot.holeCards}
-            faceDown={!revealed || rightBot.folded}
-            dealKey={dealKey}
-            seatId={rightBot.id}
-            chips={rightBot.chips}
-            name={rightBot.name}
-            folded={rightBot.folded}
-          />
+          <div data-testid={`bot-seat-${rightBot.id}`}>
+            <PlayerSeat
+              variant="side"
+              avatarEmoji={rightBot.style.emoji}
+              avatarColor={rightBot.style.color}
+              cards={rightBot.holeCards}
+              faceDown={!revealed || rightBot.folded}
+              dealKey={dealKey}
+              seatId={rightBot.id}
+              chips={rightBot.chips}
+              name={rightBot.name}
+              folded={rightBot.folded}
+            />
+          </div>
         )}
       </div>
 

@@ -37,6 +37,7 @@ export default function PokerTable({
 }) {
   return (
     <div
+      data-testid="poker-table"
       className={`relative ${flex ? 'flex-1 min-w-0' : 'w-full'}`}
       style={{
         height,
@@ -82,15 +83,17 @@ export default function PokerTable({
         </div>
       )}
 
-      {/* Pot-win arc — chip slides from center to winner's seat */}
-      {potWinAnim && (
+      {/* Pot-win arcs — one chip per winner, flying to their seat */}
+      {potWinAnim?.map(anim => (
         <div
-          key={potWinAnim.id}
-          className={`chip-token ${potWinAnim.toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp'}`}
+          key={anim.id}
+          data-testid="pot-win-anim"
+          className={`chip-token ${anim.animClass}`}
+          style={anim.dx != null ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
         >
-          <PokerChip rim={potWinAnim.rim} ins={potWinAnim.ins} size={22} />
+          <PokerChip rim={anim.rim} ins={anim.ins} size={22} />
         </div>
-      )}
+      ))}
     </div>
   );
 }

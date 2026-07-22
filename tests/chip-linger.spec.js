@@ -580,6 +580,216 @@ test('O — street transition: botBetAnim cleared before new street chips appear
   expect(sf.botBetAnim, 'O: botBetAnim must be null at flop start').toBeNull();
 });
 
+// ─── Scenario Q: player wins — potWinAnim flies to player seat ───────────────
+//
+// When all bots fold to a player raise, doEndHand fires with winnings['player']>0
+// and no winning bots. potWinAnim should have exactly 1 entry:
+//   { animClass: 'chip-fly-pot-player', seatId: 'player' }
+// After commitResult fires (~800ms later), potWinAnim must be null and the DOM
+// element must be gone.
+
+test('Q — player win: pot-win chip flies to player seat, then clears', async ({ page }) => {
+  test.setTimeout(20_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 10 };
+  });
+  await goToBots(page);
+  await startGame(page, 1);
+  await waitForMyTurn(page);
+
+  // Raise so the bot folds → doEndHand called with player as sole winner
+  await doAnyRaise(page);
+
+  // potWinAnim fires in a 100ms timeout inside doEndHand
+  await waitFor(page, () => {
+    const anims = window.__POKER_STATE__?.potWinAnim;
+    return Array.isArray(anims) && anims.length > 0;
+  }, 5_000);
+
+  const state = await gs(page);
+  const anims = state.potWinAnim;
+  expect(anims, 'Q: exactly 1 winner entry').toHaveLength(1);
+  expect(anims[0].animClass, 'Q: player uses chip-fly-pot-player').toBe('chip-fly-pot-player');
+  expect(anims[0].seatId, 'Q: seatId is player').toBe('player');
+
+  // DOM must have the chip element
+  await expect(page.locator('[data-testid="pot-win-anim"]')).toHaveCount(1, { timeout: 300 });
+
+  // After commitResult fires (~800ms), both state and DOM must be cleared
+  await page.waitForTimeout(950);
+  const endState = await gs(page);
+  expect(endState.potWinAnim, 'Q: potWinAnim null after commitResult').toBeNull();
+  await expect(page.locator('[data-testid="pot-win-anim"]')).not.toBeAttached({ timeout: 200 });
+});
+
+// ─── Scenario R: split pot — all entries present, leftBot dx<0, rightBot dx>0 ─
+//
+// 4-bot game with quad-aces community → 5-way tie at showdown. potWinAnim must
+// have 5 entries: one for player (chip-fly-pot-player) and one per bot
+// (chip-fly-pot-target). leftBot (bots[0]) is positioned left of center
+// → dx < 0; rightBot (bots[3]) is to the right → dx > 0.
+// All entries clear after commitResult (~800ms after animation start).
+
+test('R — split pot: 5 winner entries, leftBot dx<0, rightBot dx>0', async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = {
+      botCall: true,
+      botActionDelay: 10,
+      // Quad aces on board → all 5 participants tie (best hand = AAAA + K kicker)
+      communityCards: [
+        { rank: 'A', suit: 's' }, { rank: 'A', suit: 'h' },
+        { rank: 'A', suit: 'd' }, { rank: 'A', suit: 'c' },
+        { rank: 'K', suit: 's' },
+      ],
+      playerHoleCards: [{ rank: '2', suit: 'c' }, { rank: '3', suit: 'd' }],
+      botHoleCards: [
+        [{ rank: '4', suit: 'h' }, { rank: '5', suit: 'd' }],
+        [{ rank: '6', suit: 'c' }, { rank: '7', suit: 'h' }],
+        [{ rank: '8', suit: 'd' }, { rank: '9', suit: 'c' }],
+        [{ rank: 'T', suit: 'h' }, { rank: 'J', suit: 'd' }],
+      ],
+    };
+  });
+  await goToBots(page);
+  await startGame(page, 4);
+
+  // Navigate preflop → flop → turn → river, calling/checking each street.
+  // streetName must be passed as an arg to page.waitForFunction — it cannot be
+  // captured from Node.js scope inside a serialised browser predicate.
+  for (const streetName of ['preflop', 'flop', 'turn', 'river']) {
+    await page.waitForFunction(
+      (name) => {
+        const s = window.__POKER_STATE__;
+        return s?.phase === name || !!s?.potWinAnim || s?.phase === 'result';
+      },
+      streetName,
+      { timeout: 12_000 }
+    );
+    const cur = await gs(page);
+    if (cur.potWinAnim || cur.phase === 'result') break;
+    if (cur.phase !== streetName) break;
+    await waitForMyTurn(page);
+    await doCall(page);
+  }
+
+  // Wait for potWinAnim to appear after river action (fires in 100ms setTimeout)
+  await waitFor(page, () => {
+    const anims = window.__POKER_STATE__?.potWinAnim;
+    return Array.isArray(anims) && anims.length > 0;
+  }, 5_000);
+
+  const state = await gs(page);
+  const anims = state.potWinAnim;
+  expect(anims, 'R: 5 entries (player + 4 bots)').toHaveLength(5);
+
+  // Player entry
+  const playerEntry = anims.find(a => a.seatId === 'player');
+  expect(playerEntry, 'R: player entry present').toBeDefined();
+  expect(playerEntry.animClass).toBe('chip-fly-pot-player');
+
+  // Left-bot (bots[0]) must have dx < 0 (seat is left of pot center)
+  const leftBotId  = state.bots[0].id;
+  const rightBotId = state.bots[3].id;
+
+  const leftEntry = anims.find(a => a.seatId === leftBotId);
+  expect(leftEntry, 'R: leftBot entry present').toBeDefined();
+  expect(leftEntry.animClass).toBe('chip-fly-pot-target');
+  expect(leftEntry.dx, 'R: leftBot dx is negative').toBeLessThan(0);
+
+  const rightEntry = anims.find(a => a.seatId === rightBotId);
+  expect(rightEntry, 'R: rightBot entry present').toBeDefined();
+  expect(rightEntry.animClass).toBe('chip-fly-pot-target');
+  expect(rightEntry.dx, 'R: rightBot dx is positive').toBeGreaterThan(0);
+
+  // DOM: 5 chip elements in flight
+  await expect(page.locator('[data-testid="pot-win-anim"]')).toHaveCount(5, { timeout: 300 });
+
+  // After commitResult (~800ms from animation start), all cleared
+  await page.waitForTimeout(950);
+  const endState = await gs(page);
+  expect(endState.potWinAnim, 'R: potWinAnim null after commitResult').toBeNull();
+  await expect(page.locator('[data-testid="pot-win-anim"]')).not.toBeAttached({ timeout: 200 });
+});
+
+// ─── Scenario S: bot wins at showdown — chip-fly-pot-target, clears after 800ms ─
+//
+// 1-bot HU game where the bot has a Royal Flush and the player has a weak hand.
+// Player calls preflop and checks through all streets → showdown → bot wins.
+// potWinAnim must have 1 entry: { animClass: 'chip-fly-pot-target', seatId: bot.id }
+// (no player entry since winnings['player'] === 0).
+// After commitResult the entry is cleared.
+
+test('S — bot win at showdown: chip-fly-pot-target entry for bot, cleared after 800ms', async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = {
+      botCall: true,
+      botActionDelay: 10,
+      // Player: 2♣3♦ (worst hand). Bot: A♠K♠ (Royal Flush with board).
+      // Community Q♠J♠T♠ completes the royal; 5♣6♦ are irrelevant.
+      playerHoleCards: [{ rank: '2', suit: 'c' }, { rank: '3', suit: 'd' }],
+      botHoleCards: [[{ rank: 'A', suit: 's' }, { rank: 'K', suit: 's' }]],
+      communityCards: [
+        { rank: 'Q', suit: 's' }, { rank: 'J', suit: 's' },
+        { rank: 'T', suit: 's' }, { rank: '5', suit: 'c' },
+        { rank: '6', suit: 'd' },
+      ],
+    };
+  });
+  await goToBots(page);
+  await startGame(page, 1);
+
+  // Play through all streets calling/checking until potWinAnim fires.
+  // streetName passed as arg to page.waitForFunction (can't close over Node.js vars).
+  for (const streetName of ['preflop', 'flop', 'turn', 'river']) {
+    await page.waitForFunction(
+      (name) => {
+        const s = window.__POKER_STATE__;
+        return s?.phase === name || !!s?.potWinAnim || s?.phase === 'result';
+      },
+      streetName,
+      { timeout: 10_000 }
+    );
+    const cur = await gs(page);
+    if (cur.potWinAnim || cur.phase === 'result') break;
+    if (cur.phase !== streetName) break;
+    await waitForMyTurn(page);
+    await doCall(page);
+  }
+
+  // Wait for potWinAnim (fires 100ms after river action in doEndHand)
+  await waitFor(page, () => {
+    const anims = window.__POKER_STATE__?.potWinAnim;
+    return Array.isArray(anims) && anims.length > 0;
+  }, 5_000);
+
+  const state = await gs(page);
+  const anims = state.potWinAnim;
+  const botId = state.bots[0].id;
+
+  expect(anims, 'S: exactly 1 winner entry').toHaveLength(1);
+  expect(anims[0].animClass, 'S: bot win uses chip-fly-pot-target').toBe('chip-fly-pot-target');
+  expect(anims[0].seatId, 'S: seatId matches bot').toBe(botId);
+  // Player did NOT win — no chip-fly-pot-player entry
+  expect(anims.find(a => a.seatId === 'player'), 'S: no player entry when bot wins').toBeUndefined();
+
+  // DOM must have exactly 1 chip element
+  await expect(page.locator('[data-testid="pot-win-anim"]')).toHaveCount(1, { timeout: 300 });
+
+  // After commitResult clears the animation state
+  await page.waitForTimeout(950);
+  const endState = await gs(page);
+  expect(endState.potWinAnim, 'S: potWinAnim null after commitResult').toBeNull();
+  await expect(page.locator('[data-testid="pot-win-anim"]')).not.toBeAttached({ timeout: 200 });
+});
+
 // ─── Scenario P: two bots betting in sequence — id-guard prevents overlap kill ─
 //
 // With 2 bots at prod timing (~420ms apart), bot 1's cleanup timeout fires
