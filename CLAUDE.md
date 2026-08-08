@@ -61,6 +61,8 @@ been on battery.
 ```
 scripts/                            # Dev/debug scripts — not part of the app bundle
 ├── e2e-allin-production.mjs        # Smoke test against production URL
+├── test-hand-evaluator.mjs         # Unit: evaluateBestHand/compareHands correctness (48 assertions) — npm run test:unit
+├── test-sidepot-logic.mjs          # Unit: buildSidePots/findPotWinners correctness (35 assertions) — npm run test:unit
 ├── test-sidepot.mjs                # Side-pot chip accounting verification
 ├── verify-allin.mjs                # Local all-in edge-case verification
 └── walk-allin.mjs                  # Step-by-step all-in hand trace
