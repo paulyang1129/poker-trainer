@@ -114,7 +114,8 @@ src/
 
 tests/
 ├── full-regression.spec.js     # 16-scenario Playwright regression suite
-└── fold-no-reveal.spec.js      # Regression: fold must not reveal undealt community cards
+├── fold-no-reveal.spec.js      # Regression: fold must not reveal undealt community cards
+└── verify-cosmetic.mjs         # Manual cosmetic-bug verification (6 UI-text/behavior checks) — node tests/verify-cosmetic.mjs, needs vite on :5174
 ```
 
 ## Conventions
