@@ -20,9 +20,6 @@ export const TABLE = {
   ].join(', '),
 };
 
-// Gold chip used for on-felt bet amount labels
-export const CHIP_GOLD = { rim: '#6b4f16', ins: '#fde68a' };
-
 // Pot label on felt
 export const POT_LABEL_STYLE = {
   fontSize: 8,
@@ -30,23 +27,6 @@ export const POT_LABEL_STYLE = {
   color: 'rgba(110,231,183,0.55)',
   textTransform: 'uppercase',
   fontWeight: 600,
-};
-
-// On-felt bet display: gold chip icon + monospace amount
-export const TABLE_BET_CONTAINER = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 5,
-  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.95))',
-};
-export const TABLE_BET_TEXT = {
-  fontSize: 10,
-  fontFamily: 'ui-monospace,monospace',
-  fontWeight: 800,
-  color: '#ffffff',
-  lineHeight: 1,
-  textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.8)',
-  letterSpacing: '0.03em',
 };
 
 // Hero (player) avatar — green casino dealer style

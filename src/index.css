@@ -145,12 +145,16 @@ body {
   100% { transform: translate(0,  0px) scale(1);   opacity: 1; }
 }
 
-/* Opponent's chip arcs downward toward the pot */
+/* Opponent/bot chip settles at ITS OWN bet spot — mirrors chip-arc-player (small
+   local motion, arrives at full scale/opacity and stays) for the top-anchored case.
+   This previously shrank to nothing over a 95px downward travel — a collect-style
+   "arrive at the pot" motion mistakenly reused for "arrive at the bet spot", which
+   read as "flying to the pot" once the wrapper was correctly repositioned per seat
+   instead of sitting dead-center. */
 @keyframes chip-arc-opp {
-  0%   { transform: translate(0,   0px)  scale(1);    opacity: 1; }
-  38%  { transform: translate(-6px, 44px) scale(1.35); opacity: 1; }
-  72%  { transform: translate(3px,  80px) scale(0.65); opacity: 0.7; }
-  100% { transform: translate(0,    95px) scale(0.18); opacity: 0; }
+  0%   { transform: translate(0, -34px) scale(0.6); opacity: 0; }
+  60%  { transform: translate(0,   4px) scale(1.1); opacity: 1; }
+  100% { transform: translate(0,   0px) scale(1);   opacity: 1; }
 }
 
 .chip-token {

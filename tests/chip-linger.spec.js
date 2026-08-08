@@ -934,3 +934,164 @@ test('T — street transition: collect ghost matches static pile, one per seat, 
   const post = await gs(page);
   expect(post.outgoingBets, 'T: outgoingBets must be null once the collect finishes').toBeNull();
 });
+
+// ─── Scenario U: bet-fly ghost matches the STATIC BET PILE exactly — chip size,
+// and amount rendering — for a player raise-on-top-of-blind and a bot bet-on-
+// top-of-blind (3-bet). The comparison is against the static pile the ghost
+// becomes, never against the ghost's own prior styling — a bare 22px/16px icon
+// with no amount previously read as a visually separate "larger chip" element
+// next to the small ChipStack "sm" static piles it was replacing.
+//
+// A player CALL specifically is not covered here: in this engine a call always
+// immediately ends the betting round, so captureOutgoingBets cancels the bet-fly
+// before it ever paints (see scenario J) — there is no ghost to compare against
+// a static pile in that case, only the collect ghost (already covered by T/J).
+
+test('U — bet-fly ghost matches static pile: player raise and bot bet on top of a blind', async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, bot3Bet: true, botNeverBet: true };
+  });
+  await goToBots(page);
+  await startGame(page, 1);
+  await waitForMyTurn(page);
+  const pre = await gs(page);
+  expect(pre.phase).toBe('preflop');
+  expect(pre.playerStreetBet).toBeGreaterThan(0); // player is SB — raise is on top of an existing blind
+
+  // ── Player raise-on-top-of-blind: player-bet-anim vs the static pile it becomes ──
+  await doAnyRaise(page);
+  const playerGhost = page.locator('[data-testid="player-bet-anim"]');
+  await expect(playerGhost).toBeAttached({ timeout: 200 });
+  const playerGhostSvgW  = await chipStackWidthPx(playerGhost);
+  const playerGhostText  = await playerGhost.textContent();
+  await page.waitForTimeout(450); // past the 340ms chip-arc-player animation
+  const staticPlayer = page.locator('[data-testid="bet-chip-player"]');
+  await expect(staticPlayer).toBeAttached({ timeout: 200 });
+  const staticPlayerSvgW = await chipStackWidthPx(staticPlayer);
+  const staticPlayerText = await staticPlayer.textContent();
+  expect(playerGhostSvgW, 'U: player bet-fly chip size must match the static pile it becomes').toBe(staticPlayerSvgW);
+  expect(playerGhostText, 'U: player bet-fly amount must match the static pile (full new total, not the raise delta)').toBe(staticPlayerText);
+
+  // ── Bot bet-on-top-of-blind (3-bet): opp-bet-anim vs the static pile it becomes ──
+  await waitFor(page, () => !window.__POKER_STATE__?.botActing && window.__POKER_STATE__?.bots[0]?.streetBet > 0, 5_000);
+  const botGhost = page.locator('[data-testid="opp-bet-anim"]');
+  await expect(botGhost).toBeAttached({ timeout: 300 });
+  const botGhostSvgW = await chipStackWidthPx(botGhost);
+  const botGhostText = await botGhost.textContent();
+  const state = await gs(page);
+  const botId = state.bots[0].id;
+  await page.waitForTimeout(900); // past the 820ms clear
+  const staticBot = page.locator(`[data-testid="bet-chip-${botId}"]`);
+  await expect(staticBot).toBeAttached({ timeout: 300 });
+  const staticBotSvgW = await chipStackWidthPx(staticBot);
+  const staticBotText = await staticBot.textContent();
+  expect(botGhostSvgW, 'U: bot bet-fly chip size must match the static pile it becomes').toBe(staticBotSvgW);
+  expect(botGhostText, 'U: bot bet-fly amount must match the static pile (full new total, not the bet delta)').toBe(staticBotText);
+});
+
+// ─── Scenario V: bet-fly lands at its OWN seat, not the pot — a direct guard
+// against chip-arc-opp's regression (its keyframe was a shrink-to-nothing,
+// 95px-toward-center motion borrowed from the collect animation; once the
+// wrapper was correctly repositioned per seat instead of sitting dead-center,
+// that motion read unmistakably as "flying to the pot" instead of "arriving
+// at the bet spot"). Two independent checks:
+//   (a) total on-screen displacement across the animation must be small (a
+//       local arrival bounce, not a cross-table journey toward center) —
+//       self-contained, doesn't depend on the pot pill being rendered.
+//   (b) the ghost's landing position must match the static pile within a few
+//       px, and the static pile must be far from the poker-table's own
+//       vertical center (a stand-in for "the pot area", robust to whether the
+//       pot pill happens to be showing at that exact moment).
+
+async function centerOf(locator) {
+  const box = await locator.boundingBox();
+  return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+}
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+// Immediate (non-waiting) position check — unlike locator.boundingBox(), does not
+// retry/hang if the element has already unmounted, so it's safe to call in a tight
+// poll loop that runs past the point the element clears. selector is a full CSS
+// selector (not just a testid) because the actual CSS animation lives on the INNER
+// div (`[data-testid="X"] > div`) — the OUTER, testid-bearing div only carries the
+// static base position (left/top/transform) and never moves; that split is what
+// keeps the animation's transform from clobbering the static centering transform
+// (see the chip-post / pot-win-anim comments above). Measuring the outer div here
+// would show zero movement regardless of which keyframe is active.
+async function centerOfNow(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, selector);
+}
+
+// Polls selector every ~25ms for durationMs and returns the largest displacement from
+// the first observed position — directly measures how far the element actually
+// travels, robust to exactly when polling happens to catch its first frame (unlike
+// comparing two fixed-delay samples, which is sensitive to how much of the animation
+// had already elapsed before the first sample was taken).
+async function maxDisplacementOverTime(page, selector, durationMs) {
+  let first = null;
+  let maxD = 0;
+  const start = Date.now();
+  while (Date.now() - start < durationMs) {
+    const c = await centerOfNow(page, selector);
+    if (c) {
+      if (!first) first = c;
+      else maxD = Math.max(maxD, dist(first, c));
+    }
+    await page.waitForTimeout(25);
+  }
+  return { first, maxD };
+}
+
+test('V — bet-fly ghost lands at its own seat, not the pot', async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, bot3Bet: true, botNeverBet: true };
+  });
+  await goToBots(page);
+  await startGame(page, 1);
+  await waitForMyTurn(page);
+
+  const tableBox = await page.locator('[data-testid="poker-table"]').boundingBox();
+  const tableMidY = tableBox.y + tableBox.height / 2;
+
+  // ── Player raise ──
+  await doAnyRaise(page);
+  await expect(page.locator('[data-testid="player-bet-anim"]')).toBeAttached({ timeout: 200 });
+  // Old buggy chip-arc-opp shape would have moved 44px by 38% and 80px by 72% of its
+  // (800ms) duration; chip-arc-player was never buggy, but poll it with the same
+  // methodology for a consistent, direct regression guard on both.
+  const { first: playerFirst, maxD: playerMaxD } = await maxDisplacementOverTime(page, '[data-testid="player-bet-anim"] > div', 300);
+  expect(playerFirst, 'V: player bet-fly ghost must have been observed at least once').not.toBeNull();
+  expect(playerMaxD, 'V: player bet-fly must be a small local arrival, not a cross-table journey').toBeLessThan(40);
+  await page.waitForTimeout(200); // comfortably past the 340ms clear
+  const staticPlayer = await centerOf(page.locator('[data-testid="bet-chip-player"]'));
+  expect(staticPlayer, 'V: static player pile must exist after the ghost clears').not.toBeNull();
+  expect(dist(playerFirst, staticPlayer), 'V: player bet-fly must end near the static pile (loose bound — playerFirst may be mid-flight)').toBeLessThan(70);
+  // Player pile sits at the bottom of the table (bottom:14) — far below center by construction.
+  expect(staticPlayer.y - tableMidY, 'V: player pile must be well below the table center, not drifted toward it').toBeGreaterThan(40);
+
+  // ── Bot 3-bet ──
+  await waitFor(page, () => !window.__POKER_STATE__?.botActing && window.__POKER_STATE__?.bots[0]?.streetBet > 0, 5_000);
+  await expect(page.locator('[data-testid="opp-bet-anim"]')).toBeAttached({ timeout: 300 });
+  const { first: botFirst, maxD: botMaxD } = await maxDisplacementOverTime(page, '[data-testid="opp-bet-anim"] > div', 700);
+  expect(botFirst, 'V: bot bet-fly ghost must have been observed at least once').not.toBeNull();
+  expect(botMaxD, 'V: bot bet-fly must be a small local arrival, not a cross-table journey (this is the exact chip-arc-opp regression)').toBeLessThan(40);
+  const state = await gs(page);
+  const botId = state.bots[0].id;
+  await page.waitForTimeout(250); // comfortably past the 820ms clear given the 700ms poll above
+  const staticBot = await centerOf(page.locator(`[data-testid="bet-chip-${botId}"]`));
+  expect(staticBot, 'V: static bot pile must exist after the ghost clears').not.toBeNull();
+  expect(dist(botFirst, staticBot), 'V: bot bet-fly must end near the static pile (loose bound — botFirst may be mid-flight)').toBeLessThan(70);
+  // Bot pile sits at the top of the table (top:12) — well above center by construction.
+  expect(tableMidY - staticBot.y, 'V: bot pile must be well above the table center, not drifted toward it').toBeGreaterThan(30);
+});

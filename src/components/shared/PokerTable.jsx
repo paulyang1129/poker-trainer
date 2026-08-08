@@ -1,25 +1,74 @@
 // Shared oval poker table — dark-mahogany rail, deep-green felt.
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
-import ChipStack, { PokerChip } from './ChipStack';
-import { TABLE, CHIP_GOLD, TABLE_BET_CONTAINER, TABLE_BET_TEXT } from '../../lib/poker/theme';
+import ChipStack from './ChipStack';
+import { TABLE } from '../../lib/poker/theme';
 import { fmt } from '../../lib/poker/gameState';
-
-// TableBet — gold chip icon + amount on the felt. Exported for use in children.
-export function TableBet({ amount }) {
-  return (
-    <div style={TABLE_BET_CONTAINER}>
-      <PokerChip rim={CHIP_GOLD.rim} ins={CHIP_GOLD.ins} size={16} />
-      <span style={TABLE_BET_TEXT}>{fmt(amount)}</span>
-    </div>
-  );
-}
 
 // Layout zones (220px table height):
 //   top: 14        opp bet anim anchor
 //   top: 44        community cards (md size, 70px tall → bottom 114)
 //   top: 118       pot pill (4px below cards; pill ~28px tall → bottom ~146)
 //   bottom: 14     player bet anchor (= top 206)
+//
+// ── Seat + chip animation coordinate model ──────────────────────────────────
+// SEATS (BotPractice, 1-5 bots): every seat — player AND bots — sits on ONE
+// ellipse around the table, evenly spaced. The player is fixed at angle 180°
+// (0°=top, clockwise) — bottom-center, which is also where DealMeIn's hero seat
+// and BotPractice's pre-ellipse hero seat both already rendered, so the player's
+// own markup didn't need to move. Bots fill the other N slots evenly:
+//   seatAngleDeg(botIndex, botCount) in BotPractice.jsx
+//     = (180 + (botIndex+1) * 360/(botCount+1)) % 360
+// Both the SEAT (avatar) and the BET-CHIP position are this SAME angle at two
+// different radii (SEAT_RX/RY, CHIP_RX/RY in BotPractice.jsx) — computed from
+// ONE ellipsePercent(angle, rx, ry) formula, so they cannot diverge by
+// construction. CHIP_RX/RY MUST be SEAT_RX/RY scaled by the same fraction on
+// both axes (CHIP_FRACTION), not independently chosen — scaling X and Y by
+// different ratios rotates the point off the seat's ray instead of just moving
+// it closer to center along that ray. This exact bug happened once (independently
+// chosen radii looked plausible individually but chips rendered visibly off the
+// line from seat to center) — the shared-fraction rule is what prevents it.
+// DealMeIn (always exactly 2 seats) is the degenerate case of this same model:
+// player at 180°, one opponent at 0° — already what its fixed top:14/bottom:14
+// anchors were, so no change was needed there.
+//
+// ANIMATIONS: there are four distinct chip movements. Every one of them must
+// derive its endpoints from the seat model above — never introduce a new
+// hardcoded offset elsewhere without updating this comment first. (The
+// chip-arc-opp regression happened because its motion was borrowed from a
+// collect-style keyframe without this model existing to catch that its
+// endpoint didn't match its actual purpose.)
+//
+// 1. BET-FLY (seat -> that seat's own bet-chip position). Small local motion,
+//    ends at full scale/opacity and STAYS (it hands off to the static pile,
+//    it does not travel toward the pot).
+//      player: chip-arc-player, wrapper fixed at bottom:14 (centered) — matches
+//        the static bet-chip-player anchor exactly, one seat, no variation.
+//      bot/opp: chip-arc-opp, wrapper positioned via oppBetAnim.style when
+//        provided (BotPractice: getBotBetChipStyle(botIndex, botCount), the
+//        same ellipse formula the static bet-chip-{id} pile and the collect
+//        ghost use) — falling back to the fixed top:14 centered position for
+//        DealMeIn's single opponent, which matches ITS OWN static
+//        bet-chip-opp anchor (also top:14 — DealMeIn's angle-0° degenerate case).
+// 2. STREET COLLECT (every seat's bet-chip position -> pot center, top:118).
+//    Ends at near-zero scale/opacity (chips visually absorbed into the pot).
+//    Start positions: same getBotBetChipStyle formula (BotPractice) / fixed
+//    top:14 (DealMeIn opp) / bottom:14 (player, both modes) as the bet-fly
+//    endpoints above — captureOutgoingBets in each game-mode file.
+// 3. POT AWARD (pot center, top:118 -> winning seat). Ends at near-zero
+//    scale/opacity (chips absorbed into the winner's stack).
+//      player: chip-arc-pot-player, fixed offset (pot is directly above the
+//        player's own seat in both modes' layouts).
+//      bot (BotPractice, 2+ bots): chip-arc-pot-target, dx/dy from
+//        getBotSeatOffset(botId) — a LIVE getBoundingClientRect measurement
+//        against bot-seat-{id} (still measurement-based, unlike the seat/chip
+//        model above, because it targets the AVATAR — outside the felt — not
+//        a point derivable from the same on-felt ellipse radii).
+//      opp (DealMeIn, single opponent): chip-arc-pot-opp, fixed offset
+//        (DealMeIn's one opponent seat is always directly above the pot,
+//        same reasoning as the player case).
+// 4. FOLD / MUCK: cards thrown to table center (card-muck keyframe) — not a
+//    chip movement, not part of this model.
 //
 // flex: true adds flex-1 min-w-0 so the table expands inside BotPractice's flex row.
 // pot: renders a "Pot" label + ChipStack at the standard center position.
@@ -72,18 +121,25 @@ export default function PokerTable({
         </div>
       )}
 
-      {/* Per-action bet chips — outer wrapper pins to the static bet position; inner div animates */}
+      {/* Per-action bet chips — outer wrapper pins to the static bet position (a custom
+          oppBetAnim.style targets the specific bot's seat in multi-bot games; DealMeIn's
+          single opponent uses the default center/top:14, matching its own static pile);
+          inner div carries the animation. ChipStack size="sm" — identical props/classes
+          to the static bet-chip piles — so the bet-fly reads as that same small stack
+          arriving, not a differently-styled element. */}
       {playerBetAnim && (
         <div data-testid="player-bet-anim" style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
           <div key={playerBetAnim.id} style={{ animation: 'chip-arc-player 340ms var(--ease-out-soft) both' }}>
-            <TableBet amount={playerBetAnim.amount} />
+            <ChipStack amount={playerBetAnim.amount} size="sm" />
           </div>
         </div>
       )}
       {oppBetAnim && (
-        <div data-testid="opp-bet-anim" style={{ position: 'absolute', left: '50%', top: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+        <div data-testid="opp-bet-anim" style={oppBetAnim.style
+          ? { position: 'absolute', pointerEvents: 'none', zIndex: 20, ...oppBetAnim.style }
+          : { position: 'absolute', left: '50%', top: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
           <div key={oppBetAnim.id} style={{ animation: 'chip-arc-opp var(--dur-chip) var(--ease-out-soft) both' }}>
-            <TableBet amount={oppBetAnim.amount} />
+            <ChipStack amount={oppBetAnim.amount} size="sm" />
           </div>
         </div>
       )}

@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import Card from '../shared/Card';
-import ChipStack, { chipColorFor } from '../shared/ChipStack';
+import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
-import PokerTable, { TableBet } from '../shared/PokerTable';
+import PokerTable from '../shared/PokerTable';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import PreActionButtons from '../shared/PreActionButtons';
@@ -311,14 +311,12 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
   }));
 
   const triggerPlayerBet = (amount) => {
-    const { rim, ins } = chipColorFor(amount);
-    setPlayerBetAnim({ id: Date.now(), rim, ins, amount });
+    setPlayerBetAnim({ id: Date.now(), amount });
     setTimeout(() => setPlayerBetAnim(null), 380);
   };
 
   const triggerOppBet = (amount) => {
-    const { rim, ins } = chipColorFor(amount);
-    setOppBetAnim({ id: Date.now() + 1, rim, ins, amount });
+    setOppBetAnim({ id: Date.now() + 1, amount });
     setTimeout(() => setOppBetAnim(null), 950);
   };
 
@@ -573,7 +571,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
       newO   = oppChips + oppRefund;
       newPot = pot + actual - oppRefund;
       newPSB = playerSB + actual;
-      triggerPlayerBet(actual);
+      triggerPlayerBet(newPSB); // full new total, not the delta — matches what the static pile shows
     }
 
     const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
@@ -672,7 +670,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     setPlayerSB(raiseTotal);
     setPlayerChips(finalP);
     setPot(newPot);
-    triggerPlayerBet(extra);
+    triggerPlayerBet(raiseTotal); // full new total, not the delta — matches what the static pile shows
 
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
@@ -685,7 +683,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
       // Show opponent's response after the player's chips have settled.
       setTimeout(() => {
         setIsOppThinking(false);
-        triggerOppBet(oppExtra);
+        triggerOppBet(finalOSB); // full new total, not the delta — matches what the static pile shows
         setOppChips(finalO);
         setOppSB(finalOSB);
         setPot(finalPot);
@@ -946,10 +944,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
         potWinAnim={potWinAnim}
         collectPulseId={outgoingBets?.id ?? null}
       >
-        {/* Opponent bet */}
-        {oppSB > 0 && (
-          <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 14 }}>
-            <TableBet amount={oppSB} />
+        {/* Opponent bet — suppressed while its own bet-fly or the collect ghost is in
+            flight, so the static pile never coexists with either (matches BotPractice's
+            guard; DealMeIn's setOppSB can already reflect the new total, via handleRaise,
+            in the same render the bet-fly starts). */}
+        {oppSB > 0 && !oppBetAnim && !outgoingBets && (
+          <div data-testid="bet-chip-opp" className="absolute left-1/2 -translate-x-1/2" style={{ top: 14 }}>
+            <ChipStack amount={oppSB} size="sm" />
           </div>
         )}
 
@@ -974,21 +975,21 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
           <div key={`out-${outgoingBets.id}-opp`}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-down"
                style={{ top: 14 }}>
-            <TableBet amount={outgoingBets.oppBet} />
+            <ChipStack amount={outgoingBets.oppBet} size="sm" />
           </div>
         )}
         {outgoingBets?.playerBet > 0 && (
           <div key={`out-${outgoingBets.id}-player`}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
                style={{ bottom: 14 }}>
-            <TableBet amount={outgoingBets.playerBet} />
+            <ChipStack amount={outgoingBets.playerBet} size="sm" />
           </div>
         )}
 
-        {/* Player bet — mirrors opponent bet at bottom: 14 */}
-        {playerSB > 0 && (
-          <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
-            <TableBet amount={playerSB} />
+        {/* Player bet — mirrors opponent bet at bottom: 14; same suppression guard */}
+        {playerSB > 0 && !playerBetAnim && !outgoingBets && (
+          <div data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
+            <ChipStack amount={playerSB} size="sm" />
           </div>
         )}
 

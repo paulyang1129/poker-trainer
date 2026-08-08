@@ -15,13 +15,6 @@ const DENOMS = [
   { value: 1,      rim: '#374151', ins: '#e5e7eb' },
 ];
 
-export function chipColorFor(amount) {
-  if (!amount || amount <= 0) return { rim: '#92400e', ins: '#fcd34d' };
-  for (const d of DENOMS) {
-    if (amount >= d.value) return { rim: d.rim, ins: d.ins };
-  }
-  return { rim: DENOMS[DENOMS.length - 1].rim, ins: DENOMS[DENOMS.length - 1].ins };
-}
 
 function chipsFor(amount) {
   if (!amount || amount <= 0) return [];
