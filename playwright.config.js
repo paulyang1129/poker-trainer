@@ -13,11 +13,23 @@ export default defineConfig({
     timeout: 30_000,
   },
 
+  // Full-suite runs must be on AC power. 10x back-to-back on battery (2026-08-02/03)
+  // produced cascading failures (0→43/102) and run times up to 2.2h vs a 4.5m baseline,
+  // tracking macOS battery-power CPU throttling, not test-suite flakiness — 5/5 clean
+  // AC-power reruns (caffeinate, pmset-logged) confirmed it. Retries below are insurance
+  // for genuine timing-margin contention (see fast project note), not a mask for that.
+  retries: 1,
+
   // Three-project chain: fast (parallel) → slow-gto (S1–S8) → slow-cc05 (CC-05).
   //
   // slow-gto and slow-cc05 each contain exactly one file, so Playwright assigns
   // them one worker regardless of the top-level workers setting — effectively
   // serial execution with no CPU contention from concurrent heavy tests.
+  //
+  // fast has ~93 tests across 15 files on 6 workers — several heavy files (chip-linger,
+  // full-regression, pre-action, hand-history) run concurrently for most of its runtime.
+  // pre-action.spec.js (PA-01–06) and the @realtime-tagged tests have the least timing
+  // margin and are the ones most likely to trip under that contention.
   workers: 6,
   projects: [
     {

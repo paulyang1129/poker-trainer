@@ -41,6 +41,21 @@
 - No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
 - No undo/rewind during a hand — each decision is final until the hand ends
 
+### Test Suite Reliability (2026-08-06)
+Full-suite Playwright runs **must be on AC power**. A 10x back-to-back run on battery
+(2026-08-02/03) showed cascading failures (0→43 of 102 tests) and run times up to 2.2h
+against a 4.5m baseline — a macOS battery-throttling signature, not test flakiness. 5/5
+reruns on AC power (with `caffeinate`, power state logged via `pmset -g batt` before/after
+each run) came back clean at the original 4.4–4.8m baseline. `playwright.config.js` now
+carries `retries: 1` as insurance against genuine timing-margin contention (see the `fast`
+project note there — pre-action.spec.js and `@realtime`-tagged tests have the least margin),
+not as a mask for the power-state issue.
+
+**Caveat for future diagnosis:** all flake verdicts recorded before this date — CC-05, S8,
+PA-07/PA-08, HH-04/HH-07, and the project-split fix in `eb1dd29` — predate power-state
+checking. Don't cite them as confirmed pre-existing flakiness; the underlying runs may have
+been on battery.
+
 ## File Structure
 
 ```
