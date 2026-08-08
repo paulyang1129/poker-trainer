@@ -324,6 +324,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
 
   const captureOutgoingBets = (pSB, oSB) => {
     if (pSB <= 0 && oSB <= 0) return;
+    // Cancel any in-flight bet-fly animation: when a call/raise both forms a bet AND
+    // immediately ends the betting round, the bet-fly and the collect ghost would
+    // otherwise render as two separate, overlapping chip elements at the same spot.
+    setPlayerBetAnim(null);
+    setOppBetAnim(null);
     setOutgoingBets({ id: Date.now(), playerBet: pSB, oppBet: oSB });
     setTimeout(() => setOutgoingBets(null), 550);
   };
@@ -382,8 +387,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
       // On showdown: wait for bets to finish collecting first.
       const collectDelay = playerFolded ? 0 : 480;
       setTimeout(() => {
-        const { rim, ins } = chipColorFor(currentPot);
-        setPotWinAnim({ id: Date.now(), toPlayer, rim, ins });
+        // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
+        // a single object here previously threw "potWinAnim?.map is not a function"
+        // and crashed the table on every win.
+        setPotWinAnim([{
+          id: Date.now(),
+          animClass: toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp',
+          seatId: toPlayer ? 'player' : 'opp',
+          amount: currentPot,
+        }]);
 
         setTimeout(() => {
           // Arc has landed — flash the winner's stack
@@ -608,9 +620,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
       } else {
         // Bot also checked — advance to next street or finish.
         if (isLast) {
-          finishHand(false, false, newPot, newP, newO, newDec);
+          finishHand(false, false, newPot, newP, newO, newDec, newPSB);
         } else {
-          goNextStreet(streetIdx + 1, newPot, newP, newO, undefined, undefined, newDec);
+          goNextStreet(streetIdx + 1, newPot, newP, newO, newPSB, undefined, newDec);
           setPlayerSB(0);
         }
       }
@@ -618,9 +630,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     }
 
     if (isLast) {
-      finishHand(false, false, newPot, newP, newO, newDec);
+      finishHand(false, false, newPot, newP, newO, newDec, newPSB);
     } else {
-      goNextStreet(streetIdx + 1, newPot, newP, newO, undefined, undefined, newDec);
+      goNextStreet(streetIdx + 1, newPot, newP, newO, newPSB, undefined, newDec);
       setPlayerSB(0);
     }
   };
@@ -932,6 +944,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
         playerBetAnim={playerBetAnim}
         oppBetAnim={oppBetAnim}
         potWinAnim={potWinAnim}
+        collectPulseId={outgoingBets?.id ?? null}
       >
         {/* Opponent bet */}
         {oppSB > 0 && (

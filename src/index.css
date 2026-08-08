@@ -154,13 +154,14 @@ body {
 }
 
 .chip-token {
+  /* Static centering wrapper — width is now variable (ChipStack, not a fixed-size
+     icon), so center via transform instead of a fixed margin-left half-width hack.
+     The animation's own transform (translate/scale) lives on the inner element. */
   position: absolute;
-  width: 18px;
-  height: 18px;
   pointer-events: none;
   z-index: 20;
   left: 50%;
-  margin-left: -9px;
+  transform: translateX(-50%);
 }
 .chip-fly-player {
   bottom: 8%;
@@ -238,6 +239,14 @@ body {
 .chip-collect-from-left  { animation: collect-to-pot-from-left  0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
 .chip-collect-from-right { animation: collect-to-pot-from-right 0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
 
+/* Pot pulse — sells the merge as collect ghosts land (~480ms into their 0.48s flight) */
+@keyframes pot-pulse {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.pot-collect-pulse { animation: pot-pulse 0.22s ease-out 420ms both; }
+
 /* Chip count win/lose flash on hand end */
 @keyframes chip-count-win {
   0%   { color: #ffffff; text-shadow: 0 0 16px rgba(250,204,21,1), 0 0 6px rgba(250,204,21,0.8); transform: scale(1.22); }
@@ -266,7 +275,7 @@ body {
   .chip-collect-up, .chip-collect-down,
   .chip-collect-from-left, .chip-collect-from-right,
   .chip-flash-win, .chip-flash-lose,
-  .chip-post { animation: none; }
+  .chip-post, .pot-collect-pulse { animation: none; }
 }
 
 /* ── Opponent thinking dots ───────────────────────────────────────────────── */

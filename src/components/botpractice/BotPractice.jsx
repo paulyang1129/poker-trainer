@@ -280,8 +280,19 @@ export default function BotPractice() {
   };
 
   // Snapshot the current bet stacks before clearing state so they can animate toward pot.
-  const captureOutgoingBets = (currentBots) => {
+  // currentPlayerBet must be the just-computed value, not the playerStreetBet closure —
+  // callers routinely invoke this in the same synchronous handler that decided the new
+  // bet amount, before the corresponding setPlayerStreetBet takes effect, so the closure
+  // would read the pre-action (often 0) value and silently drop the player's own ghost.
+  //
+  // Also cancel any in-flight bet-fly animation for the same reason setBotBetAnim(null)
+  // already does for bots: when a call/raise both forms a bet AND immediately ends the
+  // betting round (captureOutgoingBets fires in the same synchronous handler that called
+  // triggerPlayerBet/triggerBotBet moments earlier), the bet-fly and the collect ghost
+  // would otherwise render as two separate, overlapping chip elements at the same spot.
+  const captureOutgoingBets = (currentBots, currentPlayerBet) => {
     setBotBetAnim(null);
+    setPlayerBetAnim(null);
     const { topRow, leftBot, rightBot } = getBotArrangement(currentBots);
     const hasSideBots  = leftBot !== null || rightBot !== null;
     const xPositions   = hasSideBots
@@ -298,7 +309,7 @@ export default function BotPractice() {
     if (rightBot && rightBot.streetBet > 0)
       botBets.push({ id: rightBot.id + '_r', style: { right: '7%', top: 12 }, anim: 'chip-collect-from-right', amount: rightBot.streetBet });
 
-    const playerBet = playerStreetBet;
+    const playerBet = currentPlayerBet;
     if (playerBet <= 0 && botBets.length === 0) return;
     setOutgoingBets({ id: Date.now(), playerBet, botBets });
     setTimeout(() => setOutgoingBets(null), 550);
@@ -376,8 +387,8 @@ export default function BotPractice() {
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
     const t = setTimeout(() => {
-      if (isLast) doEndHand(false, pot, playerChips, bots, fullBoard, playerHoleCards);
-      else advanceToStreet(streetIdx + 1, pot, playerChips, bots, fullBoard);
+      if (isLast) doEndHand(false, pot, playerChips, bots, fullBoard, playerHoleCards, playerStreetBet);
+      else advanceToStreet(streetIdx + 1, pot, playerChips, bots, fullBoard, playerStreetBet);
     }, 700);
     return () => clearTimeout(t);
   }, [phase, playerChips, botActing, potWinAnim]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -446,7 +457,7 @@ export default function BotPractice() {
 
     if (active.length === 0) {
       animateBots(resetBots, finalBots, () => {
-        doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, currentFullBoard, playerHoleCards);
+        doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, currentFullBoard, playerHoleCards, 0);
       });
       return;
     }
@@ -607,14 +618,14 @@ export default function BotPractice() {
 
   // ── advanceToStreet ───────────────────────────────────────────────────────────
 
-  const advanceToStreet = (streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard) => {
-    captureOutgoingBets(currentBots);
+  const advanceToStreet = (streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard, currentPlayerBet) => {
+    captureOutgoingBets(currentBots, currentPlayerBet);
     beginStreet(streetIdx, newPot, newPlayerChips, currentBots, currentFullBoard);
   };
 
   // ── doEndHand ─────────────────────────────────────────────────────────────────
 
-  const doEndHand = (playerFolded, finalPot, finalPlayerChips, finalBots, currentFullBoard, currentPlayerHoleCards) => {
+  const doEndHand = (playerFolded, finalPot, finalPlayerChips, finalBots, currentFullBoard, currentPlayerHoleCards, currentPlayerBet) => {
     const board      = currentFullBoard;
     const pCards     = currentPlayerHoleCards;
     const activeBots = finalBots.filter(b => !b.folded);
@@ -690,7 +701,7 @@ export default function BotPractice() {
 
     // Skip the collect animation when the player folds — chips don't need to
     // visibly gather into the pot since there's no showdown.
-    if (!playerFolded) captureOutgoingBets(finalBots);
+    if (!playerFolded) captureOutgoingBets(finalBots, currentPlayerBet);
 
     const showWinAnim   = finalPot > 0;
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
@@ -736,14 +747,13 @@ export default function BotPractice() {
       setTimeout(commitResult, 370);
     } else if (showWinAnim) {
       setTimeout(() => {
-        const { rim, ins } = chipColorFor(finalPot);
         let chipId = Date.now() * 10;
         const anims = [];
         if ((winnings['player'] ?? 0) > 0)
-          anims.push({ id: chipId++, rim, ins, animClass: 'chip-fly-pot-player', seatId: 'player' });
+          anims.push({ id: chipId++, animClass: 'chip-fly-pot-player', seatId: 'player', amount: winnings['player'] });
         for (const botId of winningBotIds) {
           const { dx, dy } = getBotSeatOffset(botId);
-          anims.push({ id: chipId++, rim, ins, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy });
+          anims.push({ id: chipId++, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy, amount: winnings[botId] });
         }
         if (anims.length) setPotWinAnim(anims);
         setHeroFolding(true); // throw cards at same time as chip arc
@@ -799,6 +809,7 @@ export default function BotPractice() {
     let newPlayerChips = playerChips;
     let newPot         = pot;
     let currentBots    = bots;
+    let newPlayerStreetBet = playerStreetBet; // bumped below for 'call'; unchanged for 'check'/'fold'
 
     const _actionBoard = getBoardAtStreet(fullBoard, phase);
     const _gradeCtx    = { pot, toCall };
@@ -812,7 +823,7 @@ export default function BotPractice() {
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'fold', amount: 0, street: phase, grade: _grade });
       } catch {}
-      doEndHand(true, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
+      doEndHand(true, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards, playerStreetBet);
       return;
     }
     if (action === 'call' && toCall > 0) {
@@ -820,6 +831,7 @@ export default function BotPractice() {
       triggerPlayerBet(actual);
       newPlayerChips -= actual;
       newPot         += actual;
+      newPlayerStreetBet += actual;
       try {
         let _grade = null;
         try {
@@ -881,9 +893,9 @@ export default function BotPractice() {
           // All bots checked or folded — street is over.
           animateBots(currentBots, finalBots, () => {
             if (isLast || activeAfter.length === 0) {
-              doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, fullBoard, playerHoleCards);
+              doEndHand(false, newPot + potAdded, newPlayerChips, finalBots, fullBoard, playerHoleCards, playerStreetBet);
             } else {
-              captureOutgoingBets(finalBots);
+              captureOutgoingBets(finalBots, playerStreetBet);
               beginStreet(streetIdx + 1, newPot + potAdded, newPlayerChips, finalBots, fullBoard);
             }
           });
@@ -900,9 +912,9 @@ export default function BotPractice() {
 
     const isLast = streetIdx === STREETS.length - 1;
     if (isLast) {
-      doEndHand(false, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards);
+      doEndHand(false, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards, newPlayerStreetBet);
     } else {
-      advanceToStreet(streetIdx + 1, newPot, newPlayerChips, currentBots, fullBoard);
+      advanceToStreet(streetIdx + 1, newPot, newPlayerChips, currentBots, fullBoard, newPlayerStreetBet);
     }
   };
 
@@ -1016,9 +1028,9 @@ export default function BotPractice() {
     try { recordBotDiff(handRecordRef.current, bots, updatedBots, phase, { changesOnly: true, initialMax: raiseTotal }); } catch {}
     animateBots(bots, updatedBots, () => {
       if (isLast || stillActive.length === 0) {
-        doEndHand(false, finalPot, finalPlayerChips, updatedBots, fullBoard, playerHoleCards);
+        doEndHand(false, finalPot, finalPlayerChips, updatedBots, fullBoard, playerHoleCards, raiseTotal);
       } else {
-        captureOutgoingBets(updatedBots);
+        captureOutgoingBets(updatedBots, raiseTotal);
         beginStreet(streetIdx + 1, finalPot, finalPlayerChips, updatedBots, fullBoard);
       }
     });
@@ -1355,10 +1367,13 @@ export default function BotPractice() {
           playerBetAnim={playerBetAnim}
           oppBetAnim={botBetAnim}
           potWinAnim={potWinAnim}
+          collectPulseId={outgoingBets?.id ?? null}
         >
-          {/* Per-bot chip stacks on the felt — suppressed while that bot's animation is in flight */}
+          {/* Per-bot chip stacks on the felt — suppressed while that bot's bet animation is in
+              flight, and while the collect ghost is in flight (outgoingBets) so the static pile
+              never coexists with — or lingers after — its own ghost. */}
           {!isResult && topRow.map((bot, i) =>
-            bot.streetBet > 0 && bot.id !== botBetAnim?.botId ? (
+            bot.streetBet > 0 && bot.id !== botBetAnim?.botId && !outgoingBets ? (
               <div key={`chip-${dealKey}-${bot.id}`} data-testid={`bet-chip-${bot.id}`} className="absolute chip-post"
                 style={{ left: topXPositions[i], top: 12, transform: 'translateX(-50%)' }}
               >
@@ -1366,12 +1381,12 @@ export default function BotPractice() {
               </div>
             ) : null
           )}
-          {!isResult && leftBot && leftBot.streetBet > 0 && leftBot.id !== botBetAnim?.botId && (
+          {!isResult && leftBot && leftBot.streetBet > 0 && leftBot.id !== botBetAnim?.botId && !outgoingBets && (
             <div key={`chip-${dealKey}-${leftBot.id}`} data-testid={`bet-chip-${leftBot.id}`} className="absolute chip-post" style={{ left: '7%', top: 12 }}>
               <ChipStack amount={leftBot.streetBet} size="sm" />
             </div>
           )}
-          {!isResult && rightBot && rightBot.streetBet > 0 && rightBot.id !== botBetAnim?.botId && (
+          {!isResult && rightBot && rightBot.streetBet > 0 && rightBot.id !== botBetAnim?.botId && !outgoingBets && (
             <div key={`chip-${dealKey}-${rightBot.id}`} data-testid={`bet-chip-${rightBot.id}`} className="absolute chip-post" style={{ right: '7%', top: 12 }}>
               <ChipStack amount={rightBot.streetBet} size="sm" />
             </div>
@@ -1386,8 +1401,9 @@ export default function BotPractice() {
             </div>
           )}
 
-          {/* Player street bet — hidden while the bet ghost is mid-flight to avoid duplication */}
-          {!isResult && playerStreetBet > 0 && !playerBetAnim && (
+          {/* Player street bet — hidden while the bet ghost is mid-flight, or the collect ghost
+              is in flight, to avoid duplication */}
+          {!isResult && playerStreetBet > 0 && !playerBetAnim && !outgoingBets && (
             <div key={`chip-${dealKey}-player`} data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2 chip-post" style={{ bottom: 14 }}>
               <TableBet amount={playerStreetBet} />
             </div>

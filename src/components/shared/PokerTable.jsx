@@ -33,6 +33,7 @@ export default function PokerTable({
   playerBetAnim = null,
   oppBetAnim = null,
   potWinAnim = null,
+  collectPulseId = null,
   children,
 }) {
   return (
@@ -49,10 +50,14 @@ export default function PokerTable({
     >
       {children}
 
-      {/* Collected pot pill — prominent between community cards and player bet zone */}
+      {/* Collected pot pill — prominent between community cards and player bet zone.
+          key={collectPulseId} remounts the pulse element per collect so the CSS animation
+          (delayed to land when the collect ghosts arrive) reliably retriggers. */}
       {pot > 0 && (
         <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1" style={{ top: 118 }}>
-          <ChipStack amount={pot} size="sm" hideLabel />
+          <div key={collectPulseId ?? 'idle'} className={collectPulseId ? 'pot-collect-pulse' : ''}>
+            <ChipStack amount={pot} size="sm" hideLabel />
+          </div>
           <div
             className="flex items-center gap-1.5 px-2 py-1 rounded-full"
             style={{
@@ -83,15 +88,20 @@ export default function PokerTable({
         </div>
       )}
 
-      {/* Pot-win arcs — one chip per winner, flying to their seat */}
+      {/* Pot-win arcs — one chip per winner, flying to their seat. Outer div handles
+          static centering (transform: translateX(-50%)); the animation's own transform
+          (translate/scale keyframes) goes on the inner div so the two don't clobber each
+          other — same split used for player-bet-anim above. ChipStack (not a bare
+          PokerChip) so the token matches every other chip pile's size and shows an
+          amount, instead of an oversized, unlabeled single chip. */}
       {potWinAnim?.map(anim => (
-        <div
-          key={anim.id}
-          data-testid="pot-win-anim"
-          className={`chip-token ${anim.animClass}`}
-          style={anim.dx != null ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
-        >
-          <PokerChip rim={anim.rim} ins={anim.ins} size={22} />
+        <div key={anim.id} data-testid="pot-win-anim" className="chip-token">
+          <div
+            className={anim.animClass}
+            style={anim.dx != null ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
+          >
+            <ChipStack amount={anim.amount} size="sm" />
+          </div>
         </div>
       ))}
     </div>

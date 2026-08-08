@@ -347,13 +347,21 @@ test('I — fold on later street: bot flop-fold chip cleared by turn', async ({ 
   }
 });
 
-// ─── Scenario J: Negative check — chip appears then clears (not premature) ───
-// Verifies the "happy path": after the player bets, the bet-anim chip IS
-// present immediately (the chip actually flew), and THEN it clears within 500ms.
-// A chip that never appeared would be equally wrong — this catches that case.
+// ─── Scenario J: SB call that ends the round — one continuous movement, no
+// overlapping bet-fly + collect ghost ─────────────────────────────────────────
+//
+// In HU, an SB call always completes to match the BB and immediately ends the
+// preflop betting round. captureOutgoingBets now cancels any in-flight
+// playerBetAnim before it fires (mirroring the existing setBotBetAnim(null)
+// guard for bots) — otherwise the bet-fly chip (stack -> bet spot) and the
+// collect ghost (bet spot -> pot) would render as two separate, overlapping
+// chip elements at the same anchor point for ~380ms. This test previously
+// asserted the OLD (buggy) behavior — that player-bet-anim always appears for
+// a call — which stopped being true (correctly) once the collect ghost's
+// player amount was fixed to actually fire in this exact scenario.
 
-test('J — negative check: player bet chip appears then correctly clears', async ({ page }) => {
-  // Hand 1: player is SB in HU → toCall > 0 → Call button triggers animation.
+test('J — SB call that ends the round: no bet-fly/collect-ghost overlap', async ({ page }) => {
+  // Hand 1: player is SB in HU → toCall > 0, and completing it ends the round.
   await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { botCall: true }; });
   await goToBots(page);
   await startGame(page, 1);
@@ -362,8 +370,13 @@ test('J — negative check: player bet chip appears then correctly clears', asyn
   expect(s.phase).toBe('preflop');
   expect(s.toCall).toBeGreaterThan(0); // SB always has a call to make
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
-  // POSITIVE: chip must appear within 200ms of click
-  await expect(page.locator('[data-testid="player-bet-anim"]')).toBeAttached({ timeout: 200 });
+
+  // The collect ghost must appear immediately — the chips still move to the pot.
+  await expect(page.locator('.chip-collect-up')).toBeAttached({ timeout: 200 });
+  // But the bet-fly chip must NOT — it would just be a second, overlapping element
+  // representing the same movement.
+  await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 50 });
+
   await page.waitForTimeout(DELAY_AFTER_CALL);
   await assertChipCleared(page, 'Scenario J');
 });
@@ -835,4 +848,89 @@ test('P — two bots in sequence: id-guard prevents second animation being kille
   for (const bot of finalState.bots.filter(b => !b.folded && b.streetBet > 0)) {
     await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`)).toBeAttached({ timeout: 200 });
   }
+});
+
+// ─── Scenario T: street-transition collect ghost — identical to the static pile it
+// replaces, one ghost per betting seat (including the player), never coexists with
+// the static pile it's replacing, and everything is gone once the collect finishes ───
+//
+// Regression coverage for two bugs fixed alongside this test:
+//   1. captureOutgoingBets read playerStreetBet from a stale render closure — in the
+//      common "player call ends the betting round" path the state update hadn't been
+//      applied yet, so outgoingBets.playerBet was always 0 and the player's own chips
+//      never got a collect ghost (they just vanished with no animation).
+//   2. The static bet-chip renders didn't check `outgoingBets`, so on the showdown path
+//      (doEndHand) — where the state that zeroes streetBet is deferred well past the
+//      ghost's 550ms lifetime — the static pile and its ghost could coexist, and the
+//      static pile would then linger, fully visible, after the ghost had already faded.
+
+async function chipStackWidthPx(locator) {
+  // ChipStack's chip SVGs are sized inline (13px = "sm"); read the first one directly
+  // rather than relying on a CSS class, since ChipStack has no size-keyed class name.
+  const svg = locator.locator('svg').first();
+  const w = await svg.getAttribute('width');
+  return w ? Number(w) : null;
+}
+
+test('T — street transition: collect ghost matches static pile, one per seat, no coexist', async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 250, botCall: true };
+  });
+  await goToBots(page);
+  await startGame(page, 3);
+  await waitForMyTurn(page);
+  const pre = await gs(page);
+  expect(pre.phase).toBe('preflop');
+
+  // Let any chip-post mount animation on the bots' static piles settle before
+  // measuring the frame-zero baseline.
+  await page.waitForTimeout(250);
+
+  const bettingBotIds = pre.bots.filter(b => !b.folded && b.streetBet > 0).map(b => b.id);
+  expect(bettingBotIds.length, 'T: at least 2 bots must have posted a bet pre-transition').toBeGreaterThanOrEqual(2);
+
+  // Baseline: static pile size for one bot, measured before the collect fires.
+  const staticWidthPx = await chipStackWidthPx(page.locator(`[data-testid="bet-chip-${bettingBotIds[0]}"]`));
+  expect(staticWidthPx, 'T: static bet-chip pile must render a chip SVG').not.toBeNull();
+
+  await doCall(page); // player calls the outstanding bet -> street should advance
+
+  // (a) One collect ghost per betting seat, including the player (playerStreetBet was
+  // just bumped by this call) — checked as early as possible after the click.
+  const ghostLocator = page.locator('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right');
+  await expect(ghostLocator).toHaveCount(bettingBotIds.length + 1, { timeout: 300 });
+
+  // (b) Ghost size matches the static pile's size (same ChipStack size prop).
+  const ghostWidthPx = await chipStackWidthPx(ghostLocator.first());
+  expect(ghostWidthPx, 'T: ghost chip size must match the static pile it replaces').toBe(staticWidthPx);
+
+  // (c) No frame where a static pile and its ghost coexist, polled through the
+  // ghost's full ~550ms lifetime. Since the ghosts are a snapshot of exactly the
+  // seats that had a static pile a moment ago, "any static pile attached while any
+  // ghost is in flight" is the coexistence check.
+  const deadline = Date.now() + 700;
+  let sawGhost = false;
+  while (Date.now() < deadline) {
+    const { staticsPresent, ghostCount } = await page.evaluate((ids) => {
+      const testids = ids.map(id => `bet-chip-${id}`).concat(['bet-chip-player']);
+      const staticsPresent = testids.filter(t => document.querySelector(`[data-testid="${t}"]`));
+      const ghostCount = document.querySelectorAll('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right').length;
+      return { staticsPresent, ghostCount };
+    }, bettingBotIds);
+    if (ghostCount > 0) {
+      sawGhost = true;
+      expect(staticsPresent, `T: static piles must not be attached while ghosts are in flight (t=${Date.now()})`).toEqual([]);
+    }
+    await page.waitForTimeout(25);
+  }
+  expect(sawGhost, 'T: must have observed the ghost in flight at least once during polling').toBe(true);
+
+  // (d) After the collect finishes, both the ghosts and the (pre-transition) static
+  // piles are gone — any bet-chip-* present now belongs to a new street's fresh action.
+  await expect(ghostLocator).toHaveCount(0, { timeout: 200 });
+  const post = await gs(page);
+  expect(post.outgoingBets, 'T: outgoingBets must be null once the collect finishes').toBeNull();
 });
