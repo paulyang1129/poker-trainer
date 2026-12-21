@@ -181,11 +181,13 @@ async function soakTrainer({ label, vp, hands }) {
   try {
     await page.locator('button', { hasText: 'Trainer' }).click();
     let played = 0, expected = null, lastChange = Date.now(), lastSig = '', prevLine = '(none)';
+    const trail = [];
     const deadline = Date.now() + 240_000;
     while (played < hands && Date.now() < deadline) {
       const deal = page.locator('button', { hasText: /Deal Hand|Deal Again/ }).first();
       if (await deal.isVisible().catch(() => false)) {
         if (played === 3) await shot(page, `${label}-scorecard`);
+        trail.push('click: ' + (await deal.innerText().catch(() => '?')).trim());
         await deal.click(); played++; lastChange = Date.now();
         await page.waitForTimeout(300);
         continue;
@@ -205,9 +207,11 @@ async function soakTrainer({ label, vp, hands }) {
           else if (t !== expected) {
             note(`${label}: chips not conserved (hand ${played}): ${t.toLocaleString()} vs ${expected.toLocaleString()}`);
             console.log('    before: ' + prevLine); console.log('    now:    ' + line);
+            console.log('    recent states:'); for (const t of trail.slice(-25)) console.log('      ' + t);
             expected = t;
           }
           prevLine = line;
+          trail.push('decide: ' + line);
         }
         const r = rand();
         const btn = (re) => main.locator('button', { hasText: re }).first();
@@ -221,6 +225,11 @@ async function soakTrainer({ label, vp, hands }) {
         lastChange = Date.now();
         await page.waitForTimeout(200);
         continue;
+      }
+      const tsNow = await page.evaluate(() => window.__TRAINER_STATE__ ?? null);
+      if (tsNow) {
+        const l = `${tsNow.phase} ${tsNow.position} you=${tsNow.playerChips}/${tsNow.playerSB} opp=${tsNow.oppChips}/${tsNow.oppSB} pot=${tsNow.pot} sum=${tsNow.playerChips + tsNow.oppChips + tsNow.pot} out=${tsNow.handOutcome} showing=${tsNow.showingOutcome}`;
+        if (l !== trail[trail.length - 1]) { trail.push(l); if (trail.length > 40) trail.shift(); }
       }
       const sig = await page.locator('main').innerText().catch(() => '');
       if (sig !== lastSig) { lastSig = sig; lastChange = Date.now(); }
@@ -260,7 +269,7 @@ await soakBots({ label: 'bots5-short-stacks', vp: desktop, bots: 5, stacks: [30_
 await soakBots({ label: 'bots3-mixed', vp: desktop, bots: 3, stacks: [250_000, 40_000, 90_000], buyIn: 300_000, hands: 120 });
 await soakBots({ label: 'bots1-hu', vp: desktop, bots: 1, stacks: [60_000], buyIn: 200_000, hands: 120 });
 await soakBots({ label: 'bots5-real-timing-phone', vp: phone, bots: 5, stacks: [200_000, 80_000, 150_000, 40_000, 300_000], buyIn: 200_000, hands: 12, fast: false, shotAt: ['flop', 'river', 'result'] });
-await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 40 });
+await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 120 });
 await soakTrainer({ label: 'trainer-phone', vp: phone, hands: 10 });
 await soakEvaluator({ label: 'evaluator-phone', vp: phone });
 
