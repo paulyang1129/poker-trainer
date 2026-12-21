@@ -324,10 +324,6 @@ body {
 .picker-row::-webkit-scrollbar-track  { background: transparent; }
 .picker-row::-webkit-scrollbar-thumb  { background: #374151; border-radius: 2px; }
 
-/* Hand result: Next hand button's auto-deal countdown bar. */
-@keyframes result-countdown { from { width: 100%; } to { width: 0%; } }
-.result-countdown { animation-name: result-countdown; animation-timing-function: linear; animation-fill-mode: forwards; }
-@media (prefers-reduced-motion: reduce) { .result-countdown { animation: none; width: 0; } }
 
 /* Bottom action bar (Bot table, Trainer): solid backdrop that fades into the
    table above it, and room for the phone's home indicator below it. */

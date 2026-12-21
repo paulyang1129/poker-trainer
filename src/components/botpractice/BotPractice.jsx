@@ -34,7 +34,7 @@ import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
 
 const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
-const RESULT_HOLD_MS = 3500; // how long a hand's result stays up with auto-deal on
+const RESULT_HOLD_MS = 1500; // how long a hand's result shows before the next hand deals itself
 // Buy-in quick picks, in big blinds ('max' = the whole bank).
 const BUY_IN_PICKS = [100, 200, 500, 'max'];
 
@@ -471,12 +471,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   }, []);
 
 
-  // After a hand the result stays up until "Next hand", or for RESULT_HOLD_MS when
-  // auto-deal is on. Automated test browsers (navigator.webdriver) keep the old
-  // short pauses unless a test sets nextHandDelay, so suite timings don't change.
-  // The next hand also waits while the Bots tab is hidden, so you come back to
-  // the table you left.
-  const [autoDeal, setAutoDeal] = useState(() => loadPref('poker-trainer-autoDeal', '1') !== '0');
+  // After a hand the result shows for RESULT_HOLD_MS, then the next hand deals by
+  // itself (no Next hand tap). A showdown win has already had its moment before the
+  // result appears (ui/winMoment.js). Automated test browsers (navigator.webdriver)
+  // keep the old short pauses unless a test sets nextHandDelay, so suite timings
+  // don't change. The next hand also waits while the Bots tab is hidden, so you
+  // come back to the table you left.
   const goNextHand = () => {
     if (phaseRef.current !== 'result') return;
     const alive = bots.filter(b => b.chips > 0);
@@ -484,15 +484,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     else dealHand(alive, playerChips);
   };
   const humanViewer = !isAutomatedBrowser();
-  const resultWaitsForTap = humanViewer && !autoDeal
-    && testOverrides().nextHandDelay == null;
   useEffect(() => {
-    if (phase !== 'result' || !active || resultWaitsForTap) return;
+    if (phase !== 'result' || !active) return;
     const legacy = heroFoldedRef.current ? 1600 : 600;
     const delay = testOverrides().nextHandDelay ?? (humanViewer ? RESULT_HOLD_MS : legacy);
     const t = setTimeout(goNextHand, delay);
     return () => clearTimeout(t);
-  }, [phase, active, resultWaitsForTap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phase, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Count each finished hand into the sitting's summary.
   useEffect(() => {
@@ -1754,12 +1752,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           buttons stay under your thumb however tall the table is; the raise sheet
           opens inside it, right above the buttons. */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
-        {/* Hand result: stays up until Next hand (or the auto-deal countdown). */}
+        {/* Hand result: shows briefly, then the next hand deals by itself. */}
         {isResult && result && (
           <div
             data-testid="hand-result"
             role="status"
-            className="rounded-2xl border px-4 py-3 space-y-3"
+            className="rounded-2xl border px-4 py-3"
             style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.08)' }}
           >
             <div>
@@ -1767,34 +1765,6 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                 {result.message}
               </p>
               {result.sub && <p className="text-xs text-gray-400">{result.sub}</p>}
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                data-testid="next-hand-btn"
-                onClick={goNextHand}
-                className="flex-1 rounded-2xl font-extrabold text-white active:scale-[0.98] transition-transform relative overflow-hidden"
-                style={{ minHeight: 52, background: '#e03030' }}
-              >
-                {!resultWaitsForTap && active && (
-                  <span
-                    key={dealKey}
-                    aria-hidden="true"
-                    className="result-countdown absolute left-0 bottom-0 h-1"
-                    style={{ background: 'rgba(255,255,255,0.55)', animationDuration: `${RESULT_HOLD_MS}ms` }}
-                  />
-                )}
-                Next hand
-              </button>
-              <label className="flex items-center gap-2 text-xs text-gray-300 select-none" style={{ minHeight: 44 }}>
-                <input
-                  data-testid="auto-deal-toggle"
-                  type="checkbox"
-                  checked={autoDeal}
-                  onChange={e => { setAutoDeal(e.target.checked); savePref('poker-trainer-autoDeal', e.target.checked ? '1' : '0'); }}
-                  className="w-4 h-4 accent-red-600"
-                />
-                Auto-deal
-              </label>
             </div>
           </div>
         )}
