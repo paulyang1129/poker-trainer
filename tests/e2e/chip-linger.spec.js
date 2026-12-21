@@ -373,7 +373,8 @@ test('J — SB call that ends the round: no bet-fly/collect-ghost overlap', asyn
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
 
   // The collect ghost must appear immediately — the chips still move to the pot.
-  await expect(page.locator('.chip-collect-to-pot')).toBeAttached({ timeout: 200 });
+  // Every betting seat gets a ghost (the SB's and the BB's here), so check that one is there.
+  await expect(page.locator('.chip-collect-to-pot').first()).toBeAttached({ timeout: 200 });
   // But the bet-fly chip must NOT — it would just be a second, overlapping element
   // representing the same movement.
   await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 50 });
@@ -1126,7 +1127,10 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot'
     const tick = () => {
       const mode = document.querySelector('[data-mode="bots"]');
       const table = mode?.querySelector('[data-testid="poker-table"]');
-      const phase = window.__POKER_STATE__?.phase;
+      // The result panel itself, not the published state: that is set in an effect,
+      // after paint, so for a frame it can still read 'result' while the next hand's
+      // blinds are already on the table.
+      const onResult = !!mode?.querySelector('[data-testid="hand-result"]');
       if (table) {
         const tr = table.getBoundingClientRect();
         const pill = table.querySelector('[data-testid="pot-display"]');
@@ -1141,7 +1145,7 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot'
           last.delete(g);
           if (d > 45) finds.push(`collect ghost ended ${Math.round(d)}px from the pot`);
         }
-        if (phase === 'result') {
+        if (onResult) {
           const stray = [
             ...table.querySelectorAll('.chip-collect-to-pot, [data-testid="player-bet-anim"], [data-testid="opp-bet-anim"], [data-testid^="bet-chip-"]'),
           ];
