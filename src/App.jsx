@@ -526,7 +526,7 @@ export default function App() {
         )}
         {visited.friends && (
           <div data-mode="friends" hidden={tab !== 'friends'} className="space-y-4">
-            <FriendsTable active={tab === 'friends'} playerName={playerName} playerAvatar={playerAvatar} onHandActiveChange={setLiveFriends} />
+            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} onHandActiveChange={setLiveFriends} />
           </div>
         )}
       </main>

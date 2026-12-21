@@ -79,7 +79,7 @@ function useCountdown(msLeft, stamp) {
   return deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
 }
 
-export default function FriendsTable({ active = true, playerName = '', playerAvatar = 'fox', onHandActiveChange }) {
+export default function FriendsTable({ playerName = '', playerAvatar = 'fox', onHandActiveChange }) {
   const [phase, setPhase] = useState('lobby');       // lobby | connecting | table | closed
   const [name, setName] = useState(playerName || '');
   const [joinCode, setJoinCode] = useState(() => {
@@ -220,7 +220,7 @@ export default function FriendsTable({ active = true, playerName = '', playerAva
       )}
 
       {phase === 'table' && view && meta && (
-        <TableScreen {...{ view, meta, stamp, send, leave, share, copied, active }}
+        <TableScreen {...{ view, meta, stamp, send, leave, share, copied }}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
