@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { buildSidePots, uncalledExcess } from '../../lib/sidePots.js';
 import Card from '../shared/Card';
 import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -100,23 +101,6 @@ function makeBotDecider(street, board, { respondingToPlayerRaise = false } = {})
     if (resp.action === 'raise') return { action: 'raise', target: resp.amount };
     return { action: 'call' };
   };
-}
-
-// Splits total pot into side pots based on each participant's investment.
-// participants: [{ id, investment, folded, holeCards }]
-function buildSidePots(participants) {
-  const sorted = [...participants].sort((a, b) => a.investment - b.investment);
-  const pots = [];
-  let prevLevel = 0;
-  for (const p of sorted) {
-    if (p.investment <= prevLevel) continue;
-    const tier     = p.investment - prevLevel;
-    const count    = participants.filter(q => q.investment > prevLevel).length;
-    const eligible = participants.filter(q => !q.folded && q.investment >= p.investment);
-    if (count > 0 && eligible.length > 0) pots.push({ amount: tier * count, eligible });
-    prevLevel = p.investment;
-  }
-  return pots;
 }
 
 // Returns the winner(s) of a single pot among eligible participants.
@@ -886,9 +870,10 @@ export default function BotPractice({ onHandActiveChange }) {
       // against each other must NOT be collapsed to the player's level.
       if (actual < toCall) {
         const effectiveBet = playerStreetBet + actual;
-        // contestCeiling = the second-highest investment among all non-folded participants.
+        // contestCeiling = the second-highest bet this street, folded bots included
+        // (their chips stay in the pot, so a live bot's bet up to that level is matched).
         // Anything above this ceiling has no counterpart and is uncontested.
-        const allBets = [effectiveBet, ...bots.filter(b => !b.folded).map(b => b.streetBet)].sort((a, b) => b - a);
+        const allBets = [effectiveBet, ...bots.map(b => b.streetBet || 0)].sort((a, b) => b - a);
         const contestCeiling = allBets.length >= 2 ? allBets[1] : allBets[0];
         currentBots = bots.map(bot => {
           if (bot.folded) return bot;
@@ -1000,12 +985,13 @@ export default function BotPractice({ onHandActiveChange }) {
     }
 
     // No re-raise: existing advance-to-street / end-hand path.
-    // Refund uncoverable excess if all active bots are all-in below raiseTotal.
+    // Refund the uncalled part of the raise: whatever is above the largest bet any
+    // bot made this street. Folded bots count too, since their chips stay in the
+    // pot (refunding down to a short all-in below a folded caller's bet lost chips).
     const activeBots = updatedBots.filter(b => !b.folded);
     if (activeBots.length > 0) {
-      const maxBotBet = Math.max(...activeBots.map(b => b.streetBet));
-      if (maxBotBet < raiseTotal) {
-        const refund     = raiseTotal - maxBotBet;
+      const refund = uncalledExcess(raiseTotal, updatedBots.map(b => b.streetBet));
+      if (refund > 0) {
         finalPlayerChips += refund;
         runningPot       -= refund;
       }

@@ -298,6 +298,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // Guards the 310ms→700ms window inside handleRaise: blocks pre-actions from firing
   // between the opponent's visual response and the actual street/hand transition.
   const isResolvingRef = useRef(false);
+  // One id per dealt hand. Timers from a hand check it so a late one can't touch
+  // the next hand, and finishHand runs once per hand (a click landing while a
+  // raise was resolving could end the river twice).
+  const handIdRef     = useRef(0);
+  const finishedIdRef = useRef(-1);
 
   // Dev-only test state (like Bot Practice's __POKER_STATE__), for soak tests.
   useEffect(() => {
@@ -316,6 +321,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   useImperativeHandle(ref, () => ({
     reset() {
+      handIdRef.current += 1; // drop any timers from the hand on the table
       setPlayerChips(STARTING_CHIPS);
       setOppChips(STARTING_CHIPS);
       setPot(0);
@@ -347,6 +353,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
+    const handId = handIdRef.current;
+    if (finishedIdRef.current === handId) return;
+    finishedIdRef.current = handId;
+    const live = () => handIdRef.current === handId;
     isResolvingRef.current = false;
     setShowingOutcome(true);
     setIsOppThinking(false);
@@ -402,6 +412,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       // On showdown: wait for bets to finish collecting first.
       const collectDelay = playerFolded ? 0 : 480;
       setTimeout(() => {
+        if (!live()) return;
         // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
         // a single object here previously threw "potWinAnim?.map is not a function"
         // and crashed the table on every win.
@@ -413,12 +424,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         }]);
 
         setTimeout(() => {
+          if (!live()) return;
           // Arc has landed — pay the winner and flash their stack
           setPlayerChips(finalP);
           setOppChips(finalO);
           setChipFlash(toPlayer ? 'win' : 'lose');
 
           setTimeout(() => {
+            if (!live()) return;
             setPot(0);
             setPotWinAnim(null);
             setOutgoingBets(null);
@@ -442,11 +455,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // All-in: neither player can bet — run out remaining streets automatically.
     // Use <= 0 to handle negative values if getOppAction returned more than available chips.
     if (pChips <= 0 || oChips <= 0) {
+      const handId = handIdRef.current;
       setShowingOutcome(true);
       setIsAllInRunout(true);
       const runStreets = STREETS.slice(nextIdx);
       runStreets.forEach((street, i) => {
         setTimeout(() => {
+          if (handIdRef.current !== handId) return;
           setPlayerChips(pChips);
           setOppChips(oChips);
           setPot(currentPot);
@@ -457,6 +472,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         }, 550 + i * 700);
       });
       setTimeout(() => {
+        if (handIdRef.current !== handId) return;
         setIsAllInRunout(false);
         finishHand(false, false, currentPot, pChips, oChips, allDec ?? decisions);
       }, 550 + runStreets.length * 700);
@@ -514,6 +530,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const botStyle = BOT_STYLES[styleId] || BOT_STYLES.gto;
     setActiveStyle(styleId);
 
+    // The Deal button can be pressed again before the first deal re-renders.
+    if (STREETS.includes(phase)) return;
+    handIdRef.current += 1;
     const deck       = createDeck();
     const playerHole = [deck[0], deck[1]];
     const oppHole    = [deck[2], deck[3]];
@@ -586,6 +605,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const handleAction = (action) => {
+    // A raise is still being answered, or the hand is already over.
+    if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
     setShowRaiseMenu(false);
     const board  = getBoardAtStreet(game.board, phase);
     const toCall = Math.max(0, oppSB - playerSB);
@@ -643,7 +664,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         setOppAction(null);
         setPlayerChips(newP);
         setPlayerSB(0);
+        const handId = handIdRef.current;
         setTimeout(() => {
+          if (handIdRef.current !== handId) return;
           setIsOppThinking(false);
           triggerOppBet(betAmt);
           setOppChips(nextO);
@@ -672,6 +695,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const handleRaise = (raiseTotal) => {
+    if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
     isResolvingRef.current = true;
     const board  = getBoardAtStreet(game.board, phase);
     const extra  = raiseTotal - playerSB;
@@ -714,10 +738,12 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // Snapshot bet amounts now — avoids stale-closure issues in the delayed callbacks.
     const pSBSnap = raiseTotal;
     const oSBSnap = finalOSB;
+    const handId  = handIdRef.current;
 
     if (!oppFolded) {
       // Show opponent's response after the player's chips have settled.
       setTimeout(() => {
+        if (handIdRef.current !== handId) return;
         setIsOppThinking(false);
         triggerOppBet(finalOSB); // full new total, not the delta — matches what the static pile shows
         setOppChips(finalO);
@@ -728,6 +754,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
     // After both bet stacks are visible, sweep to pot and advance game state.
     setTimeout(() => {
+      if (handIdRef.current !== handId) return;
       if (oppFolded || isLast) {
         finishHand(false, oppFolded, finalPot, finalP, finalO, newDec, pSBSnap, oppFolded ? oppSB : oSBSnap);
       } else {
@@ -754,6 +781,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const handleRebuy = () => {
+    handIdRef.current += 1;
     setPlayerChips(STARTING_CHIPS);
     setOppChips(STARTING_CHIPS);
     setPhase('idle');
