@@ -69,7 +69,8 @@ src/
 │   ├── handEvaluator.js    # Best-5-of-N hand ranking
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
-│   ├── gtoLogic.js         # Bot AI and styles, preflop ranges, deck, positions, fmt
+│   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
+│   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
 │   ├── decisionAnalyzer.js # Decision grading, EV delta, feedback text
 │   ├── ranges.js           # 13x13 range data for the range grid
 │   ├── handHistory.js      # Hand-history record model (saving is in platform/storage.js)

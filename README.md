@@ -4,7 +4,7 @@ A Texas Hold'em trainer built with React, Vite and Tailwind.
 
 - **Hand Evaluator:** pick hole cards and a board, see the best hand and its strength.
 - **Trainer:** heads-up hands against a bot, with every decision graded and reviewed.
-- **Bot Practice:** a table with 1 to 5 bots of different styles, side pots and hand history.
+- **Bot Practice:** a table with 1 to 5 bots, each its own blend of habits with moods and reads on you, side pots and hand history.
 
 Progress is saved in the browser. There is no backend.
 
@@ -19,7 +19,7 @@ npm run build   # production build in dist/
 ## Tests
 
 ```bash
-npm run test:unit          # engine tests in Node, a few seconds
+npm run test:unit          # engine tests in Node, under a minute (bot soak included)
 npx playwright install chromium
 npx playwright test        # full browser suite, starts the dev server itself
 ```
