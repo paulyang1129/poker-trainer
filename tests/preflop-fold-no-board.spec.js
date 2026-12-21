@@ -96,9 +96,14 @@ async function faceUpCount(page) {
  */
 async function actAndWaitForResult(page, action) {
   await action();
+  // With nextHandDelay: 10 the 'result' phase can last a single frame, shorter
+  // than waitForFunction's polling, so also accept it from the phase log (the
+  // app pushes every phase change into __PHASE_LOG__ as it renders).
   await waitFor(page, () => {
     const s = window.__POKER_STATE__;
-    return s?.phase === 'result' || s?.phase === 'gameover';
+    const log = window.__PHASE_LOG__;
+    return s?.phase === 'result' || s?.phase === 'gameover' ||
+      (Array.isArray(log) && log.includes('result'));
   }, MAX_WAIT);
   return stopPhaseLogger(page);
 }
@@ -509,10 +514,12 @@ test('S7 · chip conservation after preflop fold (20 iterations)', async ({ page
 // ══════════════════════════════════════════════════════════════════════════════
 
 test('S8 · mixed 20-iteration stress — board shows only cards actually dealt', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
 
+  // nextHandDelay 800: the face-up count below reads the result screen, so the
+  // next hand must not be dealt (clearing the board) before it is read.
   await page.addInitScript(() => {
-    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 10 };
+    window.__POKER_TEST_OVERRIDES__ = { botFold: true, botActionDelay: 50, commitResultDelay: 0, nextHandDelay: 800 };
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 10_000_000 }));
   });
 
