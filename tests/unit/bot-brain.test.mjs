@@ -244,5 +244,16 @@ console.log('\nBot Practice wiring');
   check('hand end updates every bot\'s brain and the table reads', after.every(b => b.brain.mood.handsPlayed === 1) && reads.players['0'].hands === 1);
 }
 
+// ── Blended bots (what the game deals) ──────────────────────────────────────
+console.log('\nblended bots');
+{
+  const rng = seededRng(77);
+  const brains = Array.from({ length: 40 }, () => createBrain(undefined, rng));
+  const mains = new Set(brains.map(b => Object.keys(b.blendOf)[0]));
+  const vp = brains.map(b => b.traits.vpip), ag = brains.map(b => b.traits.aggression);
+  check(`every dealt bot is a blend of two player types (${mains.size} different main types in 40 bots)`, brains.every(b => b.styleId === 'blend' && Object.keys(b.blendOf).length === 2) && mains.size >= 5);
+  check(`blends spread out: vpip ${pct(Math.min(...vp))}–${pct(Math.max(...vp))}, aggression ${pct(Math.min(...ag))}–${pct(Math.max(...ag))}`, Math.max(...vp) - Math.min(...vp) > 0.2 && Math.max(...ag) - Math.min(...ag) > 0.35);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

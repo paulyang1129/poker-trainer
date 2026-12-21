@@ -44,6 +44,16 @@ check(`calling station folds to bets less than the nit (${pct(S.callingStation.f
 check(`looseness order: nit < GTO < LAG < calling station, maniac`, S.nit.vpip < S.gto.vpip && S.gto.vpip < S.lag.vpip && S.lag.vpip < Math.min(S.callingStation.vpip, S.maniac.vpip));
 check(`the tilting bot goes on tilt during a session (peak ${S.tilting.tiltMax.toFixed(2)})`, S.tilting.tiltMax >= 0.5);
 
+// ── Blended bots, as the game deals them ────────────────────────────────────
+console.log('\nsix blended bots, 1,500 hands');
+{
+  const res = simulate({ players: Array.from({ length: 6 }, (_, i) => ({ id: `b${i}` })), hands: 1500, seed: 44 });
+  const rows = styleStats(res);
+  const vp = rows.map(r => r.vpip);
+  check('chips conserved, no negative stacks', res.problems.length === 0, res.problems.slice(0, 3).join('; '));
+  check(`blended bots play differently (vpip ${vp.map(pct).join(', ')})`, Math.max(...vp) - Math.min(...vp) > 0.08);
+}
+
 // ── Short, uneven stacks: all-ins and side pots ─────────────────────────────
 console.log('\nshort and uneven stacks');
 for (const [label, players] of [

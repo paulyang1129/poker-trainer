@@ -33,16 +33,40 @@ export const ARCHETYPES = {
 const TRAIT_KEYS = Object.keys(ARCHETYPES.gto);
 const SIGNED = new Set(['sizing']);
 
-// A bot's own traits: the style's center plus a little individual variation.
+// A bot's own traits. With no style named, the bot is a blend: mostly one
+// kind of player with some of another (say a solid regular with a sticky
+// streak), then its own variation on top. A named style is only used by tests
+// and by the end-to-end test hook that pins a bot's play.
 export function createProfile(styleId, rng = Math.random) {
-  const center = ARCHETYPES[styleId] || ARCHETYPES.gto;
+  const center = ARCHETYPES[styleId] ? ARCHETYPES[styleId] : blendCenter(rng);
   const traits = {};
   for (const k of TRAIT_KEYS) {
     const sd = k === 'vpip' ? 0.03 : k === 'noise' ? 0.015 : 0.06;
     const v  = center[k] + gauss(rng, sd);
     traits[k] = SIGNED.has(k) ? clamp(v, -1, 1) : clamp(v, 0.01, 0.99);
   }
-  return { styleId: ARCHETYPES[styleId] ? styleId : 'gto', traits };
+  return { styleId: ARCHETYPES[styleId] ? styleId : 'blend', blendOf: center.blendOf || { [styleId]: 1 }, traits };
+}
+
+// How common each kind of player is when blending (a regular is most likely;
+// maniacs are rare, as at a real table).
+const BLEND_WEIGHTS = { gto: 0.3, lag: 0.18, nit: 0.17, callingStation: 0.17, tilting: 0.1, maniac: 0.08 };
+
+function pickArchetype(rng, exclude) {
+  const ids = Object.keys(BLEND_WEIGHTS).filter(id => id !== exclude);
+  const total = ids.reduce((t, id) => t + BLEND_WEIGHTS[id], 0);
+  let r = rng() * total;
+  for (const id of ids) { r -= BLEND_WEIGHTS[id]; if (r < 0) return id; }
+  return ids[ids.length - 1];
+}
+
+export function blendCenter(rng = Math.random) {
+  const a = pickArchetype(rng), b = pickArchetype(rng, a);
+  const w = 0.55 + 0.4 * rng();          // 55–95% of the main type
+  const out = {};
+  for (const k of TRAIT_KEYS) out[k] = w * ARCHETYPES[a][k] + (1 - w) * ARCHETYPES[b][k];
+  out.blendOf = { [a]: +w.toFixed(2), [b]: +(1 - w).toFixed(2) };
+  return out;
 }
 
 export function createMood() {

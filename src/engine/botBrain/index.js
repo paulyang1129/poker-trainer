@@ -29,6 +29,7 @@ import { seededRng, defaultRng } from './rng.js';
 
 export { createReads, recordHand, getRead, seededRng, ARCHETYPES };
 
+// styleId is optional: leave it out for a blended bot (what the game uses).
 export function createBrain(styleId, rng = defaultRng) {
   return { ...createProfile(styleId, rng), mood: createMood() };
 }

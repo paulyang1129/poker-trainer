@@ -10,8 +10,10 @@ import PreActionButtons from '../shared/PreActionButtons';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
   getOppAction, getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
-  BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
+  BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES,
 } from '../../engine/constants';
+import { createBrain, createReads } from '../../engine/botBrain/index.js';
+import { createTableDecider, finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
@@ -52,6 +54,20 @@ function defaultBuyIn(bank) {
 const STREET_RAISE_CAP = 4; // max aggressive actions per street; prevents unbounded re-raise loops
 
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
+// Each seat's look. Bots no longer carry a play-style label: each one is its
+// own blend of traits (src/engine/botBrain), so the avatar says nothing about
+// how it plays.
+const BOT_AVATARS = [
+  { emoji: '🦊', color: '#f97316' }, { emoji: '🐻', color: '#a16207' }, { emoji: '🦉', color: '#64748b' },
+  { emoji: '🐺', color: '#6366f1' }, { emoji: '🦁', color: '#eab308' },
+];
+
+// End-to-end test hooks that script the old rule-based bots exactly. When one
+// is set, bots use that scripted logic (getOppAction / getOppRaiseResponse) so
+// the existing tests keep their fixed behavior; otherwise every bot uses its brain.
+function scriptedBotHooks(to) {
+  return !!(to.botPreflopRaise || to.botNeverBet || to.botAlwaysBet || to.botCall || to.bot3Bet || Array.isArray(to.botSeq));
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -60,8 +76,11 @@ function makeBot(i) {
   const testChips = _to.chips  ?? null;
   const testStyle = _to.botStyle ?? null;
   return {
-    id: i, name: BOT_NAMES[i],
-    style: testStyle ? (BOT_STYLES[testStyle] ?? BOT_STYLES.gto) : BOT_STYLES[BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]],
+    id: i, name: BOT_NAMES[i], avatar: BOT_AVATARS[i % BOT_AVATARS.length],
+    // A test can pin a bot to one pure type with botStyle; players get a blend.
+    brain: createBrain(testStyle ?? undefined),
+    // Only the scripted test bots read this (see scriptedBotHooks).
+    style: BOT_STYLES[testStyle] ?? BOT_STYLES.gto,
     chips: (testChips && testChips[i] !== undefined) ? testChips[i] : STARTING_CHIPS,
     holeCards: [], folded: false, streetBet: 0,
     ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
@@ -84,11 +103,24 @@ function updCtx(ctx, street, act) {
 // position is stored on each bot as bot.position (assigned in dealHand).
 // respondingToPlayerRaise turns on the botFold / flopFoldMax test hooks, which
 // only ever applied to bots answering a player raise.
-function makeBotDecider(street, board, { respondingToPlayerRaise = false } = {}) {
+function makeBotDecider(street, board, { respondingToPlayerRaise = false, brainTable = null } = {}) {
   const to = testOverrides();
   let flopFolded = 0;
-  return (bot, botIdx, { tableBet, toCall, pot }) => {
+  const scripted = scriptedBotHooks(to) || !brainTable;
+  const brainDecide = scripted ? null : createTableDecider({ street, board, bigBlind: BIG_BLIND, raiseCap: STREET_RAISE_CAP, ...brainTable });
+  return (bot, botIdx, info) => {
+    const { tableBet, toCall, pot } = info;
     const pos = bot.position || null;
+    if (!scripted) {
+      // Forced-fold test hooks still apply on top of the brain.
+      if (toCall > 0 && respondingToPlayerRaise && to.botFold) return { action: 'fold' };
+      if (toCall > 0 && respondingToPlayerRaise && street === 'flop' && to.flopFoldMax != null && to.flopFoldMax >= 0 && flopFolded < to.flopFoldMax) {
+        flopFolded++;
+        return { action: 'fold' };
+      }
+      if (toCall > 0 && street === 'preflop' && to.preflopFoldIndices?.includes(botIdx)) return { action: 'fold' };
+      return brainDecide(bot, botIdx, info);
+    }
     if (toCall <= 0) {
       // Nothing to call: check or open (preflop this is the big blind's option).
       const act = getOppAction(street, bot.holeCards, board, pot, bot.ctx, bot.style, pos);
@@ -295,6 +327,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
   const handNumRef         = useRef(0);  // monotonic hand counter (1-based)
   const handRecordRef      = useRef(null); // in-flight hand history record; null between hands
+  const readsRef           = useRef(createReads()); // what the bots have seen of everyone this session
+  const playerBetRef       = useRef(0);
   const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player));
   const [buyInText, setBuyInText] = useState(() => defaultBuyIn(loadBotChips().player).toLocaleString());
 
@@ -415,6 +449,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   phaseRef.current = phase;
   const playerChipsRef = useRef(playerChips);
   playerChipsRef.current = playerChips;
+  playerBetRef.current = playerStreetBet;
   useEffect(() => {
     const handler = (e) => {
       if (e.detail?.source === 'table') return;
@@ -508,15 +543,31 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // player or the round closes (src/engine/bettingRound.js). Records each bot action
   // in the hand history in the order it happened.
   const walkBots = ({ street, board, bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, pot: potNow, heroCanAct, respondingToPlayerRaise = false }) => {
+    const brainTable = {
+      bots: walkFrom,
+      player: {
+        chips: playerChipsRef.current, streetBet: playerBetRef.current, folded: heroFoldedRef.current,
+        inHand: (playerHoleCardsRef.current || []).length === 2, position: playerPositionRef.current,
+      },
+      recordActions: handRecordRef.current?.actions || [], reads: readsRef.current,
+    };
     const r = runBotTurns({
       bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, raiseCap: STREET_RAISE_CAP,
-      heroCanAct, pot: potNow, decide: makeBotDecider(street, board, { respondingToPlayerRaise }),
+      heroCanAct, pot: potNow, decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable }),
     });
     roundRef.current = { pending: r.pending, raiseCount: r.raiseCount };
     try {
       r.events.forEach(e => recordAction(handRecordRef.current, { actor: String(r.bots[e.botIdx].id), action: e.action, amount: e.amount, street }));
     } catch {}
     return r;
+  };
+
+  // After a hand: update each bot's mood and the table's reads. shown = hands
+  // turned face up ({ botId | 'player': cards }).
+  const settleBrains = (finishedBots, shown, board = []) => {
+    try {
+      return finishHandForBrains({ bots: finishedBots, record: handRecordRef.current, reads: readsRef.current, bigBlind: BIG_BLIND, shown, board });
+    } catch { return finishedBots; }
   };
 
   // Reveal bot actions one at a time, in the order they happened. Checks change
@@ -738,7 +789,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         const gainedPot = startPot + potAdded;
         saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot, 'table');
         setPlayerChips(newPlayerChips + gainedPot);
-        setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
+        setBots(settleBrains(finalBots.map(b => ({ ...b, streetBet: 0 })), {}));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
         setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
         setResultBoardStreet('preflop');
@@ -809,6 +860,14 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     }
     newPlayerChips += winnings['player'];
     updatedBots = updatedBots.map(b => ({ ...b, chips: b.chips + (winnings[b.id] ?? 0) }));
+    {
+      // Bots learn from what was shown and update their mood.
+      const showAll = (!playerFolded && activeBots.length > 0) || (playedOut && activeBots.length >= 2);
+      const shown = {};
+      if (showAll) activeBots.forEach(b => { shown[String(b.id)] = b.holeCards; });
+      if (!playerFolded && activeBots.length > 0) shown.player = currentPlayerHoleCards;
+      updatedBots = settleBrains(updatedBots, shown, board);
+    }
 
     // The player folded and the bots played the hand out.
     const playedOut = playerFolded && heroFoldedRef.current;
@@ -1313,17 +1372,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             ))}
           </div>
 
-          <div className="flex justify-center gap-2 flex-wrap pt-1">
-            {BOT_STYLE_IDS.map(id => {
-              const s = BOT_STYLES[id];
-              return (
-                <span key={id} style={{ fontSize: 9, color: s.color, fontWeight: 600 }}>
-                  {s.emoji} {s.name}
-                </span>
-              );
-            })}
-          </div>
-          <p className="text-[10px] text-gray-600 text-center">Bots are assigned random styles each game</p>
+          <p className="text-[10px] text-gray-600 text-center">Every bot has its own mix of habits and moods. Watch how they play.</p>
         </div>
 
         {/* Buy-in selector */}
@@ -1466,6 +1515,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
               sessionRef.current = { startStack: amount, hands: 0, biggestWin: 0, mistakes: 0 };
               setLastSession(null);
               const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i));
+              readsRef.current = createReads(); // a new table hasn't seen anyone play yet
               setBots(initialBots);
               dealHand(initialBots, amount);
             }}
@@ -1581,8 +1631,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <div key={bot.id} data-testid={`bot-seat-${bot.id}`} style={{ ...seatStyleFrom(seatLayout, i), zIndex: 5 }}>
               <PlayerSeat
                 variant={seatLayout.variant}
-                avatarEmoji={bot.style.emoji}
-                avatarColor={bot.style.color}
+                avatarEmoji={bot.avatar?.emoji ?? '🤖'}
+                avatarColor={bot.avatar?.color ?? '#6366f1'}
                 cards={bot.holeCards}
                 faceDown={!revealed || bot.folded}
                 dealKey={dealKey}
