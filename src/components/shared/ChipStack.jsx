@@ -63,7 +63,10 @@ export function PokerChip({ rim, ins, size }) {
   );
 }
 
-export default function ChipStack({ amount, size = 'md', hideLabel = false }) {
+// labelSide: 'bottom' (default) puts the amount under the stack; 'right' puts it
+// beside the stack so the pile is only as tall as the chips — used where a tall
+// stack plus label would run into the community cards or the pot pill.
+export default function ChipStack({ amount, size = 'md', hideLabel = false, labelSide = 'bottom' }) {
   const chipPx = { sm: 13, md: 18, lg: 22 }[size] ?? 18;
   const step   = Math.max(2, Math.floor(chipPx * 0.24));
   const textSz = { sm: 9, md: 10, lg: 11 }[size] ?? 10;
@@ -85,7 +88,9 @@ export default function ChipStack({ amount, size = 'md', hideLabel = false }) {
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+    <div style={labelSide === 'right'
+      ? { display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: 3 }
+      : { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
       <div style={{ position: 'relative', width: chipPx, height: stackH }}>
         {chips.map((c, i) => {
           const isNew = newChipCount > 0 && i >= firstNewIdx;

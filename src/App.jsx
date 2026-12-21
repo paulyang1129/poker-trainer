@@ -40,6 +40,13 @@ function fmtGC(n) {
   return String(n);
 }
 
+// 1,014,000 -> "1.01M", 25,500 -> "25.5K" — header balance on narrow screens.
+function compactChips(n) {
+  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 10_000)    return `${+(n / 1_000).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+
 // ── Hand Evaluator (Feature 1) ───────────────────────────────────────────────
 
 function HandEvaluator() {
@@ -243,8 +250,10 @@ export default function App() {
             style={{ fontFamily: "'Barlow Condensed', 'Impact', sans-serif" }}
           >
             <span style={{ color: '#e03030', fontSize: 20, lineHeight: 1, fontWeight: 900 }}>♠</span>
+            {/* Wordmark only from sm (640px) up: at 480-640px it pushed the tabs
+                under the chip balance and got cut off ("POKER TRAINI"). */}
             <span
-              className="hidden xs:inline"
+              className="hidden sm:inline"
               style={{
                 fontWeight: 800,
                 fontSize: 13,
@@ -271,7 +280,7 @@ export default function App() {
                   className="rounded-full font-semibold transition-all duration-150 active:scale-95"
                   style={{
                     fontSize: 11,
-                    padding: '5px 11px',
+                    padding: '5px clamp(7px, 2vw, 11px)',
                     background: tab === id ? '#e03030' : 'transparent',
                     color: tab === id ? '#fff' : '#555',
                     letterSpacing: '0.02em',
@@ -299,8 +308,12 @@ export default function App() {
                 <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
                   fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
               </svg>
-              <span style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>
+              <span className="hidden sm:inline" style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>
                 ${headerChips.toLocaleString()}
+              </span>
+              {/* Short form on phones so the tabs keep their room */}
+              <span className="sm:hidden" title={`$${headerChips.toLocaleString()}`} style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                ${compactChips(headerChips)}
               </span>
             </div>
 
@@ -317,7 +330,8 @@ export default function App() {
                 boxShadow: '0 2px 8px rgba(224,48,48,0.35)',
               }}
             >
-              + Chips
+              <span className="hidden sm:inline">+ Chips</span>
+              <span className="sm:hidden" aria-label="Add chips">+</span>
             </button>
 
             {/* Profile button + dropdown */}

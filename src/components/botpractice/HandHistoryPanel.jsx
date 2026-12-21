@@ -76,7 +76,9 @@ const STREET_LABEL_MAP = { preflop: 'PREFLOP', flop: 'FLOP', turn: 'TURN', river
 function DetailView({ record, onBack }) {
   const board = record.board || [];
   const playerFolded = record.actions?.some(a => a.actor === 'player' && a.action === 'fold');
-  const atShowdown   = !playerFolded && (record.result?.won !== undefined);
+  // A hand where everyone else folded never reached a showdown — label it "Result".
+  const allFolded    = /all folded/i.test(record.result?.message || '');
+  const atShowdown   = !playerFolded && !allFolded && (record.result?.won !== undefined);
   const net          = record.result?.playerNet ?? 0;
 
   return (

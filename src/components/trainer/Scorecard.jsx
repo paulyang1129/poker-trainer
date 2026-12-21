@@ -6,6 +6,8 @@ import { getRating } from '../../lib/decisionAnalyzer';
 import RangeGrid from './RangeGrid';
 
 const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise' };
+// Putting chips into an unopened postflop pot is a bet, not a raise.
+const actionLabel = (d, a) => (a === 'raise' && !d.facingBet && d.street !== 'preflop') ? 'Bet' : ACTION_LABEL[a];
 const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 
 const OUTCOME = {
@@ -163,10 +165,10 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                   <div className="flex items-center gap-2">
                     <span className="text-sm">{r.icon}</span>
                     <span className="text-white font-semibold text-sm">{STREET_LABEL[d.street]}</span>
-                    <span className="text-gray-400 text-xs">{ACTION_LABEL[d.action]}</span>
+                    <span className="text-gray-400 text-xs">{actionLabel(d, d.action)}</span>
                     {!d.isCorrect && (
                       <span className="text-yellow-400 text-xs">
-                        → {d.correctActions.map(a => ACTION_LABEL[a]).join('/')}
+                        → {d.correctActions.map(a => actionLabel(d, a)).join('/')}
                       </span>
                     )}
                   </div>
