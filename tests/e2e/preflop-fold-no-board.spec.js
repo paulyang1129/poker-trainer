@@ -86,8 +86,12 @@ async function stopPhaseLogger(page) {
 }
 
 /** Count face-up cards currently visible in the DOM. */
+// Face-up cards on the board and in the player's hand. Bot seats stay on the
+// table at the result and show the cards revealed at a showdown; those aren't
+// board cards, so they're left out.
 async function faceUpCount(page) {
-  return page.evaluate(() => document.querySelectorAll('[data-face-up="true"]').length);
+  return page.evaluate(() => [...document.querySelectorAll('[data-face-up="true"]')]
+    .filter(el => !el.closest('[data-testid^="bot-seat-"]')).length);
 }
 
 /**

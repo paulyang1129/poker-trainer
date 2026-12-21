@@ -19,6 +19,7 @@ import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand, loadPref, savePref } from '../../platform/storage';
+import { aimAtPot } from '../../ui/chipFlight';
 
 // ── Bot style options (DealMeIn-specific — includes the "Random" meta-option) ──
 
@@ -259,6 +260,21 @@ export function SeatAvatar({ avatarId, size = 46, selected = false }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
+// "Ace-King suited", "Pair of eights", "8-7 offsuit" — the hero's label preflop.
+const RANK_WORD = { A: 'Ace', K: 'King', Q: 'Queen', J: 'Jack', T: 'Ten', '9': 'Nine', '8': 'Eight', '7': 'Seven', '6': 'Six', '5': 'Five', '4': 'Four', '3': 'Three', '2': 'Two' };
+const RANK_PLURAL = { Six: 'sixes' };
+const RANK_ORDER = 'AKQJT98765432';
+function startingHandName(cards) {
+  if (!cards || cards.length < 2 || !cards[0] || !cards[1]) return null;
+  const [a, b] = [...cards].sort((x, y) => RANK_ORDER.indexOf(x.rank) - RANK_ORDER.indexOf(y.rank));
+  if (a.rank === b.rank) {
+    const w = RANK_WORD[a.rank];
+    return `Pair of ${RANK_PLURAL[w] ?? w.toLowerCase() + 's'}`;
+  }
+  const short = (r) => (/[AKQJ]/.test(r) ? RANK_WORD[r] : r === 'T' ? '10' : r);
+  return `${short(a.rank)}-${short(b.rank)} ${a.suit === b.suit ? 'suited' : 'offsuit'}`;
+}
+
 function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
   const [game, setGame]             = useState(null);
@@ -267,7 +283,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [showRaiseMenu, setShowRaiseMenu] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState(() => loadPref('botStyle', 'gto'));
   const [activeStyle, setActiveStyle]     = useState(null);
-  const [showSettings, setShowSettings]   = useState(false);
 
   const [playerChips, setPlayerChips] = useState(STARTING_CHIPS);
   const [oppChips, setOppChips]       = useState(STARTING_CHIPS);
@@ -420,6 +435,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           id: Date.now(),
           animClass: toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp',
           seatId: toPlayer ? 'player' : 'opp',
+          to: toPlayer ? '[data-testid="chip-player"]' : '[data-testid="chip-opp"]',
           amount: currentPot,
         }]);
 
@@ -820,6 +836,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const visibleBoard = game ? getBoardAtStreet(game.board, phase) : [];
   const allVisible   = game ? [...game.holeCards, ...visibleBoard] : [];
   const handResult   = allVisible.length > 0 ? evaluateBestHand(allVisible) : null;
+  // Before the flop "High Card" says nothing; name the starting hand instead.
+  const heroLabel    = phase === 'preflop' && game ? startingHandName(game.holeCards) : handResult?.name;
   const toCall       = Math.max(0, oppSB - playerSB);
 
   // ── Idle screen ───────────────────────────────────────────────────────────────
@@ -828,49 +846,30 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     if (playerChips <= 0 || oppChips <= 0) {
       return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     }
+    const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
     return (
       <div className="space-y-4">
-        <StatsPanel stats={stats} onReset={setStats} />
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-          <div className="flex justify-between items-center">
-            <div className="flex flex-col items-start gap-1.5">
-              <p className="text-[10px] uppercase tracking-widest text-gray-500">Your chips</p>
-              <ChipStack amount={playerChips} size="lg" />
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col items-end gap-1.5">
-                <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent</p>
-                <ChipStack amount={oppChips} size="lg" />
-              </div>
-              <button
-                onClick={() => setShowSettings(s => !s)}
-                title="Settings"
-                className="w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-150 border"
-                style={showSettings
-                  ? { background: 'rgba(224,48,48,0.15)', color: '#ff7070', borderColor: 'rgba(224,48,48,0.4)' }
-                  : { background: 'rgba(255,255,255,0.06)', color: '#6b7280', borderColor: 'rgba(255,255,255,0.1)' }
-                }
-              >
-                <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="3"/>
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-                </svg>
-              </button>
-            </div>
+        {/* Deal first: the screen opens on the thing you came to do. */}
+        <div className="text-center space-y-3 pt-2">
+          <div>
+            <h2 className="text-xl font-bold text-white">Deal Me In</h2>
+            <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">
+              Play through the full hand, then get a complete review of every decision.
+            </p>
           </div>
-        </div>
 
-        {showSettings && <>
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
-            <p className="text-[10px] uppercase tracking-widest text-gray-500">Opponent Style</p>
-            <div className="relative">
-            <div className="flex gap-2 overflow-x-auto pb-1">
+          {/* Opponent style — always visible, one tap */}
+          <div className="text-left space-y-2">
+            <p className="text-[10px] uppercase tracking-widest text-gray-400 px-1">Opponent</p>
+            <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Opponent style">
               {STYLE_OPTIONS.map(opt => (
                 <button
                   key={opt.id}
+                  data-testid={`trainer-style-${opt.id}`}
+                  aria-pressed={selectedStyle === opt.id}
                   onClick={() => { savePref('botStyle', opt.id); setSelectedStyle(opt.id); }}
-                  style={{ borderColor: selectedStyle === opt.id ? opt.color : 'transparent', flexShrink: 0 }}
-                  className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-xl border-2 transition-all duration-150
+                  style={{ borderColor: selectedStyle === opt.id ? opt.color : 'rgba(255,255,255,0.08)', flexShrink: 0, minHeight: 48 }}
+                  className={`flex flex-col items-center justify-center gap-0.5 px-3 rounded-xl border-2 transition-all duration-150
                     ${selectedStyle === opt.id ? 'bg-white/10' : 'bg-white/[0.03] hover:bg-white/[0.07]'}`}
                 >
                   <span className="text-base leading-none">{opt.emoji}</span>
@@ -878,32 +877,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
                 </button>
               ))}
             </div>
-            <div className="absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-gray-950 to-transparent pointer-events-none" />
-            </div>
-            {(() => {
-              const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
-              return sel ? (
-                <p className="text-xs leading-relaxed">
-                  <span style={{ color: sel.color }} className="font-semibold">
-                    {sel.id === 'callingStation' ? 'Calling Station' : sel.id === 'lag' ? 'Loose Aggressive' : sel.name}
-                  </span>
-                  <span className="text-gray-400"> — {sel.description}</span>
-                  {sel.counter && <span className="text-gray-600"> · Counter: {sel.counter}</span>}
-                </p>
-              ) : null;
-            })()}
+            {sel && (
+              <p className="text-xs leading-relaxed px-1">
+                <span style={{ color: sel.color }} className="font-semibold">
+                  {sel.id === 'callingStation' ? 'Calling Station' : sel.id === 'lag' ? 'Loose Aggressive' : sel.name}
+                </span>
+                <span className="text-gray-400"> — {sel.description}</span>
+              </p>
+            )}
           </div>
 
-
-        </>}
-
-        <div className="text-center space-y-4 py-4">
-          <div>
-            <h2 className="text-xl font-bold text-white">Deal Me In</h2>
-            <p className="text-sm text-gray-500 mt-1 max-w-xs mx-auto">
-              Play through the full hand, then get a complete review of every decision.
-            </p>
-          </div>
           <button
             onClick={dealHand}
             className="w-full text-white font-bold py-4 text-base tracking-widest
@@ -918,6 +901,22 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             ♠ Deal Hand
           </button>
         </div>
+
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+          <div className="flex justify-between items-center">
+            <div className="flex flex-col items-start gap-1.5">
+              <p className="text-[10px] uppercase tracking-widest text-gray-400">Your chips</p>
+              <ChipStack amount={playerChips} size="lg" />
+            </div>
+            <div className="flex flex-col items-end gap-1.5">
+              <p className="text-[10px] uppercase tracking-widest text-gray-400">Opponent</p>
+              <ChipStack amount={oppChips} size="lg" />
+            </div>
+          </div>
+          <p className="text-[10px] text-gray-500 mt-2">Practice chips for the Trainer — separate from your bank.</p>
+        </div>
+
+        <StatsPanel stats={stats} onReset={setStats} />
       </div>
     );
   }
@@ -974,14 +973,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   return (
     <div className="space-y-3 pt-2">
-      {/* Street label + position badge */}
-      <div className="flex justify-between items-center px-1">
-        <span
-          className="text-xs uppercase tracking-[0.2em] font-semibold"
-          style={{ color: 'rgba(240,165,0,0.85)' }}
-        >
-          {STREET_LABEL[phase]}
-        </span>
+      {/* Position badge (the street shows in the progress dots below) */}
+      <div className="flex justify-end items-center px-1">
+        <span className="sr-only">{STREET_LABEL[phase]}</span>
         <PositionBadge position={game.position} />
       </div>
 
@@ -1029,13 +1023,24 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           {[0, 1, 2, 3, 4].map(i => {
             const isRevealed = i < visibleBoard.length;
             return (
-              <Card
-                key={`${dealKey}-c${i}-${isRevealed}`}
-                card={isRevealed ? game.board[i] : null}
-                faceDown={!isRevealed}
-                size="md"
-                animDelay={isRevealed ? communityDelay(i) : undefined}
-              />
+              isRevealed ? (
+                <Card
+                  key={`${dealKey}-c${i}-${isRevealed}`}
+                  card={game.board[i]}
+                  faceDown={false}
+                  size="md"
+                  animDelay={communityDelay(i)}
+                />
+              ) : (
+                // Empty slot outline: an undealt card is not a face-down card.
+                <div
+                  key={`${dealKey}-c${i}-empty`}
+                  data-testid="board-slot-empty"
+                  aria-hidden="true"
+                  className="rounded-lg"
+                  style={{ width: 46, height: 66, border: '1.5px dashed rgba(255,255,255,0.14)' }}
+                />
+              )
             );
           })}
         </div>
@@ -1043,6 +1048,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         {/* Outgoing bet ghosts — slide toward pot center on street/hand end */}
         {outgoingBets?.oppBet > 0 && (
           <div key={`out-${outgoingBets.id}-opp`}
+               ref={aimAtPot}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-down"
                style={{ top: 10 }}>
             <ChipStack amount={outgoingBets.oppBet} size="sm" labelSide="right" />
@@ -1050,6 +1056,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         )}
         {outgoingBets?.playerBet > 0 && (
           <div key={`out-${outgoingBets.id}-player`}
+               ref={aimAtPot}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
                style={{ bottom: 14 }}>
             <ChipStack amount={outgoingBets.playerBet} size="sm" />
@@ -1084,14 +1091,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         seatId="player"
         chips={playerChips}
         name={playerName || 'You'}
-        label={handResult?.name}
+        label={heroLabel}
         chipFlash={chipFlash}
       />
 
       {/* Street progress */}
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
 
-      {/* Action buttons */}
+      {/* Action buttons — sticky bottom bar so they stay under your thumb */}
+      <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
       <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
         {showRaiseMenu && (
           <RaiseMenu
@@ -1120,6 +1128,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             }}
           />
         )}
+      </div>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@
 import ChipStack from './ChipStack';
 import { TABLE } from '../../ui/theme';
 import { fmt } from '../../engine/constants';
+import { aimAt } from '../../ui/chipFlight';
 
 // Layout zones (220px table height):
 //   top: 14        opp bet anim anchor
@@ -132,7 +133,9 @@ export default function PokerTable({
           arriving, not a differently-styled element. */}
       {playerBetAnim && (
         <div data-testid="player-bet-anim" style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
-          <div key={playerBetAnim.id} style={{ animation: 'chip-arc-player 340ms var(--ease-out-soft) both' }}>
+          <div key={playerBetAnim.id}
+               ref={n => aimAt(n, playerBetAnim.from ?? '[data-testid="chip-player"]', '--fx', '--fy')}
+               style={{ animation: 'chip-arc-player 340ms var(--ease-out-soft) both' }}>
             <ChipStack amount={playerBetAnim.amount} size="sm" />
           </div>
         </div>
@@ -141,7 +144,9 @@ export default function PokerTable({
         <div data-testid="opp-bet-anim" style={oppBetAnim.style
           ? { position: 'absolute', pointerEvents: 'none', zIndex: 20, ...oppBetAnim.style }
           : { position: 'absolute', left: '50%', top: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
-          <div key={oppBetAnim.id} style={{ animation: 'chip-arc-opp var(--dur-chip) var(--ease-out-soft) both' }}>
+          <div key={oppBetAnim.id}
+               ref={n => aimAt(n, oppBetAnim.from ?? '[data-testid="chip-opp"]', '--fx', '--fy')}
+               style={{ animation: 'chip-arc-opp var(--dur-chip) var(--ease-out-soft) both' }}>
             <ChipStack amount={oppBetAnim.amount} size="sm" />
           </div>
         </div>
@@ -157,6 +162,7 @@ export default function PokerTable({
         <div key={anim.id} data-testid="pot-win-anim" className="chip-token">
           <div
             className={anim.animClass}
+            ref={n => { if (anim.dx == null && anim.to) aimAt(n, anim.to, '--pot-dx', '--pot-dy'); }}
             style={anim.dx != null ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
           >
             <ChipStack amount={anim.amount} size="sm" />

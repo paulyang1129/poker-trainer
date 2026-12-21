@@ -15,7 +15,10 @@ import {
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
-import { loadBotChips, saveBotChips, saveHandToHistory } from '../../platform/storage';
+import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref } from '../../platform/storage';
+import { isAutomatedBrowser } from '../../ui/automation';
+import { aimAtPot } from '../../ui/chipFlight';
+import { SeatAvatar } from '../trainer/DealMeIn';
 import {
   initHandRecord, recordAction, finalizeHandRecord,
 } from '../../engine/handHistory';
@@ -27,6 +30,25 @@ import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
 
 const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
+const RESULT_HOLD_MS = 3500; // how long a hand's result stays up with auto-deal on
+// Buy-in quick picks, in big blinds ('max' = the whole bank).
+const BUY_IN_PICKS = [100, 200, 500, 'max'];
+
+// The buy-in the setup screen starts on: the last pick (100 BB the first time),
+// never more than the bank. Automated test browsers keep the old default (the
+// whole bank) unless a test sets defaultBuyInBB.
+// The last buy-in quick pick: a number of big blinds or 'max' (100 BB the first time).
+function savedBuyInPick() {
+  const v = loadPref('poker-trainer-buyInBB', '100');
+  return v === 'max' ? 'max' : (Number(v) || 100);
+}
+
+function defaultBuyIn(bank) {
+  const testBB = testOverrides().defaultBuyInBB;
+  const pick = testBB ?? (isAutomatedBrowser() ? 'max' : savedBuyInPick());
+  const want = pick === 'max' ? bank : pick * BIG_BLIND;
+  return Math.max(TABLE_MIN, Math.min(want, bank));
+}
 const STREET_RAISE_CAP = 4; // max aggressive actions per street; prevents unbounded re-raise loops
 
 const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
@@ -138,8 +160,10 @@ function chipStyleFrom(layout, botIndex) {
 // Compute the pixel offset from the pot center (top:118px in the table) to a bot's seat.
 // Used to drive the --pot-dx / --pot-dy CSS variables on chip-fly-pot-target animations.
 function getBotSeatOffset(botId) {
-  const tableEl = document.querySelector('[data-testid="poker-table"]');
-  const seatEl  = document.querySelector(`[data-testid="bot-seat-${botId}"]`);
+  // Both game modes can be mounted (hidden tabs stay alive), so look inside the Bots one.
+  const scope   = document.querySelector('[data-mode="bots"]') ?? document;
+  const tableEl = scope.querySelector('[data-testid="poker-table"]');
+  const seatEl  = scope.querySelector(`[data-testid="bot-seat-${botId}"]`);
   if (!tableEl || !seatEl) return { dx: 0, dy: -60 };
   const tr = tableEl.getBoundingClientRect();
   const sr = seatEl.getBoundingClientRect();
@@ -149,11 +173,22 @@ function getBotSeatOffset(botId) {
   };
 }
 
+// Seat bubble text for a bot's action event from walkBots.
+function actionText(e) {
+  const bet = e.snapshot[e.botIdx]?.streetBet ?? 0;
+  if (e.action === 'call')   return `Call ${fmt(e.amount)}`;
+  if (e.action === 'bet')    return `Bet ${fmt(bet)}`;
+  if (e.action === 'raise')  return `Raise to ${fmt(bet)}`;
+  if (e.action === 'all-in') return 'All in';
+  if (e.action === 'fold')   return 'Fold';
+  return 'Check';
+}
+
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice({ onHandActiveChange }) {
+export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null }) {
   const [phase, setPhase]                     = useState('setup');
-  const [botCount, setBotCount]               = useState(5);
+  const [botCount, setBotCount]               = useState(() => Number(loadPref('poker-trainer-botCount', '5')) || 5);
   const [bots, setBots]                       = useState([]);
   const [playerChips, setPlayerChips]         = useState(() => loadBotChips().player);
   const [playerHoleCards, setPlayerHoleCards] = useState([]);
@@ -209,6 +244,8 @@ export default function BotPractice({ onHandActiveChange }) {
   const seatLayoutRef = useRef(seatLayout);
   seatLayoutRef.current = seatLayout;
   const [botRevealStep, setBotRevealStep]     = useState(null);
+  // What each bot did last on this street ("Call 2,000"), shown under its seat.
+  const [lastActions, setLastActions]         = useState({});
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
   const [heroFolding, setHeroFolding]     = useState(false); // triggers card fold-away animation
@@ -226,6 +263,9 @@ export default function BotPractice({ onHandActiveChange }) {
   // A hand is "live" from the deal until the player has folded or it ends.
   // Leaving then folds it, so Stand Up (and a tab switch, via App) ask first.
   const [confirmLeave, setConfirmLeave] = useState(false);
+  // This sitting's running totals, shown as a summary after Stand Up.
+  const sessionRef = useRef(null);
+  const [lastSession, setLastSession] = useState(null);
   const handLive = ['preflop', 'flop', 'turn', 'river'].includes(phase) && !heroFolding;
   useEffect(() => { onHandActiveChange?.(handLive); }, [handLive]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onHandActiveChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -246,8 +286,8 @@ export default function BotPractice({ onHandActiveChange }) {
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
   const handNumRef         = useRef(0);  // monotonic hand counter (1-based)
   const handRecordRef      = useRef(null); // in-flight hand history record; null between hands
-  const [buyIn, setBuyIn]  = useState(() => Math.max(TABLE_MIN, loadBotChips().player));
-  const [buyInText, setBuyInText] = useState(() => Math.max(TABLE_MIN, loadBotChips().player).toLocaleString());
+  const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player));
+  const [buyInText, setBuyInText] = useState(() => defaultBuyIn(loadBotChips().player).toLocaleString());
 
   const triggerPlayerBet = (amount) => {
     setPlayerBetAnim({ id: Date.now(), amount });
@@ -263,7 +303,7 @@ export default function BotPractice({ onHandActiveChange }) {
     if ((testOverrides().botActionDelay ?? BOT_ACTION_DELAY) < 100) return;
     const id = Date.now() + 1;
     const botIndex = currentBots.findIndex(b => b.id === botId);
-    setBotBetAnim({ id, botId, amount, style: chipStyleFrom(seatLayoutRef.current, botIndex) });
+    setBotBetAnim({ id, botId, amount, style: chipStyleFrom(seatLayoutRef.current, botIndex), from: `[data-testid="bot-seat-${botId}"]` });
     setTimeout(() => setBotBetAnim(cur => (cur?.id === id ? null : cur)), 820);
   };
 
@@ -323,6 +363,8 @@ export default function BotPractice({ onHandActiveChange }) {
         triggerBotBet(bettingBot.streetBet, bettingBotId, curBots);
       }
       setBots(curBots);
+      const lbl = botRevealStep.labels?.[idx];
+      if (lbl) setLastActions(prev => ({ ...prev, [lbl.botId]: lbl.text }));
       // Keep tableBet current during animation so the pre-action overlay shows the right call amount.
       const runningMax = curBots.reduce((m, b) => b.folded ? m : Math.max(m, b.streetBet), 0);
       if (runningMax > 0) setTableBet(runningMax);
@@ -363,8 +405,8 @@ export default function BotPractice({ onHandActiveChange }) {
       const newTotal = e.detail?.player ?? 1_000_000;
       if (phaseRef.current === 'setup') {
         setPlayerChips(newTotal);
-        setBuyIn(Math.max(TABLE_MIN, newTotal));
-        setBuyInText(Math.max(TABLE_MIN, newTotal).toLocaleString());
+        setBuyIn(defaultBuyIn(newTotal));
+        setBuyInText(defaultBuyIn(newTotal).toLocaleString());
         return;
       }
       reserveChipsRef.current = Math.max(0, newTotal - playerChipsRef.current);
@@ -374,17 +416,35 @@ export default function BotPractice({ onHandActiveChange }) {
   }, []);
 
 
+  // After a hand the result stays up until "Next hand", or for RESULT_HOLD_MS when
+  // auto-deal is on. Automated test browsers (navigator.webdriver) keep the old
+  // short pauses unless a test sets nextHandDelay, so suite timings don't change.
+  // The next hand also waits while the Bots tab is hidden, so you come back to
+  // the table you left.
+  const [autoDeal, setAutoDeal] = useState(() => loadPref('poker-trainer-autoDeal', '1') !== '0');
+  const goNextHand = () => {
+    if (phaseRef.current !== 'result') return;
+    const alive = bots.filter(b => b.chips > 0);
+    if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
+    else dealHand(alive, playerChips);
+  };
+  const humanViewer = !isAutomatedBrowser();
+  const resultWaitsForTap = humanViewer && !autoDeal
+    && testOverrides().nextHandDelay == null;
   useEffect(() => {
-    if (phase !== 'result') return;
-    // A hand the bots played out after the player folded ends on a showdown the
-    // player only watched: give the winner a little longer on screen.
-    const delay = testOverrides().nextHandDelay ?? (heroFoldedRef.current ? 1600 : 600);
-    const t = setTimeout(() => {
-      const alive = bots.filter(b => b.chips > 0);
-      if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
-      else dealHand(alive, playerChips);
-    }, delay);
+    if (phase !== 'result' || !active || resultWaitsForTap) return;
+    const legacy = heroFoldedRef.current ? 1600 : 600;
+    const delay = testOverrides().nextHandDelay ?? (humanViewer ? RESULT_HOLD_MS : legacy);
+    const t = setTimeout(goNextHand, delay);
     return () => clearTimeout(t);
+  }, [phase, active, resultWaitsForTap]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Count each finished hand into the sitting's summary.
+  useEffect(() => {
+    if (phase !== 'result' || !sessionRef.current) return;
+    const won = playerChips - (handStartChipsRef.current ?? playerChips);
+    sessionRef.current.hands += 1;
+    if (won > sessionRef.current.biggestWin) sessionRef.current.biggestWin = won;
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-advance when player is all-in OR all active bots are at 0 chips and betting is settled.
@@ -446,10 +506,20 @@ export default function BotPractice({ onHandActiveChange }) {
   // Reveal bot actions one at a time, in the order they happened. Checks change
   // nothing on the table, so they don't get an animation step.
   const animateEvents = (startBots, events, onDone) => {
-    const steps = events.filter(e => e.action !== 'check').map(e => e.snapshot);
+    // Checks only happen before anyone bets on a street, so they can show at once.
+    const checks = events.filter(e => e.action === 'check');
+    if (checks.length) {
+      setLastActions(prev => {
+        const next = { ...prev };
+        checks.forEach(e => { next[e.snapshot[e.botIdx].id] = 'Check'; });
+        return next;
+      });
+    }
+    const shown = events.filter(e => e.action !== 'check');
+    const steps = shown.map(e => e.snapshot);
     if (steps.length === 0) { onDone(); return; }
     setBotActing(true);
-    setBotRevealStep({ steps, idx: 0, initBots: startBots, onDone });
+    setBotRevealStep({ steps, labels: shown.map(e => ({ botId: e.snapshot[e.botIdx].id, text: actionText(e) })), idx: 0, initBots: startBots, onDone });
   };
 
   // ── beginStreet ───────────────────────────────────────────────────────────────
@@ -464,6 +534,7 @@ export default function BotPractice({ onHandActiveChange }) {
     const numSeats   = resetBots.length + 1;
 
     setBots(resetBots);
+    setLastActions({});
     setPot(newPot);
     setStreetPot(newPot);
     setTableBet(0);
@@ -524,6 +595,7 @@ export default function BotPractice({ onHandActiveChange }) {
     const pCards = [deck[idx++], deck[idx++]];
     handGenRef.current += 1;
     heroFoldedRef.current = false;
+    setLastActions({});
     setWatching(false);
     setHandEnding(false);
 
@@ -597,7 +669,7 @@ export default function BotPractice({ onHandActiveChange }) {
         timestamp:      Date.now(),
         playerPosition: playerPositionRef.current,
         blinds:         { sb: SMALL_BLIND, bb: BIG_BLIND },
-        startingStacks: { player: currentPlayerChips, bots: freshBots.map(b => ({ id: b.id, name: b.name, chips: b.handStartChips })) },
+        startingStacks: { player: currentPlayerChips, bots: freshBots.map(b => ({ id: b.id, name: b.name, chips: b.handStartChips, position: b.position })) },
         playerHoleCards: pCards,
       });
       if (playerBlind > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'blind', amount: playerBlind, street: 'preflop' });
@@ -624,7 +696,9 @@ export default function BotPractice({ onHandActiveChange }) {
     setFullBoard(community);
     setPot(startPot);
     setStreetPot(0);
-    setTableBet(0);
+    // The blinds are the bet to match while the first bots act, so the queued
+    // action reads "Call 1,000" (it read "Check" while tableBet was 0).
+    setTableBet(Math.max(playerBlind, ...freshBots.map(b => b.streetBet || 0)));
     setPlayerStreetBet(playerBlind);
     setRevealed(false);
     setResultBoardStreet('river');
@@ -655,7 +729,8 @@ export default function BotPractice({ onHandActiveChange }) {
         try {
           const hRec = handRecordRef.current;
           if (hRec) {
-            finalizeHandRecord(hRec, { pot: gainedPot, won: true, message: `All folded! +${fmt(gainedPot)}`, playerNet: gainedPot - playerBlind, handName: null, revealedBots: [], board: community });
+            finalizeHandRecord(hRec, { pot: gainedPot, won: true, message: `All folded! +${fmt(gainedPot)}`, playerNet: gainedPot - playerBlind, handName: null, revealedBots: [], board: community,
+              endStacks: { player: newPlayerChips + gainedPot, bots: finalBots.map(b => ({ id: b.id, chips: b.chips })) } });
             saveHandToHistory(hRec);
             handRecordRef.current = null;
           }
@@ -799,6 +874,7 @@ export default function BotPractice({ onHandActiveChange }) {
             handName:     hn,
             revealedBots: ((!playerFolded && activeBots.length > 0) || botShowdown) ? activeBots : [],
             board,
+            endStacks:    { player: newPlayerChips, bots: updatedBots.map(b => ({ id: b.id, chips: b.chips })) },
           });
           saveHandToHistory(hRec);
           handRecordRef.current = null;
@@ -819,7 +895,7 @@ export default function BotPractice({ onHandActiveChange }) {
         let chipId = Date.now() * 10;
         const anims = [];
         if ((winnings['player'] ?? 0) > 0)
-          anims.push({ id: chipId++, animClass: 'chip-fly-pot-player', seatId: 'player', amount: winnings['player'] });
+          anims.push({ id: chipId++, animClass: 'chip-fly-pot-player', seatId: 'player', amount: winnings['player'], to: '[data-testid="chip-player"]' });
         for (const botId of winningBotIds) {
           const { dx, dy } = getBotSeatOffset(botId);
           anims.push({ id: chipId++, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy, amount: winnings[botId] });
@@ -838,10 +914,10 @@ export default function BotPractice({ onHandActiveChange }) {
 
   const returnToSetup = () => {
     const total = loadBotChips().player;
-    const defaultBuyIn = Math.max(TABLE_MIN, total);
+    const startBuyIn = defaultBuyIn(total);
     setPlayerChips(total);
-    setBuyIn(defaultBuyIn);
-    setBuyInText(defaultBuyIn.toLocaleString());
+    setBuyIn(startBuyIn);
+    setBuyInText(startBuyIn.toLocaleString());
     setBots([]);
     setPlayerHoleCards([]);
     setFullBoard([]);
@@ -871,6 +947,11 @@ export default function BotPractice({ onHandActiveChange }) {
 
   const handleLeave = () => {
     saveBotChips(reserveChipsRef.current + playerChips, 'table');
+    const sess = sessionRef.current;
+    if (sess && sess.hands > 0) {
+      setLastSession({ ...sess, net: playerChips - sess.startStack, bots: bots.length });
+    }
+    sessionRef.current = null;
     returnToSetup();
   };
 
@@ -893,7 +974,8 @@ export default function BotPractice({ onHandActiveChange }) {
         let _grade = null;
         try {
           const _r = evaluateDecision(phase, 'fold', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
-          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'fold', amount: 0, street: phase, grade: _grade });
       } catch {}
@@ -934,7 +1016,8 @@ export default function BotPractice({ onHandActiveChange }) {
         let _grade = null;
         try {
           const _r = evaluateDecision(phase, 'call', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
-          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'call', amount: actual, street: phase, grade: _grade });
       } catch {}
@@ -967,7 +1050,8 @@ export default function BotPractice({ onHandActiveChange }) {
         let _grade = null;
         try {
           const _r = evaluateDecision(phase, 'check', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
-          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'check', amount: 0, street: phase, grade: _grade });
       } catch {}
@@ -1026,7 +1110,8 @@ export default function BotPractice({ onHandActiveChange }) {
       let _grade = null;
       try {
         const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall });
-        _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect };
+        _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
       } catch {}
       recordAction(handRecordRef.current, { actor: 'player', action: playerRaiseAction, amount: extra, street: phase, grade: _grade });
     } catch {}
@@ -1137,6 +1222,51 @@ export default function BotPractice({ onHandActiveChange }) {
 
     return (
       <div className="space-y-6 py-4">
+        {lastSession && (
+          <div
+            data-testid="session-summary"
+            role="status"
+            className="rounded-2xl border p-4 space-y-3"
+            style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.1)' }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-gray-400">Your last session</p>
+                <p className="text-lg font-extrabold tabular-nums" style={{ color: lastSession.net > 0 ? '#6ee7b7' : lastSession.net < 0 ? '#fca5a5' : '#e5e7eb' }}>
+                  {lastSession.net > 0 ? 'Up ' : lastSession.net < 0 ? 'Down ' : 'Even'}{lastSession.net !== 0 ? fmt(Math.abs(lastSession.net)) : ''}
+                </p>
+              </div>
+              <button
+                onClick={() => setLastSession(null)}
+                aria-label="Dismiss session summary"
+                className="w-11 h-11 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-400 hover:text-white hover:bg-white/10"
+              >✕</button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
+                <p className="text-base font-bold text-white tabular-nums">{lastSession.hands}</p>
+                <p className="text-[10px] text-gray-400">hands</p>
+              </div>
+              <div className="rounded-xl py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
+                <p className="text-base font-bold text-white tabular-nums">{lastSession.biggestWin > 0 ? fmt(lastSession.biggestWin) : '—'}</p>
+                <p className="text-[10px] text-gray-400">biggest win</p>
+              </div>
+              <div className="rounded-xl py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
+                <p className="text-base font-bold tabular-nums" style={{ color: lastSession.mistakes ? '#fca5a5' : '#fff' }}>{lastSession.mistakes}</p>
+                <p className="text-[10px] text-gray-400">mistakes</p>
+              </div>
+            </div>
+            <button
+              data-testid="session-review-btn"
+              onClick={() => setShowHistory(true)}
+              className="w-full rounded-xl border font-semibold text-sm text-white"
+              style={{ minHeight: 44, borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}
+            >
+              Review hands
+            </button>
+          </div>
+        )}
+        <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <div className="text-center">
           <h2 className="text-xl font-bold text-white">Bot Practice</h2>
           <p className="text-sm text-gray-500 mt-1">Casual play — no coaching, just poker.</p>
@@ -1148,7 +1278,8 @@ export default function BotPractice({ onHandActiveChange }) {
             {[1, 2, 3, 4, 5].map(n => (
               <button
                 key={n}
-                onClick={() => setBotCount(n)}
+                onClick={() => { setBotCount(n); savePref('poker-trainer-botCount', String(n)); }}
+                aria-pressed={botCount === n}
                 className={`w-12 h-12 rounded-2xl font-bold text-lg border-2 transition-all duration-150 active:scale-95
                   ${botCount === n
                     ? 'text-white shadow-lg'
@@ -1185,10 +1316,38 @@ export default function BotPractice({ onHandActiveChange }) {
 
           <div className="space-y-3">
             <p className="text-[10px] uppercase tracking-widest text-gray-500">
-              Buy In <span className="text-gray-600 normal-case tracking-normal">· min {TABLE_MIN.toLocaleString()}</span>
+              Buy In <span className="text-gray-500 normal-case tracking-normal">· min {TABLE_MIN.toLocaleString()} (100 BB)</span>
             </p>
             {canPlay ? (
               <>
+                {/* Quick picks in big blinds — 100 BB is a normal stack; the
+                    whole bank is thousands of big blinds deep. */}
+                <div className="grid grid-cols-4 gap-2" role="group" aria-label="Buy-in size">
+                  {BUY_IN_PICKS.map(pick => {
+                    const amount = pick === 'max' ? savedChips : Math.min(pick * BIG_BLIND, savedChips);
+                    const disabled = pick !== 'max' && pick * BIG_BLIND > savedChips;
+                    const on = !disabled && clampedBuyIn === amount;
+                    return (
+                      <button
+                        key={pick}
+                        data-testid={`buyin-pick-${pick}`}
+                        disabled={disabled}
+                        aria-pressed={on}
+                        onClick={() => { setBuyIn(amount); setBuyInText(amount.toLocaleString()); savePref('poker-trainer-buyInBB', String(pick)); }}
+                        className="rounded-xl border font-bold text-sm transition-all duration-150 active:scale-95 disabled:opacity-30"
+                        style={{
+                          minHeight: 44,
+                          background: on ? '#c02020' : 'rgba(255,255,255,0.05)',
+                          borderColor: on ? '#e03030' : 'rgba(255,255,255,0.12)',
+                          color: on ? '#fff' : '#d1d5db',
+                        }}
+                      >
+                        {pick === 'max' ? 'Max' : `${pick} BB`}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {/* Text input */}
                 <input
                   type="text"
@@ -1249,8 +1408,11 @@ export default function BotPractice({ onHandActiveChange }) {
                     className="w-full h-2 rounded-full appearance-none cursor-pointer"
                     style={{ accentColor: '#e03030' }}
                   />
-                  <div className="flex justify-between text-[10px]" style={{ color: '#444' }}>
+                  <div className="flex justify-between text-[10px]" style={{ color: '#6b7280' }}>
                     <span>{TABLE_MIN.toLocaleString()}</span>
+                    <span data-testid="buyin-bb" style={{ color: '#d1d5db', fontWeight: 700 }}>
+                      {Math.round(clampedBuyIn / BIG_BLIND).toLocaleString()} big blinds · blinds {SMALL_BLIND.toLocaleString()}/{BIG_BLIND.toLocaleString()}
+                    </span>
                     <span>{savedChips.toLocaleString()}</span>
                   </div>
                 </div>
@@ -1280,6 +1442,8 @@ export default function BotPractice({ onHandActiveChange }) {
             onClick={() => {
               const amount = Math.max(TABLE_MIN, Math.min(buyIn, savedChips));
               reserveChipsRef.current = savedChips - amount;
+              sessionRef.current = { startStack: amount, hands: 0, biggestWin: 0, mistakes: 0 };
+              setLastSession(null);
               const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i));
               setBots(initialBots);
               dealHand(initialBots, amount);
@@ -1350,27 +1514,27 @@ export default function BotPractice({ onHandActiveChange }) {
         </span>
         <div className="flex items-center gap-2">
           {!isResult && (
-            <span className="text-[10px] text-gray-600">
+            <span className="text-[11px] text-gray-500">
               {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
           <button
             data-testid="history-btn"
             onClick={() => setShowHistory(true)}
-            className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
-            style={{ color: '#666', borderColor: '#2a2a32', background: 'transparent' }}
+            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border"
+            style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#c6a128'; e.currentTarget.style.borderColor = 'rgba(198,161,40,0.4)'; }}
-            onMouseLeave={e => { e.currentTarget.style.color = '#666'; e.currentTarget.style.borderColor = '#2a2a32'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}
           >
             ≡ History
           </button>
           <button
             data-testid="stand-up-btn"
             onClick={() => (handLive ? setConfirmLeave(true) : handleLeave())}
-            className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
-            style={{ color: '#666', borderColor: '#2a2a32', background: 'transparent' }}
+            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border"
+            style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
-            onMouseLeave={e => { e.currentTarget.style.color = '#666'; e.currentTarget.style.borderColor = '#2a2a32'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}
           >
             ↩ Stand Up
           </button>
@@ -1392,7 +1556,7 @@ export default function BotPractice({ onHandActiveChange }) {
           potWinAnim={potWinAnim}
           collectPulseId={outgoingBets?.id ?? null}
         >
-          {!isResult && bots.map((bot, i) => (
+          {bots.map((bot, i) => (
             <div key={bot.id} data-testid={`bot-seat-${bot.id}`} style={{ ...seatStyleFrom(seatLayout, i), zIndex: 5 }}>
               <PlayerSeat
                 variant={seatLayout.variant}
@@ -1405,6 +1569,9 @@ export default function BotPractice({ onHandActiveChange }) {
                 chips={bot.chips}
                 name={bot.name}
                 folded={bot.folded}
+                position={bot.position}
+                acting={!isResult && botRevealStep?.labels?.[botRevealStep.idx]?.botId === bot.id}
+                lastAction={isResult ? null : lastActions[bot.id]}
               />
             </div>
           ))}
@@ -1451,6 +1618,7 @@ export default function BotPractice({ onHandActiveChange }) {
           {/* Outgoing bet ghosts — snapshot of bet stacks sliding toward pot center */}
           {outgoingBets?.botBets.map(bet => (
             <div key={`out-${outgoingBets.id}-${bet.id}`}
+                 ref={aimAtPot}
                  className={`absolute ${bet.anim}`}
                  style={bet.style}>
               <ChipStack amount={bet.amount} size="sm" />
@@ -1458,6 +1626,7 @@ export default function BotPractice({ onHandActiveChange }) {
           ))}
           {outgoingBets?.playerBet > 0 && (
             <div key={`out-${outgoingBets.id}-player`}
+                 ref={aimAtPot}
                  className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
                  style={{ bottom: 14 }}>
               <ChipStack amount={outgoingBets.playerBet} size="sm" />
@@ -1471,6 +1640,7 @@ export default function BotPractice({ onHandActiveChange }) {
       {/* Player hero seat */}
       <PlayerSeat
         variant="hero"
+        avatarNode={playerAvatar ? <SeatAvatar avatarId={playerAvatar} size={HERO_AVATAR.size} /> : null}
         avatarEmoji={HERO_AVATAR.emoji}
         avatarColor="#34d399"
         avatarBg={HERO_AVATAR.bg}
@@ -1482,69 +1652,126 @@ export default function BotPractice({ onHandActiveChange }) {
         name="You"
         chipFlash={chipFlash}
         folded={heroFolding}
+        position={phase !== 'setup' ? playerPositionRef.current : null}
       />
 
-      {/* Action buttons or all-in indicator */}
-      {!isResult && watching ? (
-        <div className="flex justify-center py-3" data-testid="watching-pill">
-          <span
-            className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
-            style={{ color: '#9ca3af', borderColor: 'rgba(156,163,175,0.3)', background: 'rgba(156,163,175,0.08)' }}
+      {/* Bottom action bar: result, play-out pill or your buttons. Sticky so the
+          buttons stay under your thumb however tall the table is; the raise sheet
+          opens inside it, right above the buttons. */}
+      <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
+        {/* Hand result: stays up until Next hand (or the auto-deal countdown). */}
+        {isResult && result && (
+          <div
+            data-testid="hand-result"
+            role="status"
+            className="rounded-2xl border px-4 py-3 space-y-3"
+            style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.08)' }}
           >
-            You folded — playing it out…
-          </span>
-        </div>
-      ) : !isResult && (
-        (playerChips <= 0 || allInRunout) ? (
-          !botActing && !potWinAnim && (
-            <div className="flex justify-center py-3">
-              <span
-                className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
-                style={{ color: '#f0a500', borderColor: 'rgba(240,165,0,0.3)', background: 'rgba(240,165,0,0.08)' }}
+            <div>
+              <p data-testid="hand-result-message" className="text-lg font-extrabold" style={{ color: result.won ? '#6ee7b7' : '#fca5a5' }}>
+                {result.message}
+              </p>
+              {result.sub && <p className="text-xs text-gray-400">{result.sub}</p>}
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                data-testid="next-hand-btn"
+                onClick={goNextHand}
+                className="flex-1 rounded-2xl font-extrabold text-white active:scale-[0.98] transition-transform relative overflow-hidden"
+                style={{ minHeight: 52, background: '#e03030' }}
               >
-                All-In — running it out…
-              </span>
+                {!resultWaitsForTap && active && (
+                  <span
+                    key={dealKey}
+                    aria-hidden="true"
+                    className="result-countdown absolute left-0 bottom-0 h-1"
+                    style={{ background: 'rgba(255,255,255,0.55)', animationDuration: `${RESULT_HOLD_MS}ms` }}
+                  />
+                )}
+                Next hand
+              </button>
+              <label className="flex items-center gap-2 text-xs text-gray-300 select-none" style={{ minHeight: 44 }}>
+                <input
+                  data-testid="auto-deal-toggle"
+                  type="checkbox"
+                  checked={autoDeal}
+                  onChange={e => { setAutoDeal(e.target.checked); savePref('poker-trainer-autoDeal', e.target.checked ? '1' : '0'); }}
+                  className="w-4 h-4 accent-red-600"
+                />
+                Auto-deal
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Action buttons or all-in indicator */}
+        {!isResult && watching ? (
+          <div className="flex justify-center py-3" data-testid="watching-pill">
+            <span
+              className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
+              style={{ color: '#9ca3af', borderColor: 'rgba(156,163,175,0.3)', background: 'rgba(156,163,175,0.08)' }}
+            >
+              You folded — playing it out…
+            </span>
+          </div>
+        ) : !isResult && (
+          (playerChips <= 0 || allInRunout) ? (
+            !botActing && !potWinAnim && (
+              <div className="flex justify-center py-3">
+                <span
+                  className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
+                  style={{ color: '#f0a500', borderColor: 'rgba(240,165,0,0.3)', background: 'rgba(240,165,0,0.08)' }}
+                >
+                  All-In — running it out…
+                </span>
+              </div>
+            )
+          ) : (
+            <div className="relative">
+              <p data-testid="turn-status" className="flex justify-between text-xs px-1 pb-1.5" aria-live="polite">
+                <span style={{ color: botActing || handEnding ? '#9ca3af' : '#f5c518', fontWeight: 700 }}>
+                  {botActing || handEnding ? 'Waiting for the bots…' : toCall > 0 ? `Your turn · ${fmt(toCall)} to call` : 'Your turn · no bet to you'}
+                </span>
+                <span style={{ color: '#d1d5db', fontVariantNumeric: 'tabular-nums' }}>Pot {fmt(pot)}</span>
+              </p>
+              {showRaiseMenu && !botActing && !potWinAnim && (
+                <RaiseMenu
+                  pot={pot}
+                  playerSB={playerStreetBet}
+                  oppSB={tableBet}
+                  playerChips={playerChips}
+                  maxOppTotal={(() => {
+                    const active = bots.filter(b => !b.folded && b.chips > 0);
+                    return active.length > 0
+                      ? Math.max(...active.map(b => b.chips + (b.streetBet || 0)))
+                      : playerChips + playerStreetBet;
+                  })()}
+                  onRaise={handleRaise}
+                  onCancel={() => setShowRaiseMenu(false)}
+                />
+              )}
+              <ActionButtons
+                onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
+                disabled={botActing || !!potWinAnim || heroFolding || handEnding}
+                toCall={toCall}
+                raiseLocked={isRaiseLocked}
+                chipsIn={playerStreetBet}
+              />
+              {botActing && !potWinAnim && (
+                <PreActionButtons
+                  toCall={toCall}
+                  preAction={preAction}
+                  onPreAction={(action) => {
+                    setPreAction(action);
+                    setPreActionCallCost(toCall);
+                    setPreActionTableBet(tableBet);
+                  }}
+                />
+              )}
             </div>
           )
-        ) : (
-          <div className="relative">
-            {showRaiseMenu && !botActing && !potWinAnim && (
-              <RaiseMenu
-                pot={pot}
-                playerSB={playerStreetBet}
-                oppSB={tableBet}
-                playerChips={playerChips}
-                maxOppTotal={(() => {
-                  const active = bots.filter(b => !b.folded && b.chips > 0);
-                  return active.length > 0
-                    ? Math.max(...active.map(b => b.chips + (b.streetBet || 0)))
-                    : playerChips + playerStreetBet;
-                })()}
-                onRaise={handleRaise}
-                onCancel={() => setShowRaiseMenu(false)}
-              />
-            )}
-            <ActionButtons
-              onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-              disabled={botActing || !!potWinAnim || heroFolding || handEnding}
-              toCall={toCall}
-              raiseLocked={isRaiseLocked}
-              chipsIn={playerStreetBet}
-            />
-            {botActing && !potWinAnim && (
-              <PreActionButtons
-                toCall={toCall}
-                preAction={preAction}
-                onPreAction={(action) => {
-                  setPreAction(action);
-                  setPreActionCallCost(toCall);
-                  setPreActionTableBet(tableBet);
-                }}
-              />
-            )}
-          </div>
-        )
-      )}
+        )}
+      </div>
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
       {confirmLeave && (
         <LeaveConfirm

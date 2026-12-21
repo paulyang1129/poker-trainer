@@ -140,9 +140,10 @@ body {
 
 /* Player's chips slide from player area forward to the betting line */
 @keyframes chip-arc-player {
-  0%   { transform: translate(0, 34px) scale(0.6); opacity: 0; }
-  60%  { transform: translate(0, -4px) scale(1.1); opacity: 1; }
-  100% { transform: translate(0,  0px) scale(1);   opacity: 1; }
+  /* Starts on your stack (--fx/--fy measured by chipFlight.aimAt) and arcs onto the felt. */
+  0%   { transform: translate(var(--fx, 0px), var(--fy, 34px)) scale(0.8); opacity: 0.9; }
+  55%  { transform: translate(calc(var(--fx, 0px) * 0.35), calc(var(--fy, 34px) * 0.35 - 10px)) scale(1.08); opacity: 1; }
+  100% { transform: translate(0, 0) scale(1); opacity: 1; }
 }
 
 /* Opponent/bot chip settles at ITS OWN bet spot — mirrors chip-arc-player (small
@@ -152,9 +153,10 @@ body {
    read as "flying to the pot" once the wrapper was correctly repositioned per seat
    instead of sitting dead-center. */
 @keyframes chip-arc-opp {
-  0%   { transform: translate(0, -34px) scale(0.6); opacity: 0; }
-  60%  { transform: translate(0,   4px) scale(1.1); opacity: 1; }
-  100% { transform: translate(0,   0px) scale(1);   opacity: 1; }
+  /* Starts at the bot's seat (--fx/--fy) and arcs to its bet spot on the felt. */
+  0%   { transform: translate(var(--fx, 0px), var(--fy, -34px)) scale(0.8); opacity: 0.9; }
+  55%  { transform: translate(calc(var(--fx, 0px) * 0.35), calc(var(--fy, -34px) * 0.35 - 10px)) scale(1.08); opacity: 1; }
+  100% { transform: translate(0, 0) scale(1); opacity: 1; }
 }
 
 .chip-token {
@@ -178,16 +180,20 @@ body {
 
 /* Pot chips arc to the winner at hand end */
 @keyframes chip-arc-pot-player {
-  0%   { transform: translate(0,    0px)   scale(1);    opacity: 1; }
-  40%  { transform: translate(-5px, 28px)  scale(1.25); opacity: 1; }
-  75%  { transform: translate( 3px, 56px)  scale(0.65); opacity: 0.7; }
-  100% { transform: translate( 0,   72px)  scale(0.18); opacity: 0; }
+  /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pile stays
+     visible all the way and only fades as it lands. */
+  0%   { transform: translate(0, 0) scale(1); opacity: 1; }
+  45%  { transform: translate(calc(var(--pot-dx, 0px) * 0.45), calc(var(--pot-dy, 72px) * 0.45 - 14px)) scale(1.12); opacity: 1; }
+  85%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, 72px)) scale(0.95); opacity: 1; }
+  100% { transform: translate(var(--pot-dx, 0px), var(--pot-dy, 72px)) scale(0.7); opacity: 0; }
 }
 @keyframes chip-arc-pot-opp {
-  0%   { transform: translate(0,    0px)   scale(1);    opacity: 1; }
-  40%  { transform: translate( 5px,-28px)  scale(1.25); opacity: 1; }
-  75%  { transform: translate(-3px,-56px)  scale(0.65); opacity: 0.7; }
-  100% { transform: translate( 0,  -72px)  scale(0.18); opacity: 0; }
+  /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pile stays
+     visible all the way and only fades as it lands. */
+  0%   { transform: translate(0, 0) scale(1); opacity: 1; }
+  45%  { transform: translate(calc(var(--pot-dx, 0px) * 0.45), calc(var(--pot-dy, -72px) * 0.45 - 14px)) scale(1.12); opacity: 1; }
+  85%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -72px)) scale(0.95); opacity: 1; }
+  100% { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -72px)) scale(0.7); opacity: 0; }
 }
 .chip-fly-pot-player {
   top: 118px;
@@ -199,10 +205,12 @@ body {
 }
 /* Generic seat-targeted arc — --pot-dx / --pot-dy set via inline style */
 @keyframes chip-arc-pot-target {
-  0%   { transform: translate(0,0)                                                             scale(1);    opacity: 1; }
-  40%  { transform: translate(calc(var(--pot-dx)*.3),calc(var(--pot-dy)*.4))                  scale(1.25); opacity: 1; }
-  75%  { transform: translate(calc(var(--pot-dx)*.75),calc(var(--pot-dy)*.75))                scale(0.65); opacity: 0.7; }
-  100% { transform: translate(var(--pot-dx),var(--pot-dy))                                    scale(0.18); opacity: 0; }
+  /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pile stays
+     visible all the way and only fades as it lands. */
+  0%   { transform: translate(0, 0) scale(1); opacity: 1; }
+  45%  { transform: translate(calc(var(--pot-dx, 0px) * 0.45), calc(var(--pot-dy, -60px) * 0.45 - 14px)) scale(1.12); opacity: 1; }
+  85%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -60px)) scale(0.95); opacity: 1; }
+  100% { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -60px)) scale(0.7); opacity: 0; }
 }
 .chip-fly-pot-target {
   top: 118px;
@@ -218,30 +226,34 @@ body {
 
 /* Bet stack collect — actual ChipStack/TableBet elements slide toward pot center */
 @keyframes collect-to-pot-up {
-  0%   { opacity: 1;   transform: translateY(0)      scale(1);    }
-  65%  { opacity: 0.55; transform: translateY(-52px)  scale(0.55); }
-  100% { opacity: 0;   transform: translateY(-82px)  scale(0.08); }
+  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  70%  { opacity: 1; transform: translate(calc(var(--cx, 0px) * 0.8), calc(var(--cy, -82px) * 0.8)) scale(0.85); }
+  100% { opacity: 0; transform: translate(var(--cx, 0px), var(--cy, -82px)) scale(0.6); }
 }
 @keyframes collect-to-pot-down {
-  0%   { opacity: 1;   transform: translateY(0)     scale(1);    }
-  65%  { opacity: 0.55; transform: translateY(56px)  scale(0.55); }
-  100% { opacity: 0;   transform: translateY(88px)  scale(0.08); }
+  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  70%  { opacity: 1; transform: translate(calc(var(--cx, 0px) * 0.8), calc(var(--cy, 88px) * 0.8)) scale(0.85); }
+  100% { opacity: 0; transform: translate(var(--cx, 0px), var(--cy, 88px)) scale(0.6); }
 }
 /* left/right side bots also move toward center horizontally */
 @keyframes collect-to-pot-from-left {
-  0%   { opacity: 1;   transform: translate(0, 0)         scale(1);    }
-  65%  { opacity: 0.55; transform: translate(8%, 56px)    scale(0.55); }
-  100% { opacity: 0;   transform: translate(16%, 88px)   scale(0.08); }
+  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  70%  { opacity: 1; transform: translate(calc(var(--cx, 16%) * 0.8), calc(var(--cy, 88px) * 0.8)) scale(0.85); }
+  100% { opacity: 0; transform: translate(var(--cx, 16%), var(--cy, 88px)) scale(0.6); }
 }
 @keyframes collect-to-pot-from-right {
-  0%   { opacity: 1;   transform: translate(0, 0)          scale(1);    }
-  65%  { opacity: 0.55; transform: translate(-8%, 56px)    scale(0.55); }
-  100% { opacity: 0;   transform: translate(-16%, 88px)   scale(0.08); }
+  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  70%  { opacity: 1; transform: translate(calc(var(--cx, -16%) * 0.8), calc(var(--cy, 88px) * 0.8)) scale(0.85); }
+  100% { opacity: 0; transform: translate(var(--cx, -16%), var(--cy, 88px)) scale(0.6); }
 }
-.chip-collect-up         { animation: collect-to-pot-up         0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
-.chip-collect-down       { animation: collect-to-pot-down       0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
-.chip-collect-from-left  { animation: collect-to-pot-from-left  0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
-.chip-collect-from-right { animation: collect-to-pot-from-right 0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-up         { animation: collect-to-pot-up         0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
+.chip-collect-down       { animation: collect-to-pot-down       0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
+.chip-collect-from-left  { animation: collect-to-pot-from-left  0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
+.chip-collect-from-right { animation: collect-to-pot-from-right 0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
 
 /* Pot pulse — sells the merge as collect ghosts land (~480ms into their 0.48s flight) */
 @keyframes pot-pulse {
@@ -307,3 +319,44 @@ body {
 .picker-row::-webkit-scrollbar        { height: 4px; }
 .picker-row::-webkit-scrollbar-track  { background: transparent; }
 .picker-row::-webkit-scrollbar-thumb  { background: #374151; border-radius: 2px; }
+
+/* Hand result: Next hand button's auto-deal countdown bar. */
+@keyframes result-countdown { from { width: 100%; } to { width: 0%; } }
+.result-countdown { animation-name: result-countdown; animation-timing-function: linear; animation-fill-mode: forwards; }
+@media (prefers-reduced-motion: reduce) { .result-countdown { animation: none; width: 0; } }
+
+/* Bottom action bar (Bot table, Trainer): solid backdrop that fades into the
+   table above it, and room for the phone's home indicator below it. */
+.action-bar {
+  background: linear-gradient(to top, #0d0d0f 82%, rgba(13,13,15,0));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* Phone tab bar (below the sm breakpoint). The page and the sticky action bar
+   leave room for it and for the home indicator. */
+.bottom-tabs {
+  background: rgba(13,13,15,0.97);
+  border-top: 1px solid #1e1e24;
+  backdrop-filter: blur(12px);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@media (max-width: 639px) {
+  .app-main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .action-bar { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 10px; }
+}
+
+/* Evaluator card picker sticks to the bottom (above the phone tab bar). */
+.card-picker { bottom: 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+@media (max-width: 639px) {
+  .card-picker { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
+}
+
+/* Respect the phone's Reduce Motion setting: animations and transitions
+   finish at once (their end events still fire, so game flow is unchanged). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

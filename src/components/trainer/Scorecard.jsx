@@ -203,7 +203,8 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
         </div>
       )}
 
-      {/* Deal again */}
+      {/* Deal again — sticky at the bottom so it's one tap from anywhere in the review */}
+      <div className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
       <button
         onClick={onDealAgain}
         className="w-full text-white font-bold py-4 uppercase tracking-widest text-sm
@@ -217,6 +218,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
       >
         ♠ Deal Again
       </button>
+      </div>
     </div>
   );
 }

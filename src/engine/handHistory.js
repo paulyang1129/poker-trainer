@@ -17,6 +17,15 @@
  *   result           — { pot, won, message, playerNet, handName }
  *                      won: true=win, false=loss, null=split
  *                      handName: winning hand name (e.g. 'Full House') or null
+ *   players          — chip movement for EVERY seat, you and each bot (chipFlows):
+ *                      [{ id: 'player'|String(bot.id), name, position, start,
+ *                         put: { preflop, flop, turn, river }, putIn, got, end,
+ *                         net, foldedOn: street|null, allIn }]
+ *                      putIn: chips pushed forward (blinds, calls, bets, raises)
+ *                      got:   chips that came back (pots won and uncalled bets)
+ *                      end = start - putIn + got; net = end - start
+ *                      Other per-seat facts (a bot's read or mood) can be added
+ *                      to these same entries.
  *
  * Saving and loading records lives in src/platform/storage.js.
  */
@@ -92,9 +101,10 @@ export function recordBotDiff(record, beforeBots, afterBots, street, options = {
   }
 }
 
-export function finalizeHandRecord(record, { pot, won, message, playerNet, handName, revealedBots, board }) {
+export function finalizeHandRecord(record, { pot, won, message, playerNet, handName, revealedBots, board, endStacks }) {
   if (!record) return record;
   record.board = board || [];
+  if (endStacks) record.players = chipFlows(record, endStacks);
   if (revealedBots && revealedBots.length > 0) {
     revealedBots.forEach(b => {
       if (b && b.holeCards) record.botHoleCards[String(b.id)] = b.holeCards;
@@ -108,4 +118,32 @@ export function finalizeHandRecord(record, { pot, won, message, playerNet, handN
     handName:  handName || null,
   };
   return record;
+}
+
+// Per-seat chip movement for the hand, from the starting stacks, the action
+// log and the stacks after the pot was paid. endStacks: { player, bots: [{ id, chips }] }.
+export function chipFlows(record, endStacks) {
+  const STREETS = ['preflop', 'flop', 'turn', 'river'];
+  const seats = [
+    { id: 'player', name: 'You', position: record.playerPosition ?? null, start: record.startingStacks?.player ?? 0, end: endStacks.player },
+    ...(record.startingStacks?.bots ?? []).map(b => ({
+      id: String(b.id), name: b.name, position: b.position ?? null, start: b.chips ?? 0,
+      end: endStacks.bots?.find(e => String(e.id) === String(b.id))?.chips ?? null,
+    })),
+  ];
+  return seats.map(seat => {
+    const acts = (record.actions ?? []).filter(a => a.actor === seat.id);
+    const put  = Object.fromEntries(STREETS.map(st => [st, acts.filter(a => a.street === st).reduce((n, a) => n + (a.amount || 0), 0)]));
+    const putIn = STREETS.reduce((n, st) => n + put[st], 0);
+    const end  = seat.end ?? seat.start - putIn;
+    const fold = acts.find(a => a.action === 'fold');
+    return {
+      id: seat.id, name: seat.name, position: seat.position,
+      start: seat.start, put, putIn,
+      got: Math.max(0, end - seat.start + putIn),
+      end, net: end - seat.start,
+      foldedOn: fold ? fold.street : null,
+      allIn: acts.some(a => a.action === 'all-in') || end === 0,
+    };
+  });
 }
