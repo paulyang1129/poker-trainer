@@ -386,6 +386,7 @@ test('J — SB call that ends the round: no bet-fly/collect-ghost overlap', asyn
 // to a fresh deal, verify no bet-anim chip lingers from the previous hand.
 
 test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries', async ({ page }) => {
+  test.setTimeout(60_000); // folded hands play out among the bots first
   await goToBots(page);
   await startGame(page, 2);
 
@@ -393,21 +394,20 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
     await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
     await waitForMyTurn(page);
 
-    // Fold to end the hand quickly
+    // Fold to end the hand quickly. With two bots still in, they play the hand
+    // out first, so wait for this hand's result before looking for the next deal.
+    const ts = await page.evaluate(() => window.__POKER_LAST_RESULT__?.timestamp ?? 0);
     await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-
-    // Wait for the next preflop (may pass through 'result' first)
-    await waitFor(page, () => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'result';
-    }, 15_000);
+    await page.waitForFunction((t) => (window.__POKER_LAST_RESULT__?.timestamp ?? 0) > t, ts, { timeout: 20_000 });
+    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
     let s = await gs(page);
-    if (s.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
-      s = await gs(page);
-    }
     if (s.phase !== 'preflop') continue;
 
+    // Let the new hand's opening bot actions finish.
+    await waitFor(page, () => {
+      const st = window.__POKER_STATE__;
+      return st?.phase !== 'preflop' || (!st.botActing && !st.botBetAnim);
+    }, 15_000);
     await page.waitForTimeout(400); // let any post-deal state settle
 
     const ns = await gs(page);
@@ -417,9 +417,13 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
     expect(ns.playerBetAnim, `Hand ${hand}→${hand+1}: stale playerBetAnim`).toBeNull();
     await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
 
-    // All bots must have streetBet=0 at new deal start
+    // Nothing carries over: preflop, every chip in the pot is a bet in front of
+    // a seat in this hand (blinds and any opening action). This used to check
+    // for streetBet 0, which the new hand's blinds never are; the old check only
+    // passed because it looked before the previous hand had ended and skipped.
+    const betsOut = ns.playerStreetBet + ns.bots.reduce((t, b) => t + b.streetBet, 0);
+    expect(ns.pot, `Hand ${hand}→${hand+1}: pot vs bets in front of seats`).toBe(betsOut);
     for (const bot of ns.bots) {
-      expect(bot.streetBet, `Hand ${hand}→${hand+1}: bot ${bot.name} streetBet`).toBe(0);
       if (bot.streetBet === 0) {
         await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
           .not.toBeAttached({ timeout: 100 });

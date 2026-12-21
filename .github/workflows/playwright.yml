@@ -3,6 +3,8 @@ name: Playwright
 # Runs the full Playwright suite plus layout screenshots on PRs. Ubuntu runners
 # are on mains power, so the battery-throttling issue in CLAUDE.md doesn't apply.
 on:
+  push:
+    branches: ['fix/**']
   pull_request:
     branches: [main, staging]
   workflow_dispatch:
@@ -32,6 +34,7 @@ jobs:
         run: npm run test:unit
 
       - name: Playwright suite
+        if: "!contains(github.event.head_commit.message, '[soak-only]')"
         # 2 workers: the hosted runner has few cores, and the pre-action and
         # @realtime tests are sensitive to CPU contention (see playwright.config.js).
         run: npx playwright test --workers=2 --reporter=list,html ${GREP:+--grep "$GREP"}
@@ -48,12 +51,22 @@ jobs:
           done
 
       - name: Layout screenshots
+        if: "!contains(github.event.head_commit.message, '[soak-only]')"
         run: |
           npm run dev -- --port 5173 --strictPort &
           for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
           node scripts/capture-layout.mjs layout-shots
         continue-on-error: true
         id: layout
+
+      - name: Soak test (random hands, invariants, console)
+        if: always()
+        run: |
+          (npm run dev -- --port 5173 --strictPort > /dev/null 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
+          node scripts/soak.mjs soak-shots
+        continue-on-error: true
+        id: soak
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -70,5 +83,5 @@ jobs:
           retention-days: 7
 
       - name: Fail if the suite or layout check failed
-        if: steps.suite.outcome == 'failure' || steps.layout.outcome == 'failure'
+        if: steps.suite.outcome == 'failure' || steps.layout.outcome == 'failure' || steps.soak.outcome == 'failure'
         run: exit 1

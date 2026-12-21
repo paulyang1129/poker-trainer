@@ -1,5 +1,5 @@
 // Opponent AI, GTO preflop ranges, deck utilities, and hand comparison for the trainer.
-import { RANKS, SUITS, evaluateBestHand } from './handEvaluator';
+import { RANKS, SUITS, evaluateBestHand } from './handEvaluator.js';
 
 const RV  = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
 const RL  = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };

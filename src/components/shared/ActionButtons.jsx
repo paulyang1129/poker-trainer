@@ -44,7 +44,10 @@ const BTN = {
   },
 };
 
-export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLocked = false }) {
+// chipsIn: chips the player already has in this street (a blind). With nothing to
+// call, putting more in is a raise over that blind (the big blind's option), not
+// an opening bet.
+export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLocked = false, chipsIn = 0 }) {
   const facingBet = toCall > 0;
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 
@@ -54,8 +57,9 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {
           const btn = BTN[id];
-          const label = id === 'raise' && !facingBet ? 'Bet' : btn.label;
-          const sub = id === 'call' ? fmt(toCall) : id === 'raise' && !facingBet ? 'open bet' : btn.sub;
+          const opening = id === 'raise' && !facingBet && chipsIn <= 0;
+          const label = opening ? 'Bet' : btn.label;
+          const sub = id === 'call' ? fmt(toCall) : opening ? 'open bet' : btn.sub;
           const isDisabled = disabled || (id === 'raise' && raiseLocked);
           return (
             <button

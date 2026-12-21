@@ -68,9 +68,12 @@ export function loadBotChips() {
   }
 }
 
-export function saveBotChips(player) {
+// source: who changed the bank. Bot Practice saves its own changes with
+// source 'table' and ignores those events; anything else (the header's + Chips,
+// a progress reset) is news to an open table.
+export function saveBotChips(player, source = 'other') {
   try {
     localStorage.setItem(BOT_CHIPS_KEY, JSON.stringify({ player }));
-    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player } }));
+    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, source } }));
   } catch {}
 }

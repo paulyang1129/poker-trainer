@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { buildSidePots, uncalledExcess } from '../../lib/sidePots.js';
 import Card from '../shared/Card';
 import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -23,6 +24,7 @@ import { evaluateDecision } from '../../lib/decisionAnalyzer';
 import { firstToActSeat, openingPending, runBotTurns } from '../../lib/bettingRound';
 import { fitSeatLayout } from '../../lib/seatLayout';
 import HandHistoryPanel from './HandHistoryPanel';
+import LeaveConfirm from '../shared/LeaveConfirm';
 
 const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
 const STREET_RAISE_CAP = 4; // max aggressive actions per street; prevents unbounded re-raise loops
@@ -101,23 +103,6 @@ function makeBotDecider(street, board, { respondingToPlayerRaise = false } = {})
   };
 }
 
-// Splits total pot into side pots based on each participant's investment.
-// participants: [{ id, investment, folded, holeCards }]
-function buildSidePots(participants) {
-  const sorted = [...participants].sort((a, b) => a.investment - b.investment);
-  const pots = [];
-  let prevLevel = 0;
-  for (const p of sorted) {
-    if (p.investment <= prevLevel) continue;
-    const tier     = p.investment - prevLevel;
-    const count    = participants.filter(q => q.investment > prevLevel).length;
-    const eligible = participants.filter(q => !q.folded && q.investment >= p.investment);
-    if (count > 0 && eligible.length > 0) pots.push({ amount: tier * count, eligible });
-    prevLevel = p.investment;
-  }
-  return pots;
-}
-
 // Returns the winner(s) of a single pot among eligible participants.
 function findPotWinners(eligible, board) {
   if (eligible.length === 0) return [];
@@ -130,6 +115,10 @@ function findPotWinners(eligible, board) {
   }
   return winners;
 }
+
+// Pace of the play-out after the player folds: quicker than a live hand.
+const WATCH_ACTION_DELAY = 240; // ms between bot actions
+const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
 
 // ── Seat model ───────────────────────────────────────────────────────────────────
 // Single source of truth for every bot seat and bet-chip position: fitSeatLayout
@@ -175,12 +164,14 @@ function getBotSeatOffset(botId) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice() {
+export default function BotPractice({ onHandActiveChange }) {
   const [phase, setPhase]                     = useState('setup');
   const [botCount, setBotCount]               = useState(5);
   const [bots, setBots]                       = useState([]);
   const [playerChips, setPlayerChips]         = useState(() => loadBotChips().player);
   const [playerHoleCards, setPlayerHoleCards] = useState([]);
+  const playerHoleCardsRef = useRef([]);
+  playerHoleCardsRef.current = playerHoleCards;
   const [fullBoard, setFullBoard]             = useState([]);
   const [pot, setPot]                         = useState(0);
   const [tableBet, setTableBet]               = useState(0);
@@ -234,6 +225,23 @@ export default function BotPractice() {
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
   const [heroFolding, setHeroFolding]     = useState(false); // triggers card fold-away animation
+  // After the player folds with two or more bots still in, the hand plays out
+  // (faster) so the player sees the rest of the board and who wins.
+  const [watching, setWatching]           = useState(false);
+  // Set from the moment a hand is decided until the next deal: the result and
+  // pot animations are still to come, and the action buttons must stay off
+  // (they came back on for a moment before the pot moved).
+  const [handEnding, setHandEnding]       = useState(false);
+  const heroFoldedRef = useRef(false);
+  // Bumped on every deal and on leaving the table; play-out timers check it.
+  const handGenRef    = useRef(0);
+
+  // A hand is "live" from the deal until the player has folded or it ends.
+  // Leaving then folds it, so Stand Up (and a tab switch, via App) ask first.
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const handLive = ['preflop', 'flop', 'turn', 'river'].includes(phase) && !heroFolding;
+  useEffect(() => { onHandActiveChange?.(handLive); }, [handLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onHandActiveChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [playerBetAnim, setPlayerBetAnim] = useState(null);
   const [botBetAnim, setBotBetAnim]       = useState(null);
   const [potWinAnim, setPotWinAnim]       = useState(null);
@@ -338,17 +346,41 @@ export default function BotPractice() {
       } else {
         setBotRevealStep(s => ({ ...s, idx: s.idx + 1 }));
       }
-    }, window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY);
+    }, (() => {
+      const live = window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY;
+      // The play-out after a fold is never slower than its own pace.
+      return heroFoldedRef.current ? Math.min(live, WATCH_ACTION_DELAY) : live;
+    })());
     return () => clearTimeout(timer);
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When the header +Chips button fires, update the player pool so rebuying works immediately.
+  // Keep the saved bank (reserve + table stack) current during play, so the
+  // header balance follows the table and a reload mid-hand counts as a fold
+  // rather than undoing the hand.
+  useEffect(() => {
+    if (phase === 'setup') return;
+    saveBotChips(reserveChipsRef.current + playerChips, 'table');
+  }, [playerChips, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When the header's + Chips (or a reset) changes the bank: at the setup screen
+  // it's the new pool to buy in from; at the table it goes to the reserve, never
+  // into the stack mid-hand (that used to replace the stack with the whole bank,
+  // reserve included, and the reserve was then counted twice).
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const playerChipsRef = useRef(playerChips);
+  playerChipsRef.current = playerChips;
   useEffect(() => {
     const handler = (e) => {
+      if (e.detail?.source === 'table') return;
       const newTotal = e.detail?.player ?? 1_000_000;
-      setPlayerChips(newTotal);
-      setBuyIn(Math.max(TABLE_MIN, newTotal));
-      setBuyInText(Math.max(TABLE_MIN, newTotal).toLocaleString());
+      if (phaseRef.current === 'setup') {
+        setPlayerChips(newTotal);
+        setBuyIn(Math.max(TABLE_MIN, newTotal));
+        setBuyInText(Math.max(TABLE_MIN, newTotal).toLocaleString());
+        return;
+      }
+      reserveChipsRef.current = Math.max(0, newTotal - playerChipsRef.current);
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
@@ -357,7 +389,9 @@ export default function BotPractice() {
 
   useEffect(() => {
     if (phase !== 'result') return;
-    const delay = window.__POKER_TEST_OVERRIDES__?.nextHandDelay ?? 600;
+    // A hand the bots played out after the player folded ends on a showdown the
+    // player only watched: give the winner a little longer on screen.
+    const delay = window.__POKER_TEST_OVERRIDES__?.nextHandDelay ?? (heroFoldedRef.current ? 1600 : 600);
     const t = setTimeout(() => {
       const alive = bots.filter(b => b.chips > 0);
       if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
@@ -368,6 +402,7 @@ export default function BotPractice() {
 
   // Auto-advance when player is all-in OR all active bots are at 0 chips and betting is settled.
   useEffect(() => {
+    if (heroFoldedRef.current) return; // the fold play-out advances on its own
     if (playerChips > 0 && !allInRunout) return;
     if (!STREETS.includes(phase)) return;
     if (botActing || potWinAnim?.length) return;
@@ -454,8 +489,8 @@ export default function BotPractice() {
     const r = walkBots({
       street: nextStreet, board, bots: resetBots,
       startSeat: firstToActSeat(nextStreet, currentDealerIdxRef.current, numSeats),
-      pending: openingPending(newPlayerChips, false, resetBots),
-      tableBet: 0, raiseCount: 0, pot: newPot, heroCanAct: newPlayerChips > 0,
+      pending: openingPending(newPlayerChips, heroFoldedRef.current, resetBots),
+      tableBet: 0, raiseCount: 0, pot: newPot, heroCanAct: newPlayerChips > 0 && !heroFoldedRef.current,
     });
     setStreetRaiseCount(r.raiseCount);
     const active = r.bots.filter(b => !b.folded);
@@ -467,11 +502,31 @@ export default function BotPractice() {
       return;
     }
 
-    // Either the player is up, or the player is all-in and the run-out effect advances.
+    // Either the player is up, or the player is all-in and the run-out effect
+    // advances, or the player folded and the play-out carries on.
     animateEvents(resetBots, r.events, () => {
       setPot(newPot + r.potAdded);
       setTableBet(r.tableBet);
+      if (heroFoldedRef.current) continueWatching(streetIdx, newPot + r.potAdded, r.bots, 0, newPlayerChips, currentFullBoard);
     });
+  };
+
+  // ── Fold play-out ─────────────────────────────────────────────────────────────
+  // The street's betting among the bots is done: end the hand (one bot left, or
+  // the river is done), or deal the next street after a short pause.
+
+  const continueWatching = (streetIdx, potNow, curBots, playerBetNow, chipsNow, currentFullBoard) => {
+    const gen    = handGenRef.current;
+    const active = curBots.filter(b => !b.folded);
+    if (active.length <= 1 || streetIdx === STREETS.length - 1) {
+      doEndHand(true, potNow, chipsNow, curBots, currentFullBoard, playerHoleCardsRef.current, playerBetNow, STREETS[streetIdx]);
+      return;
+    }
+    const pause = window.__POKER_TEST_OVERRIDES__?.watchStreetDelay ?? WATCH_STREET_DELAY;
+    setTimeout(() => {
+      if (gen !== handGenRef.current) return;
+      advanceToStreet(streetIdx + 1, potNow, chipsNow, curBots, currentFullBoard, playerBetNow);
+    }, pause);
   };
 
   // ── dealHand ──────────────────────────────────────────────────────────────────
@@ -480,6 +535,10 @@ export default function BotPractice() {
     const deck = createDeck();
     let idx    = 0;
     const pCards = [deck[idx++], deck[idx++]];
+    handGenRef.current += 1;
+    heroFoldedRef.current = false;
+    setWatching(false);
+    setHandEnding(false);
 
     // Rotate dealer button among [player=0, bot0=1, bot1=2, ...].
     // In HU (2 seats) the dealer is also SB (standard HU rules).
@@ -600,7 +659,7 @@ export default function BotPractice() {
     animateEvents(freshBots, preflop.events, () => {
       if (activePre.length === 0) {
         const gainedPot = startPot + potAdded;
-        saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot);
+        saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot, 'table');
         setPlayerChips(newPlayerChips + gainedPot);
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -636,7 +695,7 @@ export default function BotPractice() {
 
   // ── doEndHand ─────────────────────────────────────────────────────────────────
 
-  const doEndHand = (playerFolded, finalPot, finalPlayerChips, finalBots, currentFullBoard, currentPlayerHoleCards, currentPlayerBet) => {
+  const doEndHand = (playerFolded, finalPot, finalPlayerChips, finalBots, currentFullBoard, currentPlayerHoleCards, currentPlayerBet, endStreet = phase) => {
     const board      = currentFullBoard;
     const pCards     = currentPlayerHoleCards;
     const activeBots = finalBots.filter(b => !b.folded);
@@ -644,6 +703,7 @@ export default function BotPractice() {
     let updatedBots    = finalBots.map(b => ({ ...b, streetBet: 0 }));
     let message, sub, won;
     const startChips = handStartChipsRef.current;
+    setHandEnding(true);
     // Cancel any in-flight bet animations when the hand ends.
     if (playerFolded) setPlayerBetAnim(null);
     setBotBetAnim(null);
@@ -670,7 +730,18 @@ export default function BotPractice() {
     newPlayerChips += winnings['player'];
     updatedBots = updatedBots.map(b => ({ ...b, chips: b.chips + (winnings[b.id] ?? 0) }));
 
-    if (playerFolded) {
+    // The player folded and the bots played the hand out.
+    const playedOut = playerFolded && heroFoldedRef.current;
+    const botShowdown = playedOut && activeBots.length >= 2;
+    if (playedOut) {
+      const lost = startChips - newPlayerChips;
+      const topId = Object.entries(winnings).filter(([id]) => id !== 'player')
+        .sort((a, b) => b[1] - a[1])[0]?.[0];
+      const top = finalBots.find(b => String(b.id) === String(topId)) ?? activeBots[0];
+      const handName = botShowdown ? (evaluateBestHand([...top.holeCards, ...board])?.name || '') : '';
+      message = handName ? `${top.name} wins with ${handName}` : `${top.name} wins the pot`;
+      sub = `You folded. −${fmt(lost)}`; won = false;
+    } else if (playerFolded) {
       const lost = startChips - newPlayerChips;
       message = `You folded. −${fmt(lost)}`; sub = ''; won = false;
     } else if (activeBots.length === 0) {
@@ -705,20 +776,20 @@ export default function BotPractice() {
       }
     }
 
-    setRevealed(!playerFolded && activeBots.length > 0);
+    setRevealed((!playerFolded && activeBots.length > 0) || botShowdown);
     // On a fold, only show community cards that were actually dealt; on showdown always show the river.
-    setResultBoardStreet((playerFolded || activeBots.length === 0) ? phase : 'river');
+    setResultBoardStreet(((playerFolded && !botShowdown) || activeBots.length === 0) ? endStreet : 'river');
     setShowRaiseMenu(false);
 
     // Skip the collect animation when the player folds — chips don't need to
     // visibly gather into the pot since there's no showdown.
-    if (!playerFolded) captureOutgoingBets(finalBots, currentPlayerBet);
+    if (!playerFolded || playedOut) captureOutgoingBets(finalBots, playedOut ? 0 : currentPlayerBet);
 
     const showWinAnim   = finalPot > 0;
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
 
     const commitResult = () => {
-      saveBotChips(reserveChipsRef.current + newPlayerChips);
+      saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -739,7 +810,7 @@ export default function BotPractice() {
             message,
             playerNet:    newPlayerChips - startChips,
             handName:     hn,
-            revealedBots: (!playerFolded && activeBots.length > 0) ? activeBots : [],
+            revealedBots: ((!playerFolded && activeBots.length > 0) || botShowdown) ? activeBots : [],
             board,
           });
           saveHandToHistory(hRec);
@@ -752,7 +823,7 @@ export default function BotPractice() {
     if (_commitMs != null) {
       // Fast path: skip all hand-end animations, commit immediately (E2E speed mode).
       setTimeout(commitResult, _commitMs);
-    } else if (playerFolded) {
+    } else if (playerFolded && !playedOut) {
       // Cards thrown to center; no pot-win chip arc needed.
       setHeroFolding(true);
       setTimeout(commitResult, 370);
@@ -803,11 +874,16 @@ export default function BotPractice() {
     setPreActionTableBet(0);
     reserveChipsRef.current = 0;
     dealerIdxRef.current    = 0;
+    handGenRef.current += 1;
+    heroFoldedRef.current = false;
+    setWatching(false);
+    setHeroFolding(false);
+    setHandEnding(false);
     setPhase('setup');
   };
 
   const handleLeave = () => {
-    saveBotChips(reserveChipsRef.current + playerChips);
+    saveBotChips(reserveChipsRef.current + playerChips, 'table');
     returnToSetup();
   };
 
@@ -815,7 +891,7 @@ export default function BotPractice() {
 
   const handleAction = (action) => {
     // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
-    if (phase === 'result' || botActing || !!potWinAnim?.length || heroFolding) return;
+    if (phase === 'result' || botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
     const streetIdx = STREETS.indexOf(phase);
     let newPlayerChips = playerChips;
     let newPot         = pot;
@@ -834,6 +910,30 @@ export default function BotPractice() {
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'fold', amount: 0, street: phase, grade: _grade });
       } catch {}
+      const stillIn = currentBots.filter(b => !b.folded);
+      if (stillIn.length >= 2 && window.__POKER_TEST_OVERRIDES__?.foldPlayOut !== false) {
+        // Two or more bots are still in: let them finish the hand, so the player
+        // sees the rest of the board and who wins.
+        heroFoldedRef.current = true;
+        setWatching(true);
+        setHeroFolding(true);
+        setShowRaiseMenu(false);
+        setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
+        setPlayerActedThisStreet(true);
+        const pending = new Set(roundRef.current.pending);
+        pending.delete(0);
+        const curTable = Math.max(playerStreetBet, ...stillIn.map(b => b.streetBet || 0), 0);
+        const r = walkBots({
+          street: phase, board: _actionBoard, bots: currentBots, startSeat: 1, pending,
+          tableBet: curTable, raiseCount: roundRef.current.raiseCount, pot: newPot, heroCanAct: false,
+        });
+        setStreetRaiseCount(r.raiseCount);
+        animateEvents(currentBots, r.events, () => {
+          setPot(newPot + r.potAdded);
+          continueWatching(streetIdx, newPot + r.potAdded, r.bots, playerStreetBet, newPlayerChips, fullBoard);
+        });
+        return;
+      }
       doEndHand(true, newPot, newPlayerChips, currentBots, fullBoard, playerHoleCards, playerStreetBet);
       return;
     }
@@ -858,9 +958,10 @@ export default function BotPractice() {
       // against each other must NOT be collapsed to the player's level.
       if (actual < toCall) {
         const effectiveBet = playerStreetBet + actual;
-        // contestCeiling = the second-highest investment among all non-folded participants.
+        // contestCeiling = the second-highest bet this street, folded bots included
+        // (their chips stay in the pot, so a live bot's bet up to that level is matched).
         // Anything above this ceiling has no counterpart and is uncontested.
-        const allBets = [effectiveBet, ...bots.filter(b => !b.folded).map(b => b.streetBet)].sort((a, b) => b - a);
+        const allBets = [effectiveBet, ...bots.map(b => b.streetBet || 0)].sort((a, b) => b - a);
         const contestCeiling = allBets.length >= 2 ? allBets[1] : allBets[0];
         currentBots = bots.map(bot => {
           if (bot.folded) return bot;
@@ -925,7 +1026,7 @@ export default function BotPractice() {
 
   const handleRaise = (raiseTotal) => {
     // BUG E FIX: heroFolding guard (consistent with handleAction).
-    if (botActing || !!potWinAnim?.length || heroFolding) return;
+    if (botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
     setPlayerActedThisStreet(true);
     const board = getBoardAtStreet(fullBoard, phase);
     const extra = raiseTotal - playerStreetBet;
@@ -972,12 +1073,13 @@ export default function BotPractice() {
     }
 
     // No re-raise: existing advance-to-street / end-hand path.
-    // Refund uncoverable excess if all active bots are all-in below raiseTotal.
+    // Refund the uncalled part of the raise: whatever is above the largest bet any
+    // bot made this street. Folded bots count too, since their chips stay in the
+    // pot (refunding down to a short all-in below a folded caller's bet lost chips).
     const activeBots = updatedBots.filter(b => !b.folded);
     if (activeBots.length > 0) {
-      const maxBotBet = Math.max(...activeBots.map(b => b.streetBet));
-      if (maxBotBet < raiseTotal) {
-        const refund     = raiseTotal - maxBotBet;
+      const refund = uncalledExcess(raiseTotal, updatedBots.map(b => b.streetBet));
+      if (refund > 0) {
         finalPlayerChips += refund;
         runningPot       -= refund;
       }
@@ -1025,6 +1127,8 @@ export default function BotPractice() {
       playerPosition: playerPositionRef.current,
       pendingSeats: [...roundRef.current.pending],
       heroFolding,
+      watching,
+      handEnding,
     };
     window.__POKER_STATE__ = snap;
     if (Array.isArray(window.__PHASE_LOG__)) {
@@ -1142,10 +1246,16 @@ export default function BotPractice() {
                     type="range"
                     min={TABLE_MIN}
                     max={savedChips}
-                    step={100_000}
+                    step={500}
                     value={clampedBuyIn}
                     onChange={(e) => {
-                      const n = parseInt(e.target.value, 10);
+                      // A 100,000 step couldn't reach a bank like 1,014,000 (the
+                      // thumb stopped at 1,000,000 while the text said 1,014,000).
+                      // Fine steps, rounded to 10,000, with the very end snapping
+                      // to the whole bank.
+                      const raw = parseInt(e.target.value, 10);
+                      const n = savedChips - raw < 10_000 ? savedChips
+                        : Math.max(TABLE_MIN, Math.round(raw / 10_000) * 10_000);
                       setBuyIn(n);
                       setBuyInText(n.toLocaleString());
                     }}
@@ -1268,7 +1378,8 @@ export default function BotPractice() {
             ≡ History
           </button>
           <button
-            onClick={handleLeave}
+            data-testid="stand-up-btn"
+            onClick={() => (handLive ? setConfirmLeave(true) : handleLeave())}
             className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
             style={{ color: '#666', borderColor: '#2a2a32', background: 'transparent' }}
             onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
@@ -1387,7 +1498,16 @@ export default function BotPractice() {
       />
 
       {/* Action buttons or all-in indicator */}
-      {!isResult && (
+      {!isResult && watching ? (
+        <div className="flex justify-center py-3" data-testid="watching-pill">
+          <span
+            className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
+            style={{ color: '#9ca3af', borderColor: 'rgba(156,163,175,0.3)', background: 'rgba(156,163,175,0.08)' }}
+          >
+            You folded — playing it out…
+          </span>
+        </div>
+      ) : !isResult && (
         (playerChips <= 0 || allInRunout) ? (
           !botActing && !potWinAnim && (
             <div className="flex justify-center py-3">
@@ -1419,9 +1539,10 @@ export default function BotPractice() {
             )}
             <ActionButtons
               onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
-              disabled={botActing || !!potWinAnim || heroFolding}
+              disabled={botActing || !!potWinAnim || heroFolding || handEnding}
               toCall={toCall}
               raiseLocked={isRaiseLocked}
+              chipsIn={playerStreetBet}
             />
             {botActing && !potWinAnim && (
               <PreActionButtons
@@ -1438,6 +1559,19 @@ export default function BotPractice() {
         )
       )}
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
+      {confirmLeave && (
+        <LeaveConfirm
+          title="Stand up mid-hand?"
+          body={(() => {
+            const inPot = Math.max(0, (handStartChipsRef.current ?? playerChips) - playerChips);
+            return inPot > 0
+              ? `You'll fold this hand, and the ${fmt(inPot)} you've put in stays in the pot.`
+              : "You'll fold this hand.";
+          })()}
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={() => { setConfirmLeave(false); handleLeave(); }}
+        />
+      )}
     </div>
   );
 }

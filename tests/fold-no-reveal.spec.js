@@ -1,5 +1,7 @@
 /**
  * Regression test: folding should never reveal undealt community cards or bot hole cards.
+ * Heads-up, so the fold leaves one bot and the hand ends at once (with two or more
+ * bots left the hand plays out; see fold-play-out.spec.js).
  *
  * Cards that should be face-up after a preflop fold: exactly the player's 2 hole cards.
  * Community cards (0 dealt preflop) and bot hole cards must remain hidden.
@@ -15,7 +17,8 @@ test('fold ends hand without revealing any cards', async ({ page }) => {
   // Wait for the setup screen
   await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 10_000 });
 
-  // Start a game with default settings (5 bots)
+  // Heads-up: after the player folds nobody is left to play the hand out.
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
   await page.locator('button', { hasText: 'Start Playing' }).click();
 
   // Wait for the Fold button to become enabled.
