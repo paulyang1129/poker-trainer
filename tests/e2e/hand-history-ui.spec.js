@@ -472,9 +472,14 @@ test('UI-07 · review shows a bet-sizing suggestion and judges the player size',
   await waitForHistory(page, 1);
 
   await openHistoryPanel(page);
-  await page.locator('[data-testid="history-row"]').first().click();
+  // Open the AA hand itself. Rows run newest first, and with nextHandDelay 10 the
+  // next hand can already be over (the bot folds its small blind to your big blind,
+  // so that hand has no decision of yours and no grade to open). The AA hand was
+  // the first played, so it is the last row.
+  await page.locator('[data-testid="history-row"]').last().click();
   const detail = page.locator('[data-testid="history-detail"]');
   await expect(detail).toBeVisible({ timeout: 5_000 });
+  await expect(detail).toContainText('Hand #1');
 
   await detail.locator('[data-testid="grade-badge"]').first().click();
   const tip = detail.locator('[data-testid="sizing-tip"]').first();
