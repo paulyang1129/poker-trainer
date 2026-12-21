@@ -102,7 +102,11 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
   const toastTimer = useRef(null);
   const showError = (msg) => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3500); };
 
-  const onView = (v, m) => { setView(v); setMeta(m); setStamp(s => s + 1); setPhase('table'); };
+  // Views can still arrive for a moment after you leave; only the current session's count.
+  const onView = (v, m) => {
+    if (!sessionRef.current) return;
+    setView(v); setMeta(m); setStamp(s => s + 1); setPhase('table');
+  };
 
   const me = () => ({ playerId: playerId(), name: (name.trim() || 'Player').slice(0, 16), avatar: playerAvatar });
 

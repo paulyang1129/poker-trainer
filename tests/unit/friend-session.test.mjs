@@ -128,6 +128,16 @@ await test('a player who reconnects gets their seat back', async () => {
   host.stop();
 });
 
+await test('a guest who leaves hears nothing more from the table', async () => {
+  const { host, a, seen } = await setup();
+  a.stop(); await tick();
+  const before = seen.a.length;
+  host.deal(); await tick(250);
+  assert.equal(seen.a.length, before);
+  assert.equal(seen.host.filter(x => x.v).at(-1).v.seats[2], null, 'seat freed');
+  host.stop();
+});
+
 await test('closing the table tells every guest', async () => {
   const { host, seen } = await setup();
   host.stop(); await tick(50);

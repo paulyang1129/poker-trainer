@@ -203,7 +203,7 @@ export class GuestSession {
   async start() {
     this.conn = await this.transport.join(this.code);
     this.conn.onMessage((m) => {
-      if (!m) return;
+      if (!m || this.left) return;   // after Leave, ignore what's still in flight
       if (m.t === 'state') this.onView(m.view, { ...m.meta, isHost: false });
       else if (m.t === 'error') this.onError?.(m.msg);
       else if (m.t === 'closed') { this.hostClosed = true; this.onClosed?.('The host closed the table.'); }
