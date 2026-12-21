@@ -137,7 +137,7 @@ export default function PlayerSeat({
           </div>
           {actionBadge}
         </div>
-        <span style={CHIP_TEXT.lg}>{fmt(chips)}</span>
+        <span data-testid="chip-opp" style={CHIP_TEXT.lg}>{fmt(chips)}</span>
         {badge}
       </div>
     );
