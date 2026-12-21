@@ -1046,14 +1046,14 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     let newPlayerStreetBet = playerStreetBet; // bumped below for 'call'; unchanged for 'check'/'fold'
 
     const _actionBoard = getBoardAtStreet(fullBoard, phase);
-    const _gradeCtx    = { pot, toCall };
+    const _gradeCtx    = { pot, toCall, tableBet, stack: playerChips + playerStreetBet };
 
     if (action === 'fold') {
       try {
         let _grade = null;
         try {
           const _r = evaluateDecision(phase, 'fold', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
-          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'fold', amount: 0, street: phase, grade: _grade });
@@ -1095,7 +1095,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         let _grade = null;
         try {
           const _r = evaluateDecision(phase, 'call', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
-          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'call', amount: actual, street: phase, grade: _grade });
@@ -1129,7 +1129,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         let _grade = null;
         try {
           const _r = evaluateDecision(phase, 'check', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
-          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+          _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
         recordAction(handRecordRef.current, { actor: 'player', action: 'check', amount: 0, street: phase, grade: _grade });
@@ -1188,8 +1188,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       const playerRaiseAction = finalPlayerChips === 0 ? 'all-in' : (currentToCall === 0 ? 'bet' : 'raise');
       let _grade = null;
       try {
-        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall });
-        _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null };
+        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet });
+        _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
       } catch {}
       recordAction(handRecordRef.current, { actor: 'player', action: playerRaiseAction, amount: extra, street: phase, grade: _grade });

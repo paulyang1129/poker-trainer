@@ -643,7 +643,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
     getOpp().playerAction(phase, action === 'call' && toCall === 0 ? 'check' : action, newPSB);
 
-    const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
+    const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall, tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB });
     const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
     const newDec   = [...decisions, decision];
     setDecisions(newDec);
@@ -737,7 +737,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     }
 
     const facedCall = Math.max(0, oppSB - playerSB);
-    const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall });
+    const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
     const newDec    = [...decisions, decision];
     setDecisions(newDec);
