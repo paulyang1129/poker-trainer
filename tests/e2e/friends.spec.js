@@ -79,7 +79,7 @@ test('FR-02 a raise, a fold and a call move the chips the same on every screen',
   // Heads-up: the button (Paul) is the small blind and acts first.
   await expect(page.getByTestId('friends-status')).toContainText('Your turn');
   await page.getByTestId('friends-raise').click();
-  await page.getByTestId('friends-raise-panel').getByRole('button', { name: 'Pot' }).click();
+  await page.getByTestId('friends-raise-panel').getByRole('button', { name: 'Pot', exact: true }).click();
   await expect(page.getByTestId('friends-raise-confirm')).toHaveText('Raise to 300');
   await page.getByTestId('friends-raise-confirm').click();
   await expect(sam.getByTestId('friends-call')).toHaveText('Call 200');

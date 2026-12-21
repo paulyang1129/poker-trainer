@@ -20,7 +20,7 @@ export default defineConfig({
   // for genuine timing-margin contention (see fast project note), not a mask for that.
   retries: 1,
 
-  // Three-project chain: fast (parallel) → slow-gto (S1–S8) → slow-cc05 (CC-05).
+  // Project chain: fast (parallel) → slow-gto (S1–S8) → slow-cc05 (CC-05) → friends.
   //
   // slow-gto and slow-cc05 each contain exactly one file, so Playwright assigns
   // them one worker regardless of the top-level workers setting — effectively
@@ -38,6 +38,7 @@ export default defineConfig({
       testIgnore: [
         '**/preflop-fold-no-board.spec.js',
         '**/chip-conservation-slow.spec.js',
+        '**/friends.spec.js',
       ],
     },
     {
@@ -51,6 +52,16 @@ export default defineConfig({
       use,
       testMatch: '**/chip-conservation-slow.spec.js',
       dependencies: ['slow-gto'],
+    },
+    // Play with friends drives two or three pages at once. Run alone, last: in the
+    // fast pool it ran beside W (chip-linger) and starved its frame sampling, so W
+    // saw collect ghosts end 45-50px short of the pot (failed 2 of 5 runs; main
+    // without these tests passed 3 of 3).
+    {
+      name: 'friends',
+      use,
+      testMatch: '**/friends.spec.js',
+      dependencies: ['slow-cc05'],
     },
   ],
 });
