@@ -31,6 +31,9 @@ const BET_SPOTS = [
 // Who you are at a table, kept so a reload puts you back in your seat. With
 // ?net=local every tab is its own player, so the id lives in the tab instead.
 function playerId() {
+  // ?player=NAME fixes the id, so one browser can hold several players (testing).
+  const fixed = new URLSearchParams(window.location.search).get('player');
+  if (fixed) return `p-${fixed.slice(0, 32)}`;
   const perTab = pickTransport().name === 'local';
   const key = 'poker-trainer-friends-id';
   let id = perTab ? loadTabPref(key) : loadPref(key);
