@@ -124,12 +124,20 @@ export default function PlayerSeat({
             {[0, 1].map(i => (
               // Perspective wrapper provides the 3D viewing context
               <div key={`${dealKey}-${seatId}-${i}`} style={{ perspective: '600px', display: 'inline-block' }}>
-                {/* Flip container: both faces live here; animation flies + rotates the whole thing */}
-                <div style={{
-                  position: 'relative',
-                  transformStyle: 'preserve-3d',
-                  ...(folded ? { animation: `card-muck 400ms ${i * 70}ms ease-in both` } : {}),
-                }}>
+                {/* Card container: both faces live here; the fold toss slides and turns the whole thing */}
+                <div
+                  className={folded ? 'card-toss' : undefined}
+                  style={{
+                    position: 'relative',
+                    transformStyle: 'preserve-3d',
+                    // Tossed onto the table: each card slides a little toward the
+                    // other and turns its own way, the second a beat behind.
+                    ...(folded ? {
+                      '--toss-x': i === 0 ? '22px' : '-12px',
+                      '--toss-rot': i === 0 ? '26deg' : '-17deg',
+                      animationDelay: `${i * 50}ms`,
+                    } : {}),
+                  }}>
                   {/* Front face — hidden once rotateY passes 90° */}
                   <div style={{ backfaceVisibility: 'hidden' }}>
                     <Card

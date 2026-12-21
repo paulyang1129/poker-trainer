@@ -68,7 +68,7 @@ import { aimAt } from '../../ui/chipFlight';
 //      opp (DealMeIn, single opponent): chip-arc-pot-opp, fixed offset
 //        (DealMeIn's one opponent seat is always directly above the pot,
 //        same reasoning as the player case).
-// 4. FOLD / MUCK: cards thrown to table center (card-muck keyframe) — not a
+// 4. FOLD / MUCK: cards tossed onto the table (card-toss keyframe) — not a
 //    chip movement, not part of this model.
 //
 // flex: true adds flex-1 min-w-0 so the table expands inside BotPractice's flex row.
