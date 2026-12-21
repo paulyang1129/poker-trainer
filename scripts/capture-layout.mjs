@@ -31,6 +31,18 @@ const BOT_COUNTS = [1, 3, 5];
 const problems = [];
 const browser = await chromium.launch();
 
+// Saves a PNG for the artifact, and also prints a small JPEG as base64 into
+// the job log (lines starting "@@IMG name part/total"), so the screenshots can
+// be read from the log when artifact downloads aren't reachable.
+async function shot(page, name) {
+  await page.screenshot({ path: path.join(OUT, name), fullPage: true });
+  const jpg = await page.screenshot({ type: 'jpeg', quality: 55, fullPage: true });
+  const b64 = jpg.toString('base64');
+  const CH = 6000;
+  const n = Math.ceil(b64.length / CH);
+  for (let i = 0; i < n; i++) console.log(`@@IMG ${name.replace(/\.png$/, '.jpg')} ${i + 1}/${n} ${b64.slice(i * CH, (i + 1) * CH)}`);
+}
+
 async function freshPage(vp) {
   const ctx  = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
   const page = await ctx.newPage();
@@ -59,7 +71,7 @@ for (const vp of VIEWPORTS) {
       await fold.waitFor({ state: 'visible', timeout: 20_000 });
       await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
       await page.waitForTimeout(900); // let chip-post / deal animations settle
-      await page.screenshot({ path: path.join(OUT, `${label}.png`), fullPage: true });
+      await shot(page, `${label}.png`);
 
       const m = await page.evaluate(() => {
         const r = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
@@ -85,11 +97,11 @@ for (const vp of VIEWPORTS) {
       if (vp.name === 'desktop' && n === 5) {
         await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Raise' }).click();
         await page.waitForTimeout(400);
-        await page.screenshot({ path: path.join(OUT, `${label}-raise-menu.png`), fullPage: true });
+        await shot(page, `${label}-raise-menu.png`);
       }
     } catch (e) {
       problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
-      await page.screenshot({ path: path.join(OUT, `${label}-error.png`), fullPage: true }).catch(() => {});
+      await shot(page, `${label}-error.png`).catch(() => {});
     }
     await ctx.close();
   }
@@ -100,7 +112,7 @@ for (const vp of VIEWPORTS) {
     await page.locator('button', { hasText: 'Trainer' }).click();
     await page.locator('button', { hasText: 'Deal Hand' }).click();
     await page.waitForTimeout(1500);
-    await page.screenshot({ path: path.join(OUT, `${vp.name}-trainer.png`), fullPage: true });
+    await shot(page, `${vp.name}-trainer.png`);
   } catch (e) {
     problems.push(`${vp.name}-trainer: could not capture (${e.message.split('\n')[0]})`);
   }

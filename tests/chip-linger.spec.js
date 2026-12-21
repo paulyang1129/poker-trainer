@@ -896,12 +896,14 @@ test('T — street transition: collect ghost matches static pile, one per seat, 
   const staticWidthPx = await chipStackWidthPx(page.locator(`[data-testid="bet-chip-${bettingBotIds[0]}"]`));
   expect(staticWidthPx, 'T: static bet-chip pile must render a chip SVG').not.toBeNull();
 
-  await doCall(page); // player calls the outstanding bet -> street should advance
+  // Hand 1: player is BTN, so after the player's call the SB completes and the BB
+  // checks its option (seat order) before the street advances.
+  await doCall(page); // player calls the outstanding bet -> SB/BB act -> street advances
 
   // (a) One collect ghost per betting seat, including the player (playerStreetBet was
-  // just bumped by this call) — checked as early as possible after the click.
+  // just bumped by this call) — checked as soon as the blinds have acted.
   const ghostLocator = page.locator('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right');
-  await expect(ghostLocator).toHaveCount(bettingBotIds.length + 1, { timeout: 300 });
+  await expect(ghostLocator).toHaveCount(bettingBotIds.length + 1, { timeout: 2_000 });
 
   // (b) Ghost size matches the static pile's size (same ChipStack size prop).
   const ghostWidthPx = await chipStackWidthPx(ghostLocator.first());

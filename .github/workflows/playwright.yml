@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, staging]
   workflow_dispatch:
+    inputs:
+      grep:
+        description: 'Only run tests whose title matches this (blank = all)'
+        required: false
+        default: ''
 
 jobs:
   e2e:
@@ -27,7 +32,11 @@ jobs:
         run: npm run test:unit
 
       - name: Playwright suite
-        run: npx playwright test --reporter=list,html
+        # 2 workers: the hosted runner has few cores, and the pre-action and
+        # @realtime tests are sensitive to CPU contention (see playwright.config.js).
+        run: npx playwright test --workers=2 --reporter=list,html ${GREP:+--grep "$GREP"}
+        env:
+          GREP: ${{ github.event.inputs.grep }}
         continue-on-error: true
         id: suite
 

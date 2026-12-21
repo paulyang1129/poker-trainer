@@ -275,15 +275,15 @@ test('05 · minimum raise is enforced by RaiseMenu', async ({ page }) => {
   const facingBet = oppSB > playerSB;
   const lastIncr  = facingBet ? (playerSB < BIG_BLIND ? oppSB : oppSB - playerSB) : BIG_BLIND;
   const expectedMin = Math.min(oppSB + Math.max(lastIncr, BIG_BLIND), maxTotal);
-  const expectedExtra = expectedMin - playerSB;
+  // RaiseMenu shows "raise to" totals (the amount the player's bet becomes).
   const minLabel = await page.locator('[data-testid="raise-min"]').textContent();
   const actualMin = parseAmt(minLabel);
   console.log(`\n05 · Minimum raise enforced`);
-  console.log(`  EXPECTED min extra: $${expectedExtra.toLocaleString()}  (oppSB=${oppSB}, playerSB=${playerSB})`);
-  console.log(`  ACTUAL   min extra: $${actualMin.toLocaleString()}`);
-  console.log(`  ${actualMin === expectedExtra ? 'PASS ✓' : 'FAIL ✗'}`);
+  console.log(`  EXPECTED min raise-to: $${expectedMin.toLocaleString()}  (oppSB=${oppSB}, playerSB=${playerSB})`);
+  console.log(`  ACTUAL   min raise-to: $${actualMin.toLocaleString()}`);
+  console.log(`  ${actualMin === expectedMin ? 'PASS ✓' : 'FAIL ✗'}`);
   await page.locator('.raise-popup button[aria-label="Cancel raise"]').click({ timeout: 2_000 }).catch(() => {});
-  expect(actualMin, 'RaiseMenu must display correct minimum raise').toBe(expectedExtra);
+  expect(actualMin, 'RaiseMenu must display correct minimum raise-to total').toBe(expectedMin);
 });
 
 test('06 · BB option: player can check or raise when toCall = 0 preflop', async ({ page }) => {
@@ -355,8 +355,9 @@ test('07 · bot all-in for less than min-raise: only call available', async ({ p
 
 test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ page }) => {
   // Force the bot to raise preflop to a known amount via test hook.
-  // dealerIdx starts at 0 → player is SB (500), bot is BB → bot gets voluntary action
-  // and the hook fires in getOppAction, raising to FORCED_RAISE.
+  // dealerIdx starts at 0 → player is BTN/SB (500) and acts first heads-up.
+  // The player limps; the bot (BB) then uses its option and the hook raises to
+  // FORCED_RAISE, which puts the action back on the player.
   const FORCED_RAISE = 3 * BIG_BLIND; // 3000
 
   await page.addInitScript(() => {
@@ -366,6 +367,11 @@ test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ pag
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
+  await waitForMyTurn(page);
+  const st0 = await gs(page);
+  expect(st0.tableBet, 'SB acts first heads-up, before the BB has acted').toBe(BIG_BLIND);
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
+  await waitFor(page, () => window.__POKER_STATE__?.tableBet === 3000 && !window.__POKER_STATE__?.botActing, 10_000);
   await waitForMyTurn(page);
   const st = await gs(page);
 
@@ -378,25 +384,25 @@ test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ pag
   await expect(page.locator('.raise-popup')).toBeVisible({ timeout: 3_000 });
 
   const oppSB    = st.tableBet;        // 3000
-  const playerSB = st.playerStreetBet; // 500 (player posted SB on hand 1)
+  const playerSB = st.playerStreetBet; // 1000 (player limped from the SB)
   // lastIncrement formula mirrors RaiseMenu exactly
   const lastIncr = playerSB < BIG_BLIND ? oppSB : oppSB - playerSB;
   const maxTotal = st.playerChips + playerSB;
   const expectedMinTotal = Math.min(oppSB + Math.max(lastIncr, BIG_BLIND), maxTotal);
-  const expectedExtra    = expectedMinTotal - playerSB;
-
-  const minLabel    = await page.locator('[data-testid="raise-min"]').textContent();
-  const actualExtra = parseAmt(minLabel);
+  // RaiseMenu shows "raise to" totals.
+  const minLabel  = await page.locator('[data-testid="raise-min"]').textContent();
+  const actualMin = parseAmt(minLabel);
 
   console.log(`\n08 · Re-raise minimum (forced bot raise to $${FORCED_RAISE.toLocaleString()})`);
   console.log(`  oppSB=${oppSB}  playerSB=${playerSB}  lastIncr=${lastIncr}`);
-  console.log(`  EXPECTED min extra: $${expectedExtra.toLocaleString()}`);
-  console.log(`  ACTUAL   min extra: $${actualExtra.toLocaleString()}`);
-  console.log(`  ${actualExtra === expectedExtra ? 'PASS ✓' : 'FAIL ✗'}`);
+  console.log(`  EXPECTED min raise-to: $${expectedMinTotal.toLocaleString()}`);
+  console.log(`  ACTUAL   min raise-to: $${actualMin.toLocaleString()}`);
+  console.log(`  ${actualMin === expectedMinTotal ? 'PASS ✓' : 'FAIL ✗'}`);
 
   // Cancel best-effort — test assertion is already captured above
   await page.locator('.raise-popup button[aria-label="Cancel raise"]').click({ timeout: 2_000 }).catch(() => {});
-  expect(actualExtra, 'Re-raise minimum must equal lastIncr + tableBet').toBe(expectedExtra);
+  expect(actualMin, 'Re-raise minimum must equal tableBet + last raise increment').toBe(expectedMinTotal);
+  expect(expectedMinTotal, 'BB raised 1000 → 3000, so the min re-raise is to 5000').toBe(5000);
 });
 
 // ══════════════════════════════════════════════════════════════════════════════

@@ -175,8 +175,9 @@ test('BC-02 · HU postflop: when player is BTN, bot has already acted at flop st
 
 test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not 3-bet range (~15%)', async ({ page }) => {
   // Fast-path overrides: decision (raise/call) is card-based, not timing-based.
-  // 100 hands × ~50ms each ≈ 5s → ample headroom in 30s.
-  test.setTimeout(30_000);
+  // Each hand still runs the fold and pot animations (~0.5s on a CI runner),
+  // so 100 hands need about a minute.
+  test.setTimeout(90_000);
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
     window.__POKER_TEST_OVERRIDES__ = {
