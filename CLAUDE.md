@@ -108,7 +108,7 @@ tests/
 
 scripts/
 ├── ci/                     # Used by GitHub Actions: capture-layout.mjs (screenshots), soak.mjs (random hands), chip-probe.mjs (stray chips)
-└── dev/                    # One-off debugging tools, not run by CI (some hit the live site)
+└── dev/                    # sim-bots.mjs: prints bot stats from simulated hands (not run by CI)
 
 android/, ios/, capacitor.config.json   # Capacitor native shells (see docs/mobile.md)
 docs/mobile.md                          # Plan for shipping to iOS/Android

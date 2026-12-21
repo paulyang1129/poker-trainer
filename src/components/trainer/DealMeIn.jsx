@@ -21,6 +21,8 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand } from '../../platform/storage';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
+import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, slowWinMoment } from '../../ui/winMoment';
+import WinBanner from '../shared/WinBanner';
 
 // The opponent has no fixed play-style label: it's a blend of traits with
 // moods and reads on you (src/engine/botBrain), so its look gives nothing away.
@@ -293,6 +295,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [showingOutcome, setShowingOutcome]     = useState(false);
   const [handEndPhase, setHandEndPhase]         = useState(null);
   const [chipFlash, setChipFlash]               = useState(null);
+  const [winBanner, setWinBanner]               = useState(null); // { handName, amount } during a showdown win
   const [isAllInRunout, setIsAllInRunout]       = useState(false);
   // Pre-action queue: player can select their next action while opponent is thinking.
   const [preAction, setPreAction]               = useState(null); // 'fold' | 'checkCall' | 'raise' | null
@@ -427,7 +430,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     if (showWinAnim) {
       // On fold: skip the 480ms collect wait and go straight to the pot-win arc.
       // On showdown: wait for bets to finish collecting first.
-      const collectDelay = playerFolded ? 0 : 480;
+      // A showdown win gets a moment: the cards stay up with the pot in the middle,
+      // a banner names the hand, then the pot travels more slowly to the player.
+      const bigWin = outcome === 'win' && slowWinMoment();
+      if (bigWin) {
+        const handName = evaluateBestHand([...game.holeCards, ...game.board])?.name || '';
+        setWinBanner({ handName, amount: currentPot });
+      }
+      const collectDelay = (playerFolded ? 0 : 480) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
       setTimeout(() => {
         if (!live()) return;
         // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
@@ -435,7 +445,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         // and crashed the table on every win.
         setPotWinAnim([{
           id: Date.now(),
-          animClass: toPlayer ? 'chip-fly-pot-player' : 'chip-fly-pot-opp',
+          animClass: toPlayer ? (bigWin ? 'chip-fly-pot-player chip-fly-slow' : 'chip-fly-pot-player') : 'chip-fly-pot-opp',
           seatId: toPlayer ? 'player' : 'opp',
           to: toPlayer ? '[data-testid="chip-player"]' : '[data-testid="chip-opp"]',
           amount: currentPot,
@@ -452,11 +462,12 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             if (!live()) return;
             setPot(0);
             setPotWinAnim(null);
+            setWinBanner(null);
             setOutgoingBets(null);
             setShowingOutcome(false);
             setPhase('showdown');
           }, 380);
-        }, 800); // arc duration = --dur-chip
+        }, bigWin ? WIN_FLIGHT_MS : 800); // arc duration = --dur-chip (slower on a showdown win)
       }, collectDelay);
     } else {
       setPot(0);
@@ -609,6 +620,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setShowingOutcome(false);
     setHandEndPhase(null);
     setChipFlash(null);
+    setWinBanner(null);
     setIsAllInRunout(false);
     setPreAction(null);
     setPreActionCallCost(0);
@@ -643,7 +655,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
     getOpp().playerAction(phase, action === 'call' && toCall === 0 ? 'check' : action, newPSB);
 
-    const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
+    const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall, tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB });
     const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
     const newDec   = [...decisions, decision];
     setDecisions(newDec);
@@ -737,7 +749,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     }
 
     const facedCall = Math.max(0, oppSB - playerSB);
-    const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall });
+    const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
     const newDec    = [...decisions, decision];
     setDecisions(newDec);
@@ -793,6 +805,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setShowingOutcome(false);
     setHandEndPhase(null);
     setChipFlash(null);
+    setWinBanner(null);
     setIsAllInRunout(false);
     setPreAction(null);
     setPreActionCallCost(0);
@@ -949,12 +962,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
       {/* Oval poker table */}
       <PokerTable
-        pot={collectedPot > 0 ? collectedPot : 0}
+        // The pot empties as the winnings leave it: the pot-win chip carries it away.
+        pot={collectedPot > 0 && !potWinAnim?.length ? collectedPot : 0}
         playerBetAnim={playerBetAnim}
         oppBetAnim={oppBetAnim}
         potWinAnim={potWinAnim}
         collectPulseId={outgoingBets?.id ?? null}
       >
+        <WinBanner win={winBanner} />
         {/* Opponent bet — suppressed while its own bet-fly or the collect ghost is in
             flight, so the static pile never coexists with either (matches BotPractice's
             guard; DealMeIn's setOppSB can already reflect the new total, via handleRaise,

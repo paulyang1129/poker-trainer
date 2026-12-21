@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import SizingTip from '../shared/SizingTip';
 import Card from '../shared/Card';
 import { loadHandHistory, clearHandHistory } from '../../platform/storage';
 import { fmt } from '../../engine/constants';
@@ -81,6 +82,7 @@ function GradeBadge({ grade }) {
         <span data-testid="grade-why" className="basis-full text-xs text-gray-300 leading-relaxed pl-1">
           {better ? <><span className="font-semibold text-white">Better: {better}.</span> </> : grade.isCorrect ? <span className="font-semibold text-white">Good decision. </span> : null}
           {grade.why || (!better && !grade.isCorrect ? 'No explanation was saved for this hand.' : '')}
+          <SizingTip sizing={grade.sizing} className="mt-1" />
         </span>
       )}
     </>

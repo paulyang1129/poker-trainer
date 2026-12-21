@@ -1,6 +1,7 @@
 // Decision grading and feedback for the Deal Me In trainer — evaluates player choices each street.
 import { evaluateBestHand } from './handEvaluator.js';
 import { cardStr, fmt, BIG_BLIND } from './gtoLogic.js';
+import { suggestBetSize, judgeBetSize } from './betSizing.js';
 
 const RV = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
 const RL = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };
@@ -315,6 +316,23 @@ export function evaluateDecision(street, action, holeCards, board, position, ctx
   return evalPostflop(street, action, holeCards, board, position, ctx);
 }
 
+// Bet-sizing advice for a decision: shown when a bet or raise was the best play, or
+// the player raised where raising was one of the right plays. ctx.tableBet is the highest bet on the
+// street before acting (defaults to toCall), ctx.raiseTo the player's raise-to total,
+// ctx.stack the player's chips behind. Returns { to, label, why, yours? } or null.
+function sizingAdvice(street, action, correctActions, ctx, spot) {
+  if (!(correctActions[0] === 'raise' || (action === 'raise' && correctActions.includes('raise')))) return null;
+  const s = suggestBetSize({
+    street, pot: ctx.pot ?? 0,
+    tableBet: ctx.tableBet ?? ctx.toCall ?? 0,
+    stack: ctx.stack ?? Infinity,
+    ...spot,
+  });
+  if (!s) return null;
+  const yours = action === 'raise' && ctx.raiseTo > 0 ? judgeBetSize(ctx.raiseTo, s) : null;
+  return { ...s, verb: (ctx.tableBet ?? ctx.toCall ?? 0) > 0 || street === 'preflop' ? 'Raise' : 'Bet', yours };
+}
+
 // When there's nothing to call, folding is never right (checking is free) and
 // "call" means the same as "check". Rewrites a correct-actions list for that spot.
 function freeCheckActions(actions) {
@@ -402,7 +420,8 @@ function evalPreflop(action, holeCards, position, ctx = {}) {
           ? `Never fold when you can check for free — check and see the flop.`
           : `${desc} is too weak to raise — check and see the free flop.`)
     : preflopShortFeedback(action, isCorrect, tier, desc, eq);
-  return { isCorrect, correctActions, feedback: fb, handInfo: { name: desc, score: null, tier }, evDelta, rating, shortFeedback };
+  const sizing = sizingAdvice('preflop', action, correctActions, ctx, { inPosition: inPos });
+  return { isCorrect, correctActions, feedback: fb, handInfo: { name: desc, score: null, tier }, evDelta, rating, shortFeedback, sizing };
 }
 
 function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
@@ -733,5 +752,6 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
   const evDelta       = postflopEVDelta(action, correctActions, score, equity, pot, toCall);
   const rating        = getRating(evDelta);
   const shortFeedback = postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handResult?.name || 'your hand');
-  return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, evDelta, rating, shortFeedback };
+  const sizing = sizingAdvice(street, action, correctActions, ctx, { inPosition: inPos, score, isWet, drawEq });
+  return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, evDelta, rating, shortFeedback, sizing };
 }
