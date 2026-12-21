@@ -1,0 +1,113 @@
+// Play with friends: a host and two friends at one table, in three tabs of one
+// browser. ?net=local swaps the internet connection (Supabase Realtime) for a
+// BroadcastChannel between tabs, so these tests need no outside service.
+import { test, expect } from '@playwright/test';
+
+async function hostTable(page, name = 'Paul') {
+  await page.goto('/?net=local');
+  await page.getByRole('button', { name: 'Friends', exact: true }).click();
+  await page.getByTestId('friends-name').fill(name);
+  await page.getByTestId('friends-host-btn').click();
+  const code = (await page.getByTestId('friends-table-code').textContent()).trim();
+  expect(code).toMatch(/^[A-Z2-9]{5}$/);
+  return code;
+}
+
+async function joinTable(page, code, name, seat) {
+  await page.goto(`/?net=local&table=${code}`);
+  await expect(page.getByTestId('friends-lobby')).toContainText(`You're invited to table ${code}`);
+  await page.getByTestId('friends-name').fill(name);
+  await page.getByTestId('friends-join-btn').click();
+  await expect(page.getByTestId('friends-table-code')).toHaveText(code);
+  await page.getByTestId(`friends-sit-${seat}`).click();
+  await expect(page.getByTestId(`friends-seat-${seat}`)).toContainText(`${name} (you)`);
+}
+
+// Whoever has action buttons checks or calls, until the hand's result shows.
+async function checkDown(pages) {
+  for (let step = 0; step < 40; step++) {
+    const status = await pages[0].getByTestId('friends-status').textContent();
+    if (/wins? /.test(status)) return status;
+    let acted = false;
+    for (const p of pages) {
+      const check = p.getByTestId('friends-check');
+      const call = p.getByTestId('friends-call');
+      // The turn can move on between the look and the click (the turn clock), so a
+      // click that can't land in 2s just means "look again", not a hang.
+      const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, () => false);
+      if (await check.isVisible()) { acted = await tap(check); break; }
+      if (await call.isVisible()) { acted = await tap(call); break; }
+    }
+    if (!acted) await pages[0].waitForTimeout(150);
+  }
+  throw new Error('hand did not finish');
+}
+
+test('FR-01 host opens a table; friends join by link, sit and play a hand to showdown', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  const jo = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await joinTable(jo, code, 'Jo', 4);
+
+  // Everyone sees all three players.
+  for (const p of [page, sam, jo]) {
+    await expect(p.getByTestId('friends-seat-0')).toContainText('Paul');
+    await expect(p.getByTestId('friends-seat-2')).toContainText('Sam');
+    await expect(p.getByTestId('friends-seat-4')).toContainText('Jo');
+  }
+  // Only the host can deal.
+  await expect(sam.getByTestId('friends-deal')).toHaveCount(0);
+  await page.getByTestId('friends-deal').click();
+
+  // Each player sees two cards of their own.
+  for (const p of [page, sam, jo]) await expect(p.getByTestId('friends-my-cards').locator('> *')).toHaveCount(2);
+  // First hand: Paul is the button and acts first three-handed.
+  await expect(page.getByTestId('friends-status')).toContainText('Your turn');
+  await expect(sam.getByTestId('friends-status')).toContainText('Waiting for Paul');
+
+  const result = await checkDown([page, sam, jo]);
+  expect(result).toMatch(/wins? [\d,]+/);
+  await expect(page.getByTestId('friends-board').locator('> *')).toHaveCount(5);
+  await expect(sam.getByTestId('friends-board').locator('> *')).toHaveCount(5);
+  // The next hand deals by itself.
+  await expect(page.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 15_000 });
+});
+
+test('FR-02 a raise, a fold and a call move the chips the same on every screen', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 3);
+  await page.getByTestId('friends-deal').click();
+  // Heads-up: the button (Paul) is the small blind and acts first.
+  await expect(page.getByTestId('friends-status')).toContainText('Your turn');
+  await page.getByTestId('friends-raise').click();
+  await page.getByTestId('friends-raise-panel').getByRole('button', { name: 'Pot', exact: true }).click();
+  await expect(page.getByTestId('friends-raise-confirm')).toHaveText('Raise to 300');
+  await page.getByTestId('friends-raise-confirm').click();
+  await expect(sam.getByTestId('friends-call')).toHaveText('Call 200');
+  await sam.getByTestId('friends-fold').click();
+  await expect(page.getByTestId('friends-status')).toContainText('You win 400');
+  await expect(sam.getByTestId('friends-status')).toContainText('Paul wins 400');
+  await expect(page.getByTestId('friends-seat-0')).toContainText('10,100');
+  await expect(sam.getByTestId('friends-seat-3')).toContainText('9,900');
+});
+
+test('FR-03 a wrong code says so; leaving the table frees the seat', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  await sam.goto('/?net=local');
+  await sam.getByRole('button', { name: 'Friends', exact: true }).click();
+  await sam.getByTestId('friends-join-code').fill('ZZZZZ');
+  await sam.getByTestId('friends-join-btn').click();
+  await expect(sam.getByTestId('friends-toast')).toContainText('No open table has that code');
+  await joinTable(sam, code, 'Sam', 1);
+  await sam.getByTestId('friends-leave').click();
+  await expect(sam.getByTestId('friends-lobby')).toBeVisible();
+  await expect(page.getByTestId('friends-sit-1')).toHaveCount(0);
+  await expect(page.getByTestId('friends-seat-1')).toHaveCount(0);
+  // Closing the table tells the guests.
+  await joinTable(sam, code, 'Sam', 2);
+  await page.getByTestId('friends-leave').click();
+  await expect(sam.getByTestId('friends-closed')).toContainText('The host closed the table.');
+});

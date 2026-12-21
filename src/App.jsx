@@ -4,6 +4,7 @@ import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
 import DealMeIn, { PLAYER_AVATARS, SeatAvatar } from './components/trainer/DealMeIn';
 import BotPractice from './components/botpractice/BotPractice';
+import FriendsTable from './components/friends/FriendsTable';
 import { evaluateBestHand } from './engine/handEvaluator';
 import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref } from './platform/storage';
 
@@ -32,7 +33,11 @@ const TABS = [
   { id: 'evaluator', label: 'Evaluator' },
   { id: 'trainer',   label: 'Trainer' },
   { id: 'bots',      label: 'Bots' },
+  { id: 'friends',   label: 'Friends' },
 ];
+
+// An invite link (?table=CODE) opens straight onto the Friends tab.
+const invitedToTable = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('table');
 
 function fmtGC(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -164,7 +169,7 @@ function HandEvaluator() {
 // ── Root App ─────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [tab, setTab] = useState(() => loadPref('poker-trainer-tab', 'trainer'));
+  const [tab, setTab] = useState(() => (invitedToTable() ? 'friends' : loadPref('poker-trainer-tab', 'trainer')));
   const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
   const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
@@ -212,6 +217,7 @@ export default function App() {
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
   const [liveBots, setLiveBots] = useState(false);
+  const [liveFriends, setLiveFriends] = useState(false);
 
   const handleTabChange = (id) => {
     if (id === tab) return;
@@ -303,7 +309,7 @@ export default function App() {
                   className="relative rounded-full font-semibold transition-all duration-150 active:scale-95"
                   style={{
                     fontSize: 11,
-                    padding: '5px clamp(7px, 2vw, 11px)',
+                    padding: '5px clamp(6px, 1.6vw, 8px)', // four tabs: tighter so the wordmark still fits
                     background: tab === id ? '#e03030' : 'transparent',
                     color: tab === id ? '#fff' : '#555',
                     letterSpacing: '0.02em',
@@ -311,7 +317,7 @@ export default function App() {
                   }}
                 >
                   {label}
-                  {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer)) && (
+                  {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
                     <span
                       data-testid={`tab-live-${id}`}
                       aria-label="hand in progress"
@@ -518,13 +524,18 @@ export default function App() {
             <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} />
           </div>
         )}
+        {visited.friends && (
+          <div data-mode="friends" hidden={tab !== 'friends'} className="space-y-4">
+            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} onHandActiveChange={setLiveFriends} />
+          </div>
+        )}
       </main>
 
       {/* Phone tab bar: thumb reach, and it frees the top bar for the chip count. */}
       {isPhone && <nav
         data-testid="bottom-tabs"
         aria-label="Modes"
-        className="bottom-tabs fixed bottom-0 inset-x-0 z-40 grid grid-cols-3"
+        className="bottom-tabs fixed bottom-0 inset-x-0 z-40 grid grid-cols-4"
       >
         {TABS.map(({ id, label }) => (
           <button
@@ -536,7 +547,7 @@ export default function App() {
           >
             <TabIcon id={id} active={tab === id} />
             {label}
-            {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer)) && (
+            {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
               <span aria-label="hand in progress" className="absolute rounded-full"
                 style={{ top: 8, left: 'calc(50% + 10px)', width: 7, height: 7, background: '#f5c518' }} />
             )}
@@ -547,12 +558,15 @@ export default function App() {
   );
 }
 
-// Bottom-tab icons: a magnifier over a card (Evaluator), a target (Trainer), a table (Bots).
+// Bottom-tab icons: a magnifier over a card (Evaluator), a target (Trainer), a table (Bots), two people (Friends).
 function TabIcon({ id, active }) {
   const c = active ? '#e03030' : 'currentColor';
   const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
   if (id === 'evaluator') return (
     <svg {...common}><rect x="4" y="3" width="11" height="15" rx="2" /><circle cx="15.5" cy="15.5" r="3.5" /><path d="M18 18l3 3" /></svg>
+  );
+  if (id === 'friends') return (
+    <svg {...common}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><circle cx="17" cy="9" r="2.5" /><path d="M17 14c2.7 0 4.5 1.9 4.5 4.5" /></svg>
   );
   if (id === 'trainer') return (
     <svg {...common}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="0.5" fill={c} /></svg>

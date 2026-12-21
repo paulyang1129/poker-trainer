@@ -1,0 +1,250 @@
+/**
+ * friend-table.test.mjs — the Play with friends table rules (src/engine/friendTable.js).
+ *
+ * Checks turn order, blinds, minimum raises, side pots, leaving mid-hand, what
+ * each player is allowed to see, and that chips are never created or lost over
+ * thousands of random hands with random seat counts and random actions.
+ *
+ * Run: node tests/unit/friend-table.test.mjs
+ */
+import assert from 'node:assert/strict';
+import {
+  createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
+  totalChips, rebuy, canStartHand, setAway, TableError,
+} from '../../src/engine/friendTable.js';
+
+let passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log(`  ✓ ${name}`); }
+  catch (e) { console.error(`  ✗ ${name}\n${e.stack}`); process.exit(1); }
+}
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
+}
+
+function table(n, opts = {}) {
+  let t = createFriendTable({ bigBlind: 100, startingStack: 10_000, ...opts });
+  const seats = opts.seats || [...Array(n).keys()];
+  seats.forEach((seat, i) => { t = sitDown(t, seat, { playerId: `p${i}`, name: `P${i}` }); });
+  return t;
+}
+const idAt = (t, seat) => t.seats[seat].playerId;
+const toActId = (t) => idAt(t, t.hand.toAct);
+
+test('sitting down: one seat each, no taken seats', () => {
+  let t = table(2);
+  assert.throws(() => sitDown(t, 0, { playerId: 'x' }), TableError);
+  assert.throws(() => sitDown(t, 3, { playerId: 'p0' }), TableError);
+  t = sitDown(t, 3, { playerId: 'x', name: 'Xavier the very long named' });
+  assert.equal(t.seats[3].name.length <= 16, true);
+  assert.equal(t.seats[3].chips, 10_000);
+});
+
+test('three-handed preflop: blinds posted, UTG (the button) acts first, BB gets its option', () => {
+  let t = startHand(table(3), seeded(1));
+  const h = t.hand;
+  // First hand: button is seat 0, SB seat 1, BB seat 2.
+  assert.deepEqual([h.dealer, h.sb, h.bb], [0, 1, 2]);
+  assert.equal(t.seats[1].chips, 9_950);
+  assert.equal(t.seats[2].chips, 9_900);
+  assert.equal(h.toAct, 0);
+  t = act(t, 'p0', { type: 'call' });
+  assert.equal(t.hand.toAct, 1);
+  t = act(t, 'p1', { type: 'call' });
+  assert.equal(t.hand.toAct, 2, 'big blind still has the option');
+  assert.equal(t.hand.street, 'preflop');
+  t = act(t, 'p2', { type: 'check' });
+  assert.equal(t.hand.street, 'flop');
+  assert.equal(t.hand.pot, 300);
+  assert.equal(t.hand.toAct, 1, 'postflop the small blind acts first');
+});
+
+test('heads-up: the button posts the small blind and acts first preflop, last postflop', () => {
+  let t = startHand(table(2), seeded(2));
+  assert.equal(t.hand.dealer, t.hand.sb);
+  assert.equal(t.hand.toAct, t.hand.dealer);
+  t = act(t, toActId(t), { type: 'call' });
+  t = act(t, toActId(t), { type: 'check' });
+  assert.equal(t.hand.street, 'flop');
+  assert.equal(t.hand.toAct, t.hand.bb);
+});
+
+test('it is only your turn when it is your turn; checks need nothing to call', () => {
+  let t = startHand(table(3), seeded(3));
+  assert.throws(() => act(t, 'p1', { type: 'call' }), /not your turn/);
+  assert.throws(() => act(t, 'p0', { type: 'check' }), /to call/);
+});
+
+test('minimum raise: preflop at least 200, a re-raise at least the last raise size', () => {
+  let t = startHand(table(3), seeded(4));
+  assert.equal(legalActions(t, 0).minTarget, 200);
+  assert.throws(() => act(t, 'p0', { type: 'raise', amount: 150 }), /smallest/);
+  t = act(t, 'p0', { type: 'raise', amount: 400 });  // raise of 300
+  assert.equal(legalActions(t, 1).minTarget, 700);
+  t = act(t, 'p1', { type: 'raise', amount: 700 });
+  assert.equal(t.hand.tableBet, 700);
+  assert.equal(t.hand.toAct, 2);
+  t = act(t, 'p2', { type: 'fold' });
+  assert.equal(t.hand.toAct, 0, 'the first raiser must answer the re-raise');
+  t = act(t, 'p0', { type: 'call' });
+  assert.equal(t.hand.street, 'flop');
+  assert.equal(t.hand.pot, 700 + 700 + 100);
+});
+
+test('everyone folds to a bet: the bettor takes the pot, nothing is shown', () => {
+  let t = startHand(table(3), seeded(5));
+  t = act(t, 'p0', { type: 'raise', amount: 300 });
+  t = act(t, 'p1', { type: 'fold' });
+  t = act(t, 'p2', { type: 'fold' });
+  assert.equal(t.hand.result.showdown, false);
+  assert.deepEqual(t.hand.result.winners, [{ seat: 0, amount: 450, handName: null }]);
+  assert.deepEqual(t.hand.result.returned, []);
+  assert.equal(t.seats[0].chips, 10_150);
+  assert.deepEqual(t.hand.result.shown, {});
+  assert.equal(totalChips(t), 30_000);
+});
+
+test('all-in for less: side pot, board runs out, chips add up', () => {
+  let t = createFriendTable({ bigBlind: 100, startingStack: 10_000 });
+  t = sitDown(t, 0, { playerId: 'a' });
+  t = sitDown(t, 1, { playerId: 'b' });
+  t = sitDown(t, 2, { playerId: 'c' });
+  t.seats[0].chips = 1_000;  // short stack on the button
+  t = startHand(t, seeded(6));
+  t = act(t, 'a', { type: 'raise', amount: 99_999 }); // all-in 1,000
+  assert.equal(t.seats[0].chips, 0);
+  t = act(t, 'b', { type: 'raise', amount: 3_000 });
+  t = act(t, 'c', { type: 'call' });
+  assert.equal(t.hand.street, 'flop');
+  // b and c keep betting into a side pot a can't win.
+  t = act(t, toActId(t), { type: 'raise', amount: 2_000 });
+  t = act(t, toActId(t), { type: 'call' });
+  t = act(t, toActId(t), { type: 'check' });
+  t = act(t, toActId(t), { type: 'check' });
+  t = act(t, toActId(t), { type: 'check' });
+  t = act(t, toActId(t), { type: 'check' });
+  assert.ok(t.hand.result?.showdown);
+  assert.equal(totalChips(t), 21_000);
+  const aWon = t.hand.result.winners.find(w => w.seat === 0)?.amount || 0;
+  assert.ok(aWon <= 3_000, 'the short stack can only win the main pot');
+  const won = t.hand.result.winners.reduce((x, w) => x + w.amount, 0) + t.hand.result.returned.reduce((x, w) => x + w.amount, 0);
+  assert.equal(won, 1_000 + 3_000 * 2 + 2_000 * 2, 'every chip in the pot went somewhere');
+  assert.equal(Object.keys(t.hand.result.shown).length, 3);
+});
+
+test('players who are all-in skip their turn; when nobody can bet the board runs out', () => {
+  let t = table(2);
+  t = startHand(t, seeded(7));
+  t = act(t, toActId(t), { type: 'raise', amount: 10_000 });
+  t = act(t, toActId(t), { type: 'call' });
+  assert.ok(t.hand.result?.showdown);
+  assert.equal(t.hand.board.length, 5);
+  assert.equal(totalChips(t), 20_000);
+});
+
+test('views hide the deck and other players\' cards until showdown', () => {
+  let t = startHand(table(3), seeded(8));
+  const v1 = viewFor(t, 'p1');
+  assert.equal(v1.mySeat, 1);
+  assert.equal(v1.hand.players[1].hole.length, 2);
+  assert.equal(v1.hand.players[0].hole, null);
+  assert.equal(v1.hand.players[2].hole, null);
+  assert.equal(v1.hand.board.length, 0);
+  assert.equal(JSON.stringify(v1).includes('deck'), false);
+  assert.equal(v1.legal, null, 'not p1\'s turn');
+  assert.ok(viewFor(t, 'p0').legal, 'p0 to act');
+  const spectator = viewFor(t, 'nobody');
+  assert.equal(spectator.mySeat, -1);
+  assert.ok(Object.values(spectator.hand.players).every(p => p.hole === null));
+  // Play to showdown with checks and calls: every live hand is shown.
+  for (let k = 0; k < 20 && !t.hand.result; k++) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'call' });
+  }
+  const v2 = viewFor(t, 'nobody');
+  assert.equal(v2.hand.board.length, 5);
+  assert.ok(Object.values(v2.hand.players).every(p => p.hole?.length === 2));
+});
+
+test('leaving mid-hand folds you now and frees the seat after the hand', () => {
+  let t = startHand(table(3), seeded(9));
+  t = standUp(t, 'p1');           // not p1's turn
+  assert.equal(t.hand.players[1].folded, true);
+  assert.equal(t.seats[1].leaving, true);
+  assert.equal(t.hand.toAct, 0);
+  t = standUp(t, 'p0');           // p0's turn: the BB wins uncontested
+  assert.equal(t.hand.result.winners[0].seat, 2);
+  assert.equal(t.seats[0], null, 'the hand is over, so the seat is free at once');
+  t = sitDown(t, 4, { playerId: 'p9' });
+  t = startHand(t, seeded(10));
+  assert.equal(t.seats[0], null);
+  assert.equal(t.seats[1], null);
+  assert.deepEqual(Object.keys(t.hand.players).map(Number).sort(), [2, 4]);
+});
+
+test('the button moves to the next player with chips; busted players rebuy between hands', () => {
+  let t = table(3, { seats: [0, 2, 4] });
+  t = startHand(t, seeded(11));
+  assert.equal(t.hand.dealer, 0);
+  t = act(t, toActId(t), { type: 'fold' });
+  t = act(t, toActId(t), { type: 'fold' });
+  t = startHand(t, seeded(12));
+  assert.equal(t.hand.dealer, 2);
+  t.seats[4].chips = 0; t.hand.result = { winners: [], shown: {}, showdown: false };
+  t = rebuy(t, 'p2');
+  assert.equal(t.seats[4].chips, 10_000);
+  assert.throws(() => rebuy(t, 'p0'), /still have chips/);
+});
+
+test('one player alone cannot start a hand', () => {
+  let t = table(1);
+  assert.equal(canStartHand(t), false);
+  assert.throws(() => startHand(t), /two players/);
+});
+
+test('away players sit out the next hand', () => {
+  let t = table(3);
+  t = setAway(t, 'p1', true);
+  assert.equal(viewFor(t, 'p0').seats[1].away, true);
+  t = startHand(t, seeded(13));
+  assert.deepEqual(Object.keys(t.hand.players).map(Number), [0, 2]);
+  t = setAway(t, 'p2', true);
+  t = act(t, toActId(t), { type: 'fold' });
+  assert.equal(canStartHand(t), false, 'only one player left who is here');
+});
+
+test('5,000 random hands: chips conserved, every hand ends, turns are always legal', () => {
+  const rng = seeded(42);
+  for (let game = 0; game < 50; game++) {
+    const n = 2 + Math.floor(rng() * 5);
+    let t = table(n, { seats: [...Array(6).keys()].sort(() => rng() - 0.5).slice(0, n) });
+    t.seats.forEach(s => { if (s) s.chips = 200 + Math.floor(rng() * 20_000); });
+    let bank = totalChips(t);
+    for (let hand = 0; hand < 100; hand++) {
+      if (!canStartHand(t)) {
+        t.seats.forEach(s => { if (s && s.chips === 0) { s.chips = 10_000; bank += 10_000; } });
+      }
+      t = startHand(t, rng);
+      for (let steps = 0; !t.hand.result; steps++) {
+        assert.ok(steps < 200, 'hand never ended');
+        const seat = t.hand.toAct;
+        const legal = legalActions(t, seat);
+        assert.ok(legal, `no legal actions for seat ${seat}`);
+        const r = rng();
+        let action;
+        if (r < 0.15 && !legal.canCheck) action = { type: 'fold' };
+        else if (r < 0.35 && legal.canRaise) action = { type: 'raise', amount: legal.minTarget + Math.floor(rng() * (legal.maxTarget - legal.minTarget + 1)) };
+        else if (r < 0.4 && legal.canRaise) action = { type: 'raise', amount: legal.maxTarget };
+        else action = { type: legal.canCheck ? 'check' : 'call' };
+        t = act(t, idAt(t, seat), action);
+        assert.equal(totalChips(t), bank, 'chips changed mid-hand');
+      }
+      assert.equal(totalChips(t), bank, 'chips changed at the result');
+      assert.ok(t.seats.every(s => !s || s.chips >= 0));
+    }
+  }
+});
+
+console.log(`\nfriend-table: ${passed} passed`);
