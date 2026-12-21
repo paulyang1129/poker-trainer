@@ -346,8 +346,11 @@ export default function BotPractice({ onHandActiveChange }) {
       } else {
         setBotRevealStep(s => ({ ...s, idx: s.idx + 1 }));
       }
-    }, window.__POKER_TEST_OVERRIDES__?.botActionDelay
-      ?? (heroFoldedRef.current ? WATCH_ACTION_DELAY : BOT_ACTION_DELAY));
+    }, (() => {
+      const live = window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY;
+      // The play-out after a fold is never slower than its own pace.
+      return heroFoldedRef.current ? Math.min(live, WATCH_ACTION_DELAY) : live;
+    })());
     return () => clearTimeout(timer);
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 

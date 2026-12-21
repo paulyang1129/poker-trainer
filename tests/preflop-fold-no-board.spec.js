@@ -557,20 +557,25 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
 
     await injectPhaseLogger(page);
     const roll = i % 4;
+    // actAndWaitForResult stops the logger and returns its log; keep it (the
+    // check below used to read an already-stopped, empty log for these rolls).
+    let actLog = null;
 
     if (roll === 0) {
       // ── Fold preflop ──────────────────────────────────────────────────────
-      await actAndWaitForResult(page, () => doFold(page));
+      // With both bots still in, they play the hand out, so the board can come
+      // out after the fold; the check below allows exactly the streets dealt.
+      actLog = await actAndWaitForResult(page, () => doFold(page));
       stats.fold++;
 
     } else if (roll === 1) {
       // ── All-in shove: bots force-folded ──────────────────────────────────
-      await actAndWaitForResult(page, () => doAllIn(page));
+      actLog = await actAndWaitForResult(page, () => doAllIn(page));
       stats.allin++;
 
     } else if (roll === 2) {
       // ── Pot/2× raise: bots force-folded ─────────────────────────────────
-      await actAndWaitForResult(page, async () => {
+      actLog = await actAndWaitForResult(page, async () => {
         await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).last().click();
         const btn = page.locator('.raise-popup button')
           .filter({ hasText: /^(?!½).*(Pot|×|All In)/ }).first();
@@ -599,7 +604,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
 
       if (!canCall) {
         // No call/check available — fall back to fold
-        await actAndWaitForResult(page, () => doFold(page));
+        actLog = await actAndWaitForResult(page, () => doFold(page));
         stats.fold++;
       } else {
         await callBtn.click();
@@ -628,7 +633,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
       }
     }
 
-    const phaseLog = await stopPhaseLogger(page);
+    const phaseLog = actLog ?? await stopPhaseLogger(page);
     const hadFlop  = phaseLog.includes('flop');
     const hadTurn  = phaseLog.includes('turn');
     const hadRiver = phaseLog.includes('river');
@@ -647,7 +652,10 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
         `S8 iter ${i} (roll=3): folded on flop → 5 face-up (got ${faceUp})`,
       ).toBe(5);
     }
-    // (turn/river showdowns are possible but not asserted here — covered by S7)
+    // Never more board cards than the streets actually dealt.
+    const dealt = hadRiver ? 5 : hadTurn ? 4 : hadFlop ? 3 : 0;
+    expect(faceUp, `S8 iter ${i} (roll=${roll}): ≤ ${2 + dealt} face-up (log=${JSON.stringify(phaseLog)})`)
+      .toBeLessThanOrEqual(2 + dealt);
 
     checked++;
     await waitFor(page, () => {
