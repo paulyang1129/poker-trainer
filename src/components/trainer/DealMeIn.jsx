@@ -514,11 +514,19 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     const newP        = pChips - Math.min(playerBlind, pChips);
     const newO        = oChips - Math.min(oppBlind, oChips);
 
-    const oppAct = getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
+    // Heads-up the button (small blind) acts first preflop. When the player has
+    // the button the opponent has only posted the big blind and acts after the
+    // player: a raise gets its answer in handleRaise, and after a limp the big
+    // blind checks its option and the flop comes. Before, the big blind acted
+    // here at the deal, ahead of the player (its "Check" badge, or even a raise,
+    // showed before the player had acted).
+    const oppAct = playerPos === 'BTN' ? null : getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
     // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they
     // limp (call the BB), so we add the call difference to the pot.
     let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
-    if (oppAct.action === 'bet') {
+    if (!oppAct) {
+      finalOSB = Math.min(BIG_BLIND, oChips);
+    } else if (oppAct.action === 'bet') {
       const raiseAmt = Math.min(oppAct.amount, oChips); // cap to available chips
       const extra    = raiseAmt - oppBlind;
       finalOSB       = raiseAmt;
@@ -531,14 +539,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
       finalO   = newO - limpExtra;
     }
 
-    setOppGameCtx({ didRaisePreflop: oppAct.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
+    setOppGameCtx({ didRaisePreflop: oppAct?.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
     setPlayerChips(newP);
     setOppChips(finalO);
     setPot(finalPot);
     setPlayerSB(playerBlind);
     setOppSB(finalOSB);
     // An SB that completes to the big blind has called, not checked.
-    setOppAction(oppAct.action !== 'bet' && oppBlind === SMALL_BLIND ? { ...oppAct, action: 'call' } : oppAct);
+    setOppAction(!oppAct ? null
+      : oppAct.action !== 'bet' && oppBlind === SMALL_BLIND ? { ...oppAct, action: 'call' } : oppAct);
     setShowRaiseMenu(false);
     setHandOutcome(null);
     setChipDelta(0);
@@ -558,7 +567,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
 
-    if (oppAct.action === 'bet') triggerOppBet(oppAct.amount);
+    if (oppAct?.action === 'bet') triggerOppBet(oppAct.amount);
   };
 
   const handleAction = (action) => {
