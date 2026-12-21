@@ -1,4 +1,6 @@
-// localStorage persistence for session stats and chip counts.
+// All saved data lives here: session stats, the chip bank, hand history and
+// small preferences. Everything goes through localStorage today. A native build
+// can swap this one file for Capacitor Preferences without touching the screens.
 const KEY = 'poker-trainer-v1-stats';
 
 const defaults = () => ({
@@ -76,4 +78,45 @@ export function saveBotChips(player, source = 'other') {
     localStorage.setItem(BOT_CHIPS_KEY, JSON.stringify({ player }));
     window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, source } }));
   } catch {}
+}
+
+// ── Hand history (Bot Practice) ──────────────────────────────────────────────
+// Records are built by src/engine/handHistory.js.
+
+export const HISTORY_KEY = '__POKER_HAND_HISTORY__';
+const MAX_HANDS = 100;
+
+export function saveHandToHistory(record) {
+  try {
+    const raw     = localStorage.getItem(HISTORY_KEY);
+    const history = raw ? JSON.parse(raw) : [];
+    history.push(record);
+    // Evict oldest when over cap
+    const capped = history.length > MAX_HANDS
+      ? history.slice(history.length - MAX_HANDS)
+      : history;
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(capped));
+    window.dispatchEvent(new CustomEvent('poker-history-updated'));
+  } catch { /* quota or parse error — game continues unaffected */ }
+}
+
+export function loadHandHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch { return []; }
+}
+
+export function clearHandHistory() {
+  try { localStorage.removeItem(HISTORY_KEY); } catch {}
+}
+
+// ── Preferences (tab, player name and avatar, Trainer bot style) ─────────────
+
+export function loadPref(key, fallback = '') {
+  try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+}
+
+export function savePref(key, value) {
+  try { localStorage.setItem(key, value); } catch {}
 }

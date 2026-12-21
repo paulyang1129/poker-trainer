@@ -1,7 +1,7 @@
 /**
  * soak.mjs — plays many hands with random actions and reports anything wrong.
  *
- * Usage: node scripts/soak.mjs [outDir]   (dev server must be running on :5173)
+ * Usage: node scripts/ci/soak.mjs [outDir]   (dev server must be running on :5173)
  *
  * Bot Practice (uses the dev-only window.__POKER_STATE__):
  *   - chips are conserved: player stack + bot stacks + pot never changes within a

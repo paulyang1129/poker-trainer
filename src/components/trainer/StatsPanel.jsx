@@ -1,4 +1,4 @@
-import { resetStats } from '../../lib/storage';
+import { resetStats } from '../../platform/storage';
 
 const STREET_LABEL = { preflop: 'PREFLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER' };
 

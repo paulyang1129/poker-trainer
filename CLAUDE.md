@@ -37,11 +37,13 @@
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 
 ### Known Issues / TODOs
-- `src/lib/future/rangeData.js` exists but is unused — placeholder for a future range visualization feature
 - No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
 - No undo/rewind during a hand — each decision is final until the hand ends
 
 ### Test Suite Reliability (2026-08-06)
+GitHub Actions runs the whole suite on every pull request (`.github/workflows/playwright.yml`,
+Ubuntu runners on mains power), so the battery note below only matters for local runs.
+
 Full-suite Playwright runs **must be on AC power**. A 10x back-to-back run on battery
 (2026-08-02/03) showed cascading failures (0→43 of 102 tests) and run times up to 2.2h
 against a 4.5m baseline — a macOS battery-throttling signature, not test flakiness. 5/5
@@ -59,63 +61,42 @@ been on battery.
 ## File Structure
 
 ```
-scripts/                            # Dev/debug scripts — not part of the app bundle
-├── e2e-allin-production.mjs        # Smoke test against production URL
-├── test-hand-evaluator.mjs         # Unit: evaluateBestHand/compareHands correctness (48 assertions) — npm run test:unit
-├── test-sidepot-logic.mjs          # Unit: buildSidePots/findPotWinners correctness (35 assertions) — npm run test:unit
-├── test-sidepot.mjs                # Side-pot chip accounting verification
-├── verify-allin.mjs                # Local all-in edge-case verification
-└── walk-allin.mjs                  # Step-by-step all-in hand trace
-
 src/
-├── App.jsx                     # Root — tab switching between Evaluator and Trainer
-├── main.jsx                    # React entry point
-├── index.css                   # Design tokens, keyframe animations, Tailwind base
+├── App.jsx, main.jsx, index.css  # Root (tabs + Hand Evaluator screen), entry point, design tokens
 │
-├── components/
-│   ├── evaluator/
-│   │   ├── CardPicker.jsx      # Card selector grid
-│   │   ├── CardSlot.jsx        # Clickable slot for selecting a card
-│   │   ├── HandResult.jsx      # Hand ranking display
-│   │   └── StrengthMeter.jsx   # Equity tier visualization
-│   │
-│   ├── trainer/
-│   │   ├── DealMeIn.jsx        # Main game orchestrator — 1v1 vs AI bot
-│   │   ├── StreetIndicator.jsx # Preflop/Flop/Turn/River progress display
-│   │   ├── Scorecard.jsx       # Post-hand review with grade and EV delta
-│   │   ├── DecisionFeedback.jsx# Per-decision inline rating badge
-│   │   ├── RangeGrid.jsx       # GTO position/action overlay
-│   │   ├── StatsPanel.jsx      # Session stats and accuracy tracker
-│   │   └── GameOver.jsx        # End-of-session rebuy screen
-│   │
-│   ├── botpractice/
-│   │   └── BotPractice.jsx     # Multi-bot game mode (up to 4 bots)
-│   │
-│   └── shared/                 # Shared components used by both game modes
-│       ├── ActionButtons.jsx   # Fold/Check/Call/Raise buttons
-│       ├── Card.jsx            # Unified card — face-up or face-down (replaces PlayingCard + CardBack)
-│       ├── ChipStack.jsx       # Clay chip stack visualization (hideLabel prop supported)
-│       ├── PlayerSeat.jsx      # Player seat — hero / opp / top / side variants
-│       ├── PokerTable.jsx      # Shared oval table shell with chip animations
-│       └── RaiseMenu.jsx       # Raise amount selector
+├── engine/                 # Game rules and bots. Pure JS: no React, window or localStorage,
+│   │                       # so it runs in Node tests and can be reused by a native app.
+│   ├── handEvaluator.js    # Best-5-of-N hand ranking
+│   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
+│   ├── sidePots.js         # Side pots, uncalled bets, pot winners
+│   ├── gtoLogic.js         # Bot AI and styles, preflop ranges, deck, positions, fmt
+│   ├── decisionAnalyzer.js # Decision grading, EV delta, feedback text
+│   ├── ranges.js           # 13x13 range data for the range grid
+│   ├── handHistory.js      # Hand-history record model (saving is in platform/storage.js)
+│   ├── constants.js        # STREETS, blinds, STARTING_CHIPS, delays + re-exports from gtoLogic
+│   └── testOverrides.js    # The ONLY reader of window.__POKER_TEST_OVERRIDES__ (dev builds only)
 │
-└── lib/
-    ├── handEvaluator.js        # Best-5-of-N hand ranking algorithm
-    ├── gtoLogic.js             # Opponent AI, GTO ranges, deck utils, board texture
-    ├── decisionAnalyzer.js     # Decision grading, EV delta, feedback generation
-    ├── storage.js              # localStorage wrapper for stats and chip counts
-    │
-    ├── poker/                  # Barrel re-exports + shared constants (used by both game modes)
-    │   ├── gameState.js        # Re-exports from gtoLogic + STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY
-    │   └── theme.js            # Visual constants — TABLE, CHIP_GOLD, HERO_AVATAR, botAvatarStyle, CHIP_TEXT
-    │
-    └── future/
-        └── rangeData.js        # Unused placeholder for a future range visualization feature
+├── platform/
+│   └── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
+│
+├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry), theme.js
+│
+└── components/
+    ├── evaluator/          # Card picker, slots, hand result, strength meter
+    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + Scorecard, StatsPanel, RangeGrid...
+    ├── botpractice/        # BotPractice.jsx (1–5 bot table) + HandHistoryPanel
+    └── shared/             # Card, PlayerSeat, PokerTable, ActionButtons, RaiseMenu, ChipStack...
 
 tests/
-├── full-regression.spec.js     # 16-scenario Playwright regression suite
-├── fold-no-reveal.spec.js      # Regression: fold must not reveal undealt community cards
-└── verify-cosmetic.mjs         # Manual cosmetic-bug verification (6 UI-text/behavior checks) — node tests/verify-cosmetic.mjs, needs vite on :5174
+├── unit/                   # Node scripts (npm run test:unit); each *.test.mjs exits non-zero on failure
+└── e2e/                    # Playwright specs (npx playwright test); run against `npm run dev`
+
+scripts/
+├── ci/                     # Used by GitHub Actions: capture-layout.mjs (screenshots), soak.mjs (random hands)
+└── dev/                    # One-off debugging tools, not run by CI (some hit the live site)
+
+android/, ios/, capacitor.config.json   # Capacitor native shells (see docs/mobile.md)
+docs/mobile.md                          # Plan for shipping to iOS/Android
 ```
 
 ## Conventions
@@ -128,7 +109,7 @@ tests/
 ### Components
 - All functional components — no class components
 - Hooks used: `useState`, `useEffect`, `useMemo`, `useCallback`
-- No custom hooks — logic lives in component files or `lib/` utilities
+- No custom hooks yet — game flow still lives in DealMeIn.jsx / BotPractice.jsx; rules live in `src/engine/`
 - No global state (no Redux/Zustand/Context) — props passed down, callbacks invoked up
 
 ### Styling
@@ -138,8 +119,9 @@ tests/
 - No CSS modules
 
 ### Logic Organization
-- Poker rules and evaluation logic belong in `src/lib/`, not in components
-- `handEvaluator.js` — pure hand ranking (no side effects)
-- `gtoLogic.js` — opponent behavior, deck management, board analysis
-- `decisionAnalyzer.js` — grading and feedback (depends on handEvaluator + gtoLogic)
-- `storage.js` — all localStorage reads/writes go here
+- Poker rules, bot behavior and evaluation belong in `src/engine/`, not in components.
+  Engine files must not touch `window`, `document`, `localStorage` or React
+  (`tests/unit/engine-portable.test.mjs` enforces this). Use `.js` extensions on engine imports.
+- Test hooks: read overrides only through `testOverrides()`; it returns `{}` in production builds.
+- All saved data goes through `src/platform/storage.js` (one file to swap for native storage).
+- Pure visual math (seat positions, colors) goes in `src/ui/`.

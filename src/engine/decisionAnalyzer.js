@@ -1,6 +1,6 @@
 // Decision grading and feedback for the Deal Me In trainer — evaluates player choices each street.
-import { evaluateBestHand } from './handEvaluator';
-import { cardStr, fmt, BIG_BLIND } from './gtoLogic';
+import { evaluateBestHand } from './handEvaluator.js';
+import { cardStr, fmt, BIG_BLIND } from './gtoLogic.js';
 
 const RV = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
 const RL = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };

@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import Card from '../shared/Card';
-import { loadHandHistory, clearHandHistory } from '../../lib/handHistory';
-import { fmt } from '../../lib/poker/gameState';
-import { getRating } from '../../lib/decisionAnalyzer';
+import { loadHandHistory, clearHandHistory } from '../../platform/storage';
+import { fmt } from '../../engine/constants';
+import { getRating } from '../../engine/decisionAnalyzer';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

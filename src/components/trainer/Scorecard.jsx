@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import Card from '../shared/Card';
-import { evaluateBestHand } from '../../lib/handEvaluator';
-import { fmt } from '../../lib/poker/gameState';
-import { getRating } from '../../lib/decisionAnalyzer';
+import { evaluateBestHand } from '../../engine/handEvaluator';
+import { fmt } from '../../engine/constants';
+import { getRating } from '../../engine/decisionAnalyzer';
 import RangeGrid from './RangeGrid';
 
 const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise' };

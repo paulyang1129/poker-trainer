@@ -8,7 +8,7 @@
  *   RT-02: Fold double-action race (Bug E) — heroFolding guard at real timing
  *   RT-03: Hand-to-hand transition at real 600ms result delay — no chip artifacts
  *
- * Run individually:  npx playwright test tests/realtime-smoke.spec.js
+ * Run individually:  npx playwright test tests/e2e/realtime-smoke.spec.js
  * Tag filter:        npx playwright test --grep @realtime
  */
 import { test, expect } from '@playwright/test';

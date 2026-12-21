@@ -3,7 +3,7 @@
  * table and the Trainer, for reviewing layout changes without a local browser.
  *
  * Needs the dev server on BASE_URL (default http://localhost:5173):
- *   npm run dev &  node scripts/capture-layout.mjs [outDir]
+ *   npm run dev &  node scripts/ci/capture-layout.mjs [outDir]
  *
  * For 1, 3 and 5 bots at desktop (1280px) and phone (380px) widths it deals a
  * hand where bot 0 folds and the rest limp (so the felt has bets and a folded

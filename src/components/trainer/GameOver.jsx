@@ -1,4 +1,4 @@
-import { fmt } from '../../lib/poker/gameState';
+import { fmt } from '../../engine/constants';
 
 export default function GameOver({ playerChips, oppChips, onRebuy, stats }) {
   const playerBroke = playerChips <= 0;

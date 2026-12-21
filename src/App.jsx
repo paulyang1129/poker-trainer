@@ -4,8 +4,8 @@ import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
 import DealMeIn, { PLAYER_AVATARS, SeatAvatar } from './components/trainer/DealMeIn';
 import BotPractice from './components/botpractice/BotPractice';
-import { evaluateBestHand } from './lib/handEvaluator';
-import { loadBotChips, loadStats, resetStats, saveBotChips } from './lib/storage';
+import { evaluateBestHand } from './engine/handEvaluator';
+import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref } from './platform/storage';
 import LeaveConfirm from './components/shared/LeaveConfirm';
 
 const HOLE_COUNT = 2;
@@ -168,10 +168,10 @@ function HandEvaluator() {
 // ── Root App ─────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [tab, setTab] = useState(() => localStorage.getItem('poker-trainer-tab') || 'trainer');
+  const [tab, setTab] = useState(() => loadPref('poker-trainer-tab', 'trainer'));
   const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem('playerName') || '');
-  const [playerAvatar, setPlayerAvatar] = useState(() => localStorage.getItem('playerAvatar') || 'fox');
+  const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
+  const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileStats, setProfileStats] = useState(() => loadStats());
   const profileRef = useRef(null);
@@ -201,7 +201,7 @@ export default function App() {
 
   const switchTab = (id) => {
     setTab(id);
-    localStorage.setItem('poker-trainer-tab', id);
+    savePref('poker-trainer-tab', id);
     setHeaderChips(loadBotChips().player);
   };
 
@@ -213,12 +213,12 @@ export default function App() {
 
   const handleNameChange = (v) => {
     setPlayerName(v);
-    localStorage.setItem('playerName', v);
+    savePref('playerName', v);
   };
 
   const handleAvatarChange = (id) => {
     setPlayerAvatar(id);
-    localStorage.setItem('playerAvatar', id);
+    savePref('playerAvatar', id);
   };
 
   const dealMeInRef = useRef(null);

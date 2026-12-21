@@ -1,6 +1,6 @@
 // Displays the evaluated hand name, description, and strength meter for the Hand Evaluator.
 import StrengthMeter from './StrengthMeter';
-import { HAND_INFO } from '../../lib/handEvaluator';
+import { HAND_INFO } from '../../engine/handEvaluator';
 
 const SCORE_EMOJI = ['🎴', '✌️', '👀', '🎯', '📈', '💧', '🏠', '🃏', '⚡', '👑'];
 

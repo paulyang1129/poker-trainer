@@ -1,6 +1,6 @@
 // Grid of all 52 cards for the Hand Evaluator — lets users pick cards for evaluation.
 import Card from '../shared/Card';
-import { RANKS, SUITS } from '../../lib/handEvaluator';
+import { RANKS, SUITS } from '../../engine/handEvaluator';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const SUIT_IS_RED = { s: false, h: true, d: true, c: false };

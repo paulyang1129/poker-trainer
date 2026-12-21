@@ -7,7 +7,7 @@
 // no-bet presets ignored chips the player already had in (the BB's option):
 // "½ Pot" could be no raise at all and "Pot" only a min-raise.
 import { useState } from 'react';
-import { fmt, BIG_BLIND } from '../../lib/poker/gameState';
+import { fmt, BIG_BLIND } from '../../engine/constants';
 
 export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel }) {
   const facingBet = oppSB > playerSB;

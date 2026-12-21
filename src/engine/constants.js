@@ -3,7 +3,7 @@ export {
   compareHands, fmt, BIG_BLIND, SMALL_BLIND,
   getOppAction, getOppRaiseResponse, seatPosition, isInPositionRange,
   BOT_STYLES, BOT_STYLE_IDS,
-} from '../gtoLogic';
+} from './gtoLogic.js';
 
 export const STREETS = ['preflop', 'flop', 'turn', 'river'];
 export const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };

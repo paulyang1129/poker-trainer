@@ -1,6 +1,6 @@
 // Clay-style poker chip stack — canonical shared version used by both game modes.
 import { useRef } from 'react';
-import { fmt } from '../../lib/poker/gameState';
+import { fmt } from '../../engine/constants';
 
 const DENOMS = [
   { value: 500000, rim: '#7f1d1d', ins: '#fda4af' },

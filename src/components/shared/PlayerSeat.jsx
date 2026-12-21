@@ -7,8 +7,8 @@
 //          'top'   — bot top-row in BotPractice (stacked column, sm cards)
 //          'side'  — bot side-column in BotPractice (compact, overlapping sm cards)
 import Card from './Card';
-import { fmt } from '../../lib/poker/gameState';
-import { botAvatarStyle, HERO_AVATAR, CHIP_TEXT } from '../../lib/poker/theme';
+import { fmt } from '../../engine/constants';
+import { botAvatarStyle, HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
 
 function EmojiAvatar({ emoji, color, bg, size, folded }) {
   const base = botAvatarStyle(color, size, folded);
