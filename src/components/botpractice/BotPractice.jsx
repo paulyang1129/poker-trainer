@@ -982,6 +982,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           const { dx, dy } = getBotSeatOffset(botId);
           anims.push({ id: chipId++, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy, amount: winnings[botId], to: `[data-testid="bot-seat-${botId}"]` });
         }
+        // The collect has landed by now (0.48s): drop its ghosts as the winnings leave.
+        setOutgoingBets(null);
         if (anims.length) setPotWinAnim(anims);
         setHeroFolding(true); // throw cards at same time as chip arc
         setTimeout(commitResult, 800);
