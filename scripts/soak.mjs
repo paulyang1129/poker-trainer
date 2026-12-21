@@ -132,7 +132,7 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
       if (sig !== lastSig) { lastSig = sig; lastChange = Date.now(); }
 
       const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
-      const myTurn = STREETS.includes(s.phase) && !s.botActing && !s.potWinAnim && !s.heroFolding &&
+      const myTurn = STREETS.includes(s.phase) && !s.botActing && !s.potWinAnim && !s.heroFolding && !s.handEnding &&
         await fold.isEnabled({ timeout: 50 }).catch(() => false);
       const stable = myTurn || (s.phase === 'result' && s.result);
       if (stable) {

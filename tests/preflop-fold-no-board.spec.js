@@ -8,7 +8,7 @@
  * S1  Player raises all-in preflop, all bots fold
  * S2  Player raises (non-all-in) preflop, all bots fold
  * S3  Bots fold preflop before player acts (walk)
- * S4  Player folds preflop (they never win, but board must stay hidden)
+ * S4  Player folds preflop heads-up (one bot left, so no board comes out)
  * S5  Heads-up (1 bot): one player folds preflop
  * S6  5-bot game: player raises, all bots fold
  *
@@ -307,7 +307,8 @@ test('S3 · walk (all bots fold to BB) — no board deals (10 walks)', async ({ 
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
-// S4 · Player folds preflop — board must stay hidden
+// S4 · Player folds preflop heads-up — board must stay hidden
+// (with two or more bots left the hand plays out; see fold-play-out.spec.js)
 // ══════════════════════════════════════════════════════════════════════════════
 
 test('S4 · player folds preflop — board stays hidden (20 iterations)', async ({ page }) => {
@@ -320,7 +321,7 @@ test('S4 · player folds preflop — board stays hidden (20 iterations)', async 
 
   await page.goto('/');
   await goToBots(page);
-  await startGame(page, { botCount: 2, buyIn: 1_000_000 });
+  await startGame(page, { botCount: 1, buyIn: 1_000_000 });
 
   let passCount = 0;
   for (let i = 0; i < ITERATIONS; i++) {
