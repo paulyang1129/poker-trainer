@@ -17,7 +17,7 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref } from '../../platform/storage';
 import { isAutomatedBrowser } from '../../ui/automation';
-import { aimAtPot } from '../../ui/chipFlight';
+import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SeatAvatar } from '../trainer/DealMeIn';
 import {
   initHandRecord, recordAction, finalizeHandRecord,
@@ -149,6 +149,15 @@ function seatStyleFrom(layout, botIndex) {
   const p = layout?.seats?.[botIndex];
   if (!p) return { position: 'absolute', left: '50%', top: 0, transform: 'translate(-50%, -50%)' };
   return { position: 'absolute', ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
+}
+
+// From a bot's bet pile to the pot pill (centred, top 118px, ~26px tall), in px.
+// Used for a collect ghost when the pile itself isn't on screen to measure.
+function layoutOffsetToPot(layout, botIndex) {
+  const p = layout?.chips?.[botIndex];
+  if (!p) return { dx: 0, dy: 110 };
+  const potY = 118 + 13 - layout.tableH / 2; // pot centre, from the table's centre
+  return { dx: -(p.x - layout.tableW / 2), dy: potY - (p.y - layout.tableH / 2) };
 }
 
 function chipStyleFrom(layout, botIndex) {
@@ -325,13 +334,20 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const botBets = [];
     currentBots.forEach((bot, i) => {
       if (bot.streetBet > 0)
-        botBets.push({ id: bot.id, style: chipStyleFrom(seatLayoutRef.current, i), anim: 'chip-collect-down', amount: bot.streetBet });
+        botBets.push({
+          id: bot.id, style: chipStyleFrom(seatLayoutRef.current, i), amount: bot.streetBet,
+          // Measured from the pile on screen; from the seat layout when a bet-fly hides it.
+          toPot: offsetToPot('bots', `bet-chip-${bot.id}`) ?? layoutOffsetToPot(seatLayoutRef.current, i),
+        });
     });
 
     const playerBet = currentPlayerBet;
     if (playerBet <= 0 && botBets.length === 0) return;
-    setOutgoingBets({ id: Date.now(), playerBet, botBets });
-    setTimeout(() => setOutgoingBets(null), 550);
+    const id = Date.now();
+    const playerToPot = offsetToPot('bots', 'bet-chip-player') ?? offsetToPotFromEdge('bots', 'bottom', 14);
+    setOutgoingBets({ id, playerBet, playerToPot, botBets });
+    // Clear only this collect: an older timer must not cut a newer one short.
+    setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), 550);
   };
 
   const visibleBoard = phase !== 'setup' && phase !== 'gameover'
@@ -726,6 +742,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
         setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
         setResultBoardStreet('preflop');
+        // No collect ghost or bet-fly may still be crossing the table on the result screen.
+        setOutgoingBets(null); setBotBetAnim(null); setPlayerBetAnim(null);
         try {
           const hRec = handRecordRef.current;
           if (hRec) {
@@ -856,6 +874,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
       setPotWinAnim(null);
+      // The hand is over: no bet-fly or collect ghost may still be crossing the table
+      // (they used to finish their flight over it, as chips tied to no bet).
+      setOutgoingBets(null); setBotBetAnim(null); setPlayerBetAnim(null);
       setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
       setResult({ message, sub, won });
       setChipFlash(won === true ? 'win' : won === false ? 'lose' : null);
@@ -1616,20 +1637,22 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           )}
 
           {/* Outgoing bet ghosts — snapshot of bet stacks sliding toward pot center */}
+          {/* Outer div: the pile's position (with its translate(-50%,-50%)); inner div:
+              the flight to the pot, so the animation doesn't replace the centring. */}
           {outgoingBets?.botBets.map(bet => (
-            <div key={`out-${outgoingBets.id}-${bet.id}`}
-                 ref={aimAtPot}
-                 className={`absolute ${bet.anim}`}
-                 style={bet.style}>
-              <ChipStack amount={bet.amount} size="sm" />
+            <div key={`out-${outgoingBets.id}-${bet.id}`} className="absolute" style={bet.style}>
+              <div className="chip-collect-to-pot" style={collectVars(bet.toPot)}>
+                <ChipStack amount={bet.amount} size="sm" />
+              </div>
             </div>
           ))}
           {outgoingBets?.playerBet > 0 && (
             <div key={`out-${outgoingBets.id}-player`}
-                 ref={aimAtPot}
-                 className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
+                 className="absolute left-1/2 -translate-x-1/2"
                  style={{ bottom: 14 }}>
-              <ChipStack amount={outgoingBets.playerBet} size="sm" />
+              <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: 0, dy: -60 })}>
+                <ChipStack amount={outgoingBets.playerBet} size="sm" />
+              </div>
             </div>
           )}
 

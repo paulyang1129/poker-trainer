@@ -92,7 +92,7 @@ tests/
 └── e2e/                    # Playwright specs (npx playwright test); run against `npm run dev`
 
 scripts/
-├── ci/                     # Used by GitHub Actions: capture-layout.mjs (screenshots), soak.mjs (random hands)
+├── ci/                     # Used by GitHub Actions: capture-layout.mjs (screenshots), soak.mjs (random hands), chip-probe.mjs (stray chips)
 └── dev/                    # One-off debugging tools, not run by CI (some hit the live site)
 
 android/, ios/, capacitor.config.json   # Capacitor native shells (see docs/mobile.md)

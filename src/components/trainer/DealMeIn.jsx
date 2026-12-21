@@ -19,7 +19,7 @@ import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand, loadPref, savePref } from '../../platform/storage';
-import { aimAtPot } from '../../ui/chipFlight';
+import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 
 // ── Bot style options (DealMeIn-specific — includes the "Random" meta-option) ──
 
@@ -363,8 +363,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // otherwise render as two separate, overlapping chip elements at the same spot.
     setPlayerBetAnim(null);
     setOppBetAnim(null);
-    setOutgoingBets({ id: Date.now(), playerBet: pSB, oppBet: oSB });
-    setTimeout(() => setOutgoingBets(null), 550);
+    const id = Date.now();
+    setOutgoingBets({
+      id, playerBet: pSB, oppBet: oSB,
+      // Measured from the piles still on screen, so each ghost lands on the pot.
+      playerToPot: offsetToPot('trainer', 'bet-chip-player') ?? offsetToPotFromEdge('trainer', 'bottom', 14),
+      oppToPot:    offsetToPot('trainer', 'bet-chip-opp')    ?? offsetToPotFromEdge('trainer', 'top', 10),
+    });
+    // Clear only this collect: an older timer must not cut a newer one short.
+    setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), 550);
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
@@ -1048,18 +1055,20 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         {/* Outgoing bet ghosts — slide toward pot center on street/hand end */}
         {outgoingBets?.oppBet > 0 && (
           <div key={`out-${outgoingBets.id}-opp`}
-               ref={aimAtPot}
-               className="absolute left-1/2 -translate-x-1/2 chip-collect-down"
+               className="absolute left-1/2 -translate-x-1/2"
                style={{ top: 10 }}>
-            <ChipStack amount={outgoingBets.oppBet} size="sm" labelSide="right" />
+            <div className="chip-collect-to-pot" style={collectVars(outgoingBets.oppToPot, { dx: 0, dy: 100 })}>
+              <ChipStack amount={outgoingBets.oppBet} size="sm" labelSide="right" />
+            </div>
           </div>
         )}
         {outgoingBets?.playerBet > 0 && (
           <div key={`out-${outgoingBets.id}-player`}
-               ref={aimAtPot}
-               className="absolute left-1/2 -translate-x-1/2 chip-collect-up"
+               className="absolute left-1/2 -translate-x-1/2"
                style={{ bottom: 14 }}>
-            <ChipStack amount={outgoingBets.playerBet} size="sm" />
+            <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: 0, dy: -60 })}>
+              <ChipStack amount={outgoingBets.playerBet} size="sm" />
+            </div>
           </div>
         )}
 

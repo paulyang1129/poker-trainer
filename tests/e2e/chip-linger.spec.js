@@ -16,6 +16,7 @@
  *   D — Player calls on the flop → chip clears before turn
  *   E — No chip stuck when all bots fold preflop (player wins uncontested)
  *   F — Folded bot's blind chip ($500 SB) is gone when the flop starts [Bug 2]
+ *   W — No stray chips on the result screen; collect ghosts land on the pot
  */
 import { test, expect } from '@playwright/test';
 
@@ -372,7 +373,7 @@ test('J — SB call that ends the round: no bet-fly/collect-ghost overlap', asyn
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
 
   // The collect ghost must appear immediately — the chips still move to the pot.
-  await expect(page.locator('.chip-collect-up')).toBeAttached({ timeout: 200 });
+  await expect(page.locator('.chip-collect-to-pot')).toBeAttached({ timeout: 200 });
   // But the bet-fly chip must NOT — it would just be a second, overlapping element
   // representing the same movement.
   await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 50 });
@@ -906,7 +907,7 @@ test('T — street transition: collect ghost matches static pile, one per seat, 
 
   // (a) One collect ghost per betting seat, including the player (playerStreetBet was
   // just bumped by this call) — checked as soon as the blinds have acted.
-  const ghostLocator = page.locator('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right');
+  const ghostLocator = page.locator('.chip-collect-to-pot');
   await expect(ghostLocator).toHaveCount(bettingBotIds.length + 1, { timeout: 2_000 });
 
   // (b) Ghost size matches the static pile's size (same ChipStack size prop).
@@ -923,7 +924,7 @@ test('T — street transition: collect ghost matches static pile, one per seat, 
     const { staticsPresent, ghostCount } = await page.evaluate((ids) => {
       const testids = ids.map(id => `bet-chip-${id}`).concat(['bet-chip-player']);
       const staticsPresent = testids.filter(t => document.querySelector(`[data-testid="${t}"]`));
-      const ghostCount = document.querySelectorAll('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right').length;
+      const ghostCount = document.querySelectorAll('.chip-collect-to-pot').length;
       return { staticsPresent, ghostCount };
     }, bettingBotIds);
     if (ghostCount > 0) {
@@ -1101,4 +1102,71 @@ test('V — bet-fly ghost lands at its own seat, not the pot', async ({ page }) 
   expect(botMaxD, 'V: bot bet-fly travels no further than from its seat to its pile (never across to the pot)').toBeLessThan(dist(botSeat, staticBot) + 30);
   // Bot pile sits at the top of the table (top:12) — well above center by construction.
   expect(tableMidY - staticBot.y, 'V: bot pile must be well above the table center, not drifted toward it').toBeGreaterThan(30);
+});
+
+// W — Paul's bug: chip piles left on the table after a hand ends, tied to no bet.
+// A collect ghost or bet-fly still in flight when the result came up used to finish
+// its flight over the result screen. Watches every frame across several showdowns:
+// on the result screen only the pot-win flight may move chips, and every collect
+// ghost must end on the pot.
+test('W — no stray chips on the result screen; collect ghosts land on the pot', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200 };
+  });
+  await goToBots(page);
+  await startGame(page, 3);
+
+  await page.evaluate(() => {
+    const finds = [];
+    window.__W_FINDS__ = finds;
+    const last = new Map(); // collect ghost -> its last distance from the pot
+    const tick = () => {
+      const mode = document.querySelector('[data-mode="bots"]');
+      const table = mode?.querySelector('[data-testid="poker-table"]');
+      const phase = window.__POKER_STATE__?.phase;
+      if (table) {
+        const tr = table.getBoundingClientRect();
+        const pill = table.querySelector('[data-testid="pot-display"]');
+        const potY = pill ? (() => { const r = pill.getBoundingClientRect(); return r.top + r.height / 2; })() : tr.top + 131;
+        const ghosts = [...table.querySelectorAll('.chip-collect-to-pot')];
+        for (const g of ghosts) {
+          const r = g.getBoundingClientRect();
+          last.set(g, Math.hypot(r.left + r.width / 2 - (tr.left + tr.width / 2), r.top + r.height / 2 - potY));
+        }
+        for (const [g, d] of [...last]) {
+          if (g.isConnected) continue;
+          last.delete(g);
+          if (d > 45) finds.push(`collect ghost ended ${Math.round(d)}px from the pot`);
+        }
+        if (phase === 'result') {
+          const stray = [
+            ...table.querySelectorAll('.chip-collect-to-pot, [data-testid="player-bet-anim"], [data-testid="opp-bet-anim"], [data-testid^="bet-chip-"]'),
+          ];
+          if (stray.length) finds.push(`result screen: ${stray.map(e => e.dataset.testid || e.className).join(', ')}`);
+        }
+      }
+      if (!window.__W_STOP__) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  let results = 0, lastPhase = '';
+  const deadline = Date.now() + 70_000;
+  while (results < 4 && Date.now() < deadline) {
+    const s = await gs(page);
+    if (s?.phase === 'result' && lastPhase !== 'result') results++;
+    lastPhase = s?.phase;
+    const main = page.locator('[data-testid="main-action-buttons"]');
+    const fold = main.locator('button', { hasText: 'Fold' });
+    if (await fold.isEnabled({ timeout: 50 }).catch(() => false)) {
+      await main.locator('button').filter({ hasText: /^(Call|Check)/ }).first().click({ timeout: 1500 }).catch(() => {});
+    }
+    await page.waitForTimeout(100);
+  }
+  const finds = await page.evaluate(() => { window.__W_STOP__ = true; return [...new Set(window.__W_FINDS__)]; });
+  expect(results, 'W: played through at least 4 hands').toBeGreaterThanOrEqual(4);
+  expect(finds, 'W: no stray chips on the result screen, every collect ghost lands on the pot').toEqual([]);
 });

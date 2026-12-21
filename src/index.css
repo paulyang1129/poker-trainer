@@ -226,34 +226,38 @@ body {
 
 /* Bet stack collect — actual ChipStack/TableBet elements slide toward pot center */
 @keyframes collect-to-pot-up {
-  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
-  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
-  70%  { opacity: 1; transform: translate(calc(var(--cx, 0px) * 0.8), calc(var(--cy, -82px) * 0.8)) scale(0.85); }
-  100% { opacity: 0; transform: translate(var(--cx, 0px), var(--cy, -82px)) scale(0.6); }
+  0%   { opacity: 1;   transform: translateY(0)      scale(1);    }
+  65%  { opacity: 0.55; transform: translateY(-52px)  scale(0.55); }
+  100% { opacity: 0;   transform: translateY(-82px)  scale(0.08); }
 }
 @keyframes collect-to-pot-down {
-  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
-  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
-  70%  { opacity: 1; transform: translate(calc(var(--cx, 0px) * 0.8), calc(var(--cy, 88px) * 0.8)) scale(0.85); }
-  100% { opacity: 0; transform: translate(var(--cx, 0px), var(--cy, 88px)) scale(0.6); }
+  0%   { opacity: 1;   transform: translateY(0)     scale(1);    }
+  65%  { opacity: 0.55; transform: translateY(56px)  scale(0.55); }
+  100% { opacity: 0;   transform: translateY(88px)  scale(0.08); }
 }
 /* left/right side bots also move toward center horizontally */
 @keyframes collect-to-pot-from-left {
-  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
-  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
-  70%  { opacity: 1; transform: translate(calc(var(--cx, 16%) * 0.8), calc(var(--cy, 88px) * 0.8)) scale(0.85); }
-  100% { opacity: 0; transform: translate(var(--cx, 16%), var(--cy, 88px)) scale(0.6); }
+  0%   { opacity: 1;   transform: translate(0, 0)         scale(1);    }
+  65%  { opacity: 0.55; transform: translate(8%, 56px)    scale(0.55); }
+  100% { opacity: 0;   transform: translate(16%, 88px)   scale(0.08); }
 }
 @keyframes collect-to-pot-from-right {
-  /* Bet pile slides into the pot (--cx/--cy measured by chipFlight.aimAtPot). */
-  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
-  70%  { opacity: 1; transform: translate(calc(var(--cx, -16%) * 0.8), calc(var(--cy, 88px) * 0.8)) scale(0.85); }
-  100% { opacity: 0; transform: translate(var(--cx, -16%), var(--cy, 88px)) scale(0.6); }
+  0%   { opacity: 1;   transform: translate(0, 0)          scale(1);    }
+  65%  { opacity: 0.55; transform: translate(-8%, 56px)    scale(0.55); }
+  100% { opacity: 0;   transform: translate(-16%, 88px)   scale(0.08); }
 }
-.chip-collect-up         { animation: collect-to-pot-up         0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
-.chip-collect-down       { animation: collect-to-pot-down       0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
-.chip-collect-from-left  { animation: collect-to-pot-from-left  0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
-.chip-collect-from-right { animation: collect-to-pot-from-right 0.48s cubic-bezier(0.45,0,0.25,1) both; pointer-events: none; }
+/* A bet pile flying to the pot: --collect-dx/--collect-dy run from the pile to the
+   pot pill (chipFlight.collectVars), so piles on every side of the table meet at the pot. */
+@keyframes collect-to-pot-target {
+  0%   { opacity: 1;    transform: translate(0, 0) scale(1); }
+  65%  { opacity: 0.55; transform: translate(calc(var(--collect-dx) * 0.7), calc(var(--collect-dy) * 0.7)) scale(0.55); }
+  100% { opacity: 0;    transform: translate(var(--collect-dx), var(--collect-dy)) scale(0.08); }
+}
+.chip-collect-to-pot     { animation: collect-to-pot-target     0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-up         { animation: collect-to-pot-up         0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-down       { animation: collect-to-pot-down       0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-from-left  { animation: collect-to-pot-from-left  0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
+.chip-collect-from-right { animation: collect-to-pot-from-right 0.48s cubic-bezier(0.4,0,0.7,0.5) both; pointer-events: none; }
 
 /* Pot pulse — sells the merge as collect ghosts land (~480ms into their 0.48s flight) */
 @keyframes pot-pulse {
@@ -289,7 +293,7 @@ body {
   .chip-fly-player, .chip-fly-opp,
   .chip-fly-pot-player, .chip-fly-pot-opp, .chip-fly-pot-target,
   .chip-collect-up, .chip-collect-down,
-  .chip-collect-from-left, .chip-collect-from-right,
+  .chip-collect-from-left, .chip-collect-from-right, .chip-collect-to-pot,
   .chip-flash-win, .chip-flash-lose,
   .chip-post, .pot-collect-pulse { animation: none; }
 }
