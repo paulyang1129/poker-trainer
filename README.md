@@ -37,7 +37,7 @@ request (`playwright.yml`).
 | `src/ui/` | Seat geometry and theme constants. |
 | `src/components/` | React screens and shared pieces, by mode. |
 | `tests/unit/`, `tests/e2e/` | Node unit tests and Playwright specs. |
-| `scripts/ci/`, `scripts/dev/` | Scripts CI runs, and one-off debugging tools. |
+| `scripts/ci/`, `scripts/dev/` | Scripts CI runs, and a bot simulation tool. |
 | `android/`, `ios/` | Capacitor native projects. |
 
 `CLAUDE.md` has the full file map and coding conventions.
