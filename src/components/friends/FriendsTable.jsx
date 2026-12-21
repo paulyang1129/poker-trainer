@@ -243,7 +243,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
           placeholder="CODE" autoCapitalize="characters" autoComplete="off" spellCheck={false}
           className="flex-1 min-w-0 rounded-lg px-3 py-2 text-lg font-bold tracking-[0.3em] uppercase" style={input} />
         <button data-testid="friends-join-btn" onClick={() => join()} disabled={!ready}
-          className="px-4 rounded-lg font-semibold" style={{ background: isTableCode(joinCode) ? '#e03030' : '#2a2a33' }}>
+          className="px-4 rounded-lg font-semibold" style={{ background: ready && isTableCode(joinCode) ? '#e03030' : '#2a2a33' }}>
           Join
         </button>
       </div>

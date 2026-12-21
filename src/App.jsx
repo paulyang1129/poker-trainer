@@ -309,7 +309,7 @@ export default function App() {
                   className="relative rounded-full font-semibold transition-all duration-150 active:scale-95"
                   style={{
                     fontSize: 11,
-                    padding: '5px clamp(7px, 2vw, 11px)',
+                    padding: '5px clamp(6px, 1.6vw, 8px)', // four tabs: tighter so the wordmark still fits
                     background: tab === id ? '#e03030' : 'transparent',
                     color: tab === id ? '#fff' : '#555',
                     letterSpacing: '0.02em',
