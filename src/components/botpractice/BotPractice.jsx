@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Card from '../shared/Card';
 import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -21,6 +21,7 @@ import {
 } from '../../lib/handHistory';
 import { evaluateDecision } from '../../lib/decisionAnalyzer';
 import { firstToActSeat, openingPending, runBotTurns } from '../../lib/bettingRound';
+import { fitSeatLayout } from '../../lib/seatLayout';
 import HandHistoryPanel from './HandHistoryPanel';
 
 const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
@@ -130,54 +131,25 @@ function findPotWinners(eligible, board) {
   return winners;
 }
 
-// ── Ellipse seat model ───────────────────────────────────────────────────────────
-// Single source of truth for EVERY seat and bet-chip position. The player always
-// occupies the bottom of the ellipse (angle 180°, 0°=top, clockwise) — which is
-// exactly where the hero seat already renders, so the player's own rendering is
-// unchanged. Bots fill the remaining N slots evenly spaced around the rest of the
-// ellipse. Seat (avatar) and bet-chip positions are the SAME angle at two different
-// radii, computed from this one formula — they cannot diverge by construction,
-// unlike the old system (avatars in an independently-centered flex row, bet-chips
-// at a hardcoded percentage-of-table-width) which never actually matched, confirmed
-// misaligned at every bot count tested. No live DOM measurement is needed for this
-// (contrast with getBotSeatOffset below, which targets pot-award at the winning
-// seat and genuinely needs a live measurement since amounts/seats vary at runtime).
-//
-// Percentages are of the table element's own width/height — both axes scale
-// independently and automatically with the table's actual (responsive) size.
-//
-// CHIP_* MUST be SEAT_* scaled by the same fraction on both axes (not independently
-// chosen) — otherwise a chip and its seat land at different angles from center
-// instead of on the same ray, since sin/cos scaled by different X:Y ratios rotates
-// the point rather than just moving it along the seat's own ray. Confirmed this
-// exact bug happened on the first implementation (68:92 vs 40:46 are different
-// ratios) — chips rendered clearly off the line from seat to center.
-const SEAT_RX = 48, SEAT_RY = 58; // seat (avatar) ellipse — outside the felt/rail
-const CHIP_FRACTION = 0.58;       // how far from center to seat the chip sits
-const CHIP_RX = SEAT_RX * CHIP_FRACTION, CHIP_RY = SEAT_RY * CHIP_FRACTION;
-
-function seatAngleDeg(botIndex, botCount) {
-  const totalSeats = botCount + 1; // + the player, fixed at 180°
-  const step = 360 / totalSeats;
-  return (180 + (botIndex + 1) * step) % 360;
+// ── Seat model ───────────────────────────────────────────────────────────────────
+// Single source of truth for every bot seat and bet-chip position: fitSeatLayout
+// (src/lib/seatLayout.js). The player is fixed at the bottom (180°); bots spread
+// evenly clockwise. Each seat is pushed out along its ray until it clears the rail,
+// so seats sit around the table, not on the felt; the seat's bet chips sit on the
+// same ray inside the felt. The layout picks the widest table (and the larger seat
+// style when it fits) that keeps every seat on screen. Positions are pixels from
+// the table's top-left corner, so the static pile, the bet-fly and the collect
+// ghost all use the same numbers.
+function seatStyleFrom(layout, botIndex) {
+  const p = layout?.seats?.[botIndex];
+  if (!p) return { position: 'absolute', left: '50%', top: 0, transform: 'translate(-50%, -50%)' };
+  return { position: 'absolute', left: p.x, top: p.y, transform: 'translate(-50%, -50%)' };
 }
 
-function ellipsePercent(angleDeg, rx, ry) {
-  const rad = (angleDeg * Math.PI) / 180;
-  return { left: `${50 + rx * Math.sin(rad)}%`, top: `${50 - ry * Math.cos(rad)}%` };
-}
-
-function getBotSeatStyle(botIndex, botCount) {
-  const { left, top } = ellipsePercent(seatAngleDeg(botIndex, botCount), SEAT_RX, SEAT_RY);
-  return { position: 'absolute', left, top, transform: 'translate(-50%, -50%)' };
-}
-
-// Single source of truth for a bot's bet-chip position — used by the static
-// bet-chip render, the collect ghost (captureOutgoingBets), and the bet-fly
-// landing position, so all three are always pixel-identical by construction.
-function getBotBetChipStyle(botIndex, botCount) {
-  const { left, top } = ellipsePercent(seatAngleDeg(botIndex, botCount), CHIP_RX, CHIP_RY);
-  return { left, top, transform: 'translate(-50%, -50%)' };
+function chipStyleFrom(layout, botIndex) {
+  const p = layout?.chips?.[botIndex];
+  if (!p) return { left: '50%', top: 14, transform: 'translate(-50%, -50%)' };
+  return { left: p.x, top: p.y, transform: 'translate(-50%, -50%)' };
 }
 
 // Compute the pixel offset from the pot center (top:118px in the table) to a bot's seat.
@@ -226,6 +198,31 @@ export default function BotPractice() {
   const [preAction, setPreAction]             = useState(null); // 'fold' | 'checkCall' | 'raise' | null
   const [preActionCallCost, setPreActionCallCost] = useState(0); // toCall at time of selection
   const [preActionTableBet, setPreActionTableBet] = useState(0); // tableBet at time of selection
+
+  // Seat layout: the table area's measured width decides the table width, seat
+  // style and every seat/chip position (fitSeatLayout).
+  const [tableAreaW, setTableAreaW] = useState(360);
+  const tableAreaObs = useRef(null);
+  const tableAreaRef = useCallback((node) => {
+    tableAreaObs.current?.disconnect();
+    tableAreaObs.current = null;
+    if (!node) return;
+    setTableAreaW(node.clientWidth);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(entries => {
+        const w = entries[0]?.contentRect?.width;
+        if (w) setTableAreaW(w);
+      });
+      ro.observe(node);
+      tableAreaObs.current = ro;
+    }
+  }, []);
+  const seatLayout = useMemo(
+    () => fitSeatLayout({ containerW: tableAreaW, botCount: bots.length }),
+    [tableAreaW, bots.length],
+  );
+  const seatLayoutRef = useRef(seatLayout);
+  seatLayoutRef.current = seatLayout;
   const [botRevealStep, setBotRevealStep]     = useState(null);
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
@@ -258,13 +255,13 @@ export default function BotPractice() {
   };
   // amount is the bot's full new streetBet total (not the delta) so the ghost's own
   // number matches exactly what the static pile shows once it takes over — no amount
-  // jump at the handoff. style targets the bot's actual seat (getBotBetChipStyle) so
+  // jump at the handoff. style targets the bot's actual seat (chipStyleFrom) so
   // multi-bot games don't always land dead-center regardless of which bot is betting.
   const triggerBotBet = (amount, botId, currentBots) => {
     if ((window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY) < 100) return;
     const id = Date.now() + 1;
     const botIndex = currentBots.findIndex(b => b.id === botId);
-    setBotBetAnim({ id, botId, amount, style: getBotBetChipStyle(botIndex, currentBots.length) });
+    setBotBetAnim({ id, botId, amount, style: chipStyleFrom(seatLayoutRef.current, botIndex) });
     setTimeout(() => setBotBetAnim(cur => (cur?.id === id ? null : cur)), 820);
   };
 
@@ -286,7 +283,7 @@ export default function BotPractice() {
     const botBets = [];
     currentBots.forEach((bot, i) => {
       if (bot.streetBet > 0)
-        botBets.push({ id: bot.id, style: getBotBetChipStyle(i, currentBots.length), anim: 'chip-collect-down', amount: bot.streetBet });
+        botBets.push({ id: bot.id, style: chipStyleFrom(seatLayoutRef.current, i), anim: 'chip-collect-down', amount: bot.streetBet });
     });
 
     const playerBet = currentPlayerBet;
@@ -1276,17 +1273,13 @@ export default function BotPractice() {
       </div>
 
       {/* Oval table — every bot seat and bet-chip pile is a child of PokerTable,
-          positioned via the ellipse model (getBotSeatStyle / getBotBetChipStyle) so
-          they're both computed from the same angle at two radii. The table div has
-          no overflow:hidden, so seats (SEAT_RY=58%) render well outside the felt's
-          own box on purpose — that's the point of the ellipse extending past the rail.
-          mt-24 reserves room for the topmost seat (angle 0°) so it doesn't collide
-          with the header row above; mx-[13%] reserves room for the leftmost/rightmost
-          seats (SEAT_RX=48% + the seat's own rendered width) so they don't clip off
-          the viewport edge at narrow (380px) widths — there's no longer a dedicated
-          top-bots row or side-bot flex slot providing that space now that seats
-          overlay the table directly. */}
-      <div className="relative mt-24 mx-[13%]">
+          positioned from seatLayout (src/lib/seatLayout.js): seats sit around the
+          rail, chips on the same ray inside the felt. The outer div is the full
+          column width (measured for the fit); its padding reserves the room the
+          seats need above and below the table so nothing runs into the header or
+          the player's own seat. */}
+      <div ref={tableAreaRef} style={{ paddingTop: seatLayout.padTop, paddingBottom: seatLayout.padBottom }}>
+      <div className="relative mx-auto" style={{ width: seatLayout.tableW, maxWidth: '100%' }}>
         <PokerTable
           pot={collectedPot > 0 && !isResult ? collectedPot : 0}
           playerBetAnim={playerBetAnim}
@@ -1295,9 +1288,9 @@ export default function BotPractice() {
           collectPulseId={outgoingBets?.id ?? null}
         >
           {!isResult && bots.map((bot, i) => (
-            <div key={bot.id} data-testid={`bot-seat-${bot.id}`} style={getBotSeatStyle(i, bots.length)}>
+            <div key={bot.id} data-testid={`bot-seat-${bot.id}`} style={{ ...seatStyleFrom(seatLayout, i), zIndex: 5 }}>
               <PlayerSeat
-                variant="top"
+                variant={seatLayout.variant}
                 avatarEmoji={bot.style.emoji}
                 avatarColor={bot.style.color}
                 cards={bot.holeCards}
@@ -1323,7 +1316,7 @@ export default function BotPractice() {
               pot-win-anim / player-bet-anim above). */}
           {!isResult && bots.map((bot, i) =>
             bot.streetBet > 0 && bot.id !== botBetAnim?.botId && !outgoingBets ? (
-              <div key={`chip-${dealKey}-${bot.id}`} data-testid={`bet-chip-${bot.id}`} className="absolute" style={getBotBetChipStyle(i, bots.length)}>
+              <div key={`chip-${dealKey}-${bot.id}`} data-testid={`bet-chip-${bot.id}`} className="absolute" style={chipStyleFrom(seatLayout, i)}>
                 <div className="chip-post">
                   <ChipStack amount={bot.streetBet} size="sm" />
                 </div>
@@ -1367,6 +1360,7 @@ export default function BotPractice() {
           )}
 
         </PokerTable>
+      </div>
       </div>
 
       {/* Player hero seat */}

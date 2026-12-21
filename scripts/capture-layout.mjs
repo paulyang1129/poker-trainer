@@ -54,6 +54,17 @@ async function freshPage(vp) {
   return { ctx, page };
 }
 
+// The table is a rounded rectangle (border-radius 100), so a seat can sit beside
+// a rounded corner without touching the felt even when it's inside the box.
+function hitsRoundedRect(s, t, radius = 100, gap = 2) {
+  const r = Math.min(radius, t.height / 2, t.width / 2);
+  const tcx = t.x + t.width / 2, tcy = t.y + t.height / 2;
+  const scx = s.x + s.width / 2, scy = s.y + s.height / 2;
+  const dx = Math.max(0, Math.abs(scx - tcx) - s.width / 2 - (t.width / 2 - r));
+  const dy = Math.max(0, Math.abs(scy - tcy) - s.height / 2 - (t.height / 2 - r));
+  return Math.hypot(dx, dy) < r + gap;
+}
+
 function overlap(a, b, pad = 0) {
   return a.x < b.x + b.width - pad && b.x < a.x + a.width - pad &&
          a.y < b.y + b.height - pad && b.y < a.y + a.height - pad;
@@ -79,10 +90,18 @@ for (const vp of VIEWPORTS) {
         const seats = [...document.querySelectorAll('[data-testid^="bot-seat-"]')].map(el => ({ id: el.dataset.testid, ...r(el.firstElementChild || el) }));
         const chips = [...document.querySelectorAll('[data-testid^="bet-chip-"]')].map(el => ({ id: el.dataset.testid, ...r(el) }));
         const pot   = document.querySelector('[data-testid="pot-display"]')?.parentElement?.parentElement;
-        return { table: table ? r(table) : null, seats, chips, pot: pot ? r(pot) : null, vw: window.innerWidth };
+        const standUp = [...document.querySelectorAll('button')].find(b => /Stand Up/.test(b.textContent));
+        const topRow  = standUp?.parentElement?.parentElement;
+        const actions = document.querySelector('[data-testid="main-action-buttons"]');
+        return {
+          table: table ? r(table) : null, seats, chips, pot: pot ? r(pot) : null, vw: window.innerWidth,
+          topRow: topRow ? r(topRow) : null, actions: actions ? r(actions) : null,
+        };
       });
       for (const s of m.seats) {
-        if (m.table && overlap(s, m.table, 2)) problems.push(`${label}: ${s.id} overlaps the table`);
+        if (m.table && hitsRoundedRect(s, m.table)) problems.push(`${label}: ${s.id} overlaps the table`);
+        if (m.topRow && overlap(s, m.topRow, 1)) problems.push(`${label}: ${s.id} overlaps the row above the table`);
+        if (m.actions && overlap(s, m.actions, 1)) problems.push(`${label}: ${s.id} overlaps the action buttons`);
         if (s.x < 0 || s.x + s.width > m.vw) problems.push(`${label}: ${s.id} runs off the screen edge`);
       }
       for (let i = 0; i < m.seats.length; i++)

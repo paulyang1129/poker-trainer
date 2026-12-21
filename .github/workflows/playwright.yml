@@ -40,6 +40,13 @@ jobs:
         continue-on-error: true
         id: suite
 
+      - name: Print failure page snapshots
+        if: always()
+        run: |
+          find test-results -name error-context.md 2>/dev/null | head -12 | while read -r f; do
+            echo "=== $f"; head -c 5000 "$f"; echo
+          done
+
       - name: Layout screenshots
         run: |
           npm run dev -- --port 5173 --strictPort &
