@@ -64,6 +64,9 @@ async function newPage(browser, vp, overrides, playerChips) {
 const gs = (page) => page.evaluate(() => window.__POKER_STATE__ ?? null);
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
 const total = (s) => s.playerChips + s.bots.reduce((a, b) => a + b.chips, 0) + s.pot;
+const snapLine = (s) => !s ? '(none)' : `${s.phase} pot=${s.pot} table=${s.tableBet} you=${s.playerChips}/${s.playerStreetBet} ` +
+  s.bots.map(b => `${b.name}=${b.chips}/${b.streetBet}${b.folded ? 'F' : ''}`).join(' ') +
+  ` result=${s.result ? JSON.stringify(s.result.message) : '-'}`;
 
 async function playerAct(page, s, label) {
   const main = page.locator('[data-testid="main-action-buttons"]');
@@ -99,13 +102,25 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
     await page.locator('button', { hasText: 'Start Playing' }).click();
     await page.waitForFunction(() => window.__POKER_STATE__ && window.__POKER_STATE__.phase !== 'setup', null, { timeout: 15_000 });
 
-    let expected = null, handsSeen = 0, lastSig = '', lastChange = Date.now(), lastPhase = '';
+    let games = 1;
+    let expected = null, handsSeen = 0, lastSig = '', lastChange = Date.now(), lastPhase = '', prevStable = null;
     const shotsTaken = new Set();
     const deadline = Date.now() + (fast ? 240_000 : 300_000);
     while (handsSeen < hands && Date.now() < deadline) {
       const s = await gs(page);
       if (!s) { await page.waitForTimeout(50); continue; }
-      if (s.phase === 'gameover') { console.log(`  game over after ${handsSeen} hands`); break; }
+      if (s.phase === 'gameover') {
+        console.log(`  game over after ${handsSeen} hands — starting a new game`);
+        games++;
+        if (games > 12) break;
+        await page.locator('button', { hasText: 'Play Again' }).click({ timeout: 5000 });
+        await page.locator('header button').filter({ hasText: /^\+/ }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.locator('button').filter({ hasText: new RegExp(`^${bots}$`) }).click({ timeout: 5000 });
+        await page.locator('button', { hasText: 'Start Playing' }).click({ timeout: 5000 });
+        await page.waitForTimeout(300);
+        expected = null; prevStable = null; lastChange = Date.now();
+        continue;
+      }
       if (s.phase === 'result' && lastPhase !== 'result') handsSeen++;
       lastPhase = s.phase;
 
@@ -125,8 +140,12 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
         if (expected === null) expected = t;
         else if (t !== expected) {
           note(`${label}: chips not conserved at ${s.phase} (hand ${handsSeen + 1}): ${t.toLocaleString()} vs ${expected.toLocaleString()}`);
+          console.log('    before: ' + snapLine(prevStable));
+          console.log('    now:    ' + snapLine(s));
+          if (!shotsTaken.has('drift')) { shotsTaken.add('drift'); await shot(page, `${label}-drift`); }
           expected = t; // report each new drift once
         }
+        prevStable = s;
       }
       if (myTurn) {
         for (const want of shotAt) {
@@ -159,15 +178,9 @@ async function soakTrainer({ label, vp, hands }) {
   console.log(`\n== ${label}`);
   const browser = await chromium.launch();
   const { ctx, page } = await newPage(browser, vp, {}, 1_000_000);
-  const num = async (loc) => {
-    if (!(await loc.count())) return 0;
-    const t = await loc.first().innerText().catch(() => '');
-    const m = t.replace(/[^0-9]/g, '');
-    return m ? parseInt(m, 10) : 0;
-  };
   try {
     await page.locator('button', { hasText: 'Trainer' }).click();
-    let played = 0, expected = null, lastChange = Date.now(), lastSig = '';
+    let played = 0, expected = null, lastChange = Date.now(), lastSig = '', prevLine = '(none)';
     const deadline = Date.now() + 240_000;
     while (played < hands && Date.now() < deadline) {
       const deal = page.locator('button', { hasText: /Deal Hand|Deal Again/ }).first();
@@ -183,15 +196,19 @@ async function soakTrainer({ label, vp, hands }) {
       const main = page.locator('[data-testid="main-action-buttons"]');
       const fold = main.locator('button', { hasText: 'Fold' });
       if (await fold.isEnabled({ timeout: 50 }).catch(() => false)) {
-        await page.waitForTimeout(350); // let bet animations settle before reading amounts
-        const p   = await num(page.locator('[data-testid="chip-player"]'));
-        const o   = await num(page.locator('[data-testid="chip-opp"]'));
-        const pot = await num(page.locator('[data-testid="pot-display"]'));
-        const pb  = await num(page.locator('[data-testid="bet-chip-player"]'));
-        const ob  = await num(page.locator('[data-testid="bet-chip-opp"]'));
-        const t = p + o + pot + pb + ob;
-        if (expected === null) expected = t;
-        else if (t !== expected) { note(`${label}: chips not conserved (hand ${played}): ${t.toLocaleString()} vs ${expected.toLocaleString()} [you ${p}, opp ${o}, pot ${pot}, bets ${pb}/${ob}]`); expected = t; }
+        const ts = await page.evaluate(() => window.__TRAINER_STATE__ ?? null);
+        if (ts) {
+          const t = ts.playerChips + ts.oppChips + ts.pot;
+          const line = `${ts.phase} ${ts.position} you=${ts.playerChips}/${ts.playerSB} opp=${ts.oppChips}/${ts.oppSB} pot=${ts.pot}`;
+          if (ts.playerChips < 0 || ts.oppChips < 0) note(`${label}: negative stack (${line})`);
+          if (expected === null) expected = t;
+          else if (t !== expected) {
+            note(`${label}: chips not conserved (hand ${played}): ${t.toLocaleString()} vs ${expected.toLocaleString()}`);
+            console.log('    before: ' + prevLine); console.log('    now:    ' + line);
+            expected = t;
+          }
+          prevLine = line;
+        }
         const r = rand();
         const btn = (re) => main.locator('button', { hasText: re }).first();
         if (r < 0.15) await btn(/^Fold/).click().catch(() => {});
@@ -239,9 +256,9 @@ async function soakEvaluator({ label, vp }) {
 const desktop = { width: 1280, height: 900 };
 const phone   = { width: 380, height: 820 };
 
-await soakBots({ label: 'bots5-short-stacks', vp: desktop, bots: 5, stacks: [30_000, 60_000, 15_000, 120_000, 45_000], buyIn: 100_000, hands: 150 });
-await soakBots({ label: 'bots3-mixed', vp: desktop, bots: 3, stacks: [250_000, 40_000, 90_000], buyIn: 150_000, hands: 120 });
-await soakBots({ label: 'bots1-hu', vp: desktop, bots: 1, stacks: [60_000], buyIn: 100_000, hands: 120 });
+await soakBots({ label: 'bots5-short-stacks', vp: desktop, bots: 5, stacks: [30_000, 60_000, 15_000, 120_000, 45_000], buyIn: 400_000, hands: 150 });
+await soakBots({ label: 'bots3-mixed', vp: desktop, bots: 3, stacks: [250_000, 40_000, 90_000], buyIn: 300_000, hands: 120 });
+await soakBots({ label: 'bots1-hu', vp: desktop, bots: 1, stacks: [60_000], buyIn: 200_000, hands: 120 });
 await soakBots({ label: 'bots5-real-timing-phone', vp: phone, bots: 5, stacks: [200_000, 80_000, 150_000, 40_000, 300_000], buyIn: 200_000, hands: 12, fast: false, shotAt: ['flop', 'river', 'result'] });
 await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 40 });
 await soakTrainer({ label: 'trainer-phone', vp: phone, hands: 10 });

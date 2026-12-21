@@ -23,6 +23,7 @@ import { evaluateDecision } from '../../lib/decisionAnalyzer';
 import { firstToActSeat, openingPending, runBotTurns } from '../../lib/bettingRound';
 import { fitSeatLayout } from '../../lib/seatLayout';
 import HandHistoryPanel from './HandHistoryPanel';
+import LeaveConfirm from '../shared/LeaveConfirm';
 
 const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
 const STREET_RAISE_CAP = 4; // max aggressive actions per street; prevents unbounded re-raise loops
@@ -175,7 +176,7 @@ function getBotSeatOffset(botId) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice() {
+export default function BotPractice({ onHandActiveChange }) {
   const [phase, setPhase]                     = useState('setup');
   const [botCount, setBotCount]               = useState(5);
   const [bots, setBots]                       = useState([]);
@@ -234,6 +235,13 @@ export default function BotPractice() {
   const [resultBoardStreet, setResultBoardStreet] = useState('river');
 
   const [heroFolding, setHeroFolding]     = useState(false); // triggers card fold-away animation
+
+  // A hand is "live" from the deal until the player has folded or it ends.
+  // Leaving then folds it, so Stand Up (and a tab switch, via App) ask first.
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const handLive = ['preflop', 'flop', 'turn', 'river'].includes(phase) && !heroFolding;
+  useEffect(() => { onHandActiveChange?.(handLive); }, [handLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onHandActiveChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [playerBetAnim, setPlayerBetAnim] = useState(null);
   const [botBetAnim, setBotBetAnim]       = useState(null);
   const [potWinAnim, setPotWinAnim]       = useState(null);
@@ -342,13 +350,33 @@ export default function BotPractice() {
     return () => clearTimeout(timer);
   }, [botRevealStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When the header +Chips button fires, update the player pool so rebuying works immediately.
+  // Keep the saved bank (reserve + table stack) current during play, so the
+  // header balance follows the table and a reload mid-hand counts as a fold
+  // rather than undoing the hand.
+  useEffect(() => {
+    if (phase === 'setup') return;
+    saveBotChips(reserveChipsRef.current + playerChips, 'table');
+  }, [playerChips, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When the header's + Chips (or a reset) changes the bank: at the setup screen
+  // it's the new pool to buy in from; at the table it goes to the reserve, never
+  // into the stack mid-hand (that used to replace the stack with the whole bank,
+  // reserve included, and the reserve was then counted twice).
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const playerChipsRef = useRef(playerChips);
+  playerChipsRef.current = playerChips;
   useEffect(() => {
     const handler = (e) => {
+      if (e.detail?.source === 'table') return;
       const newTotal = e.detail?.player ?? 1_000_000;
-      setPlayerChips(newTotal);
-      setBuyIn(Math.max(TABLE_MIN, newTotal));
-      setBuyInText(Math.max(TABLE_MIN, newTotal).toLocaleString());
+      if (phaseRef.current === 'setup') {
+        setPlayerChips(newTotal);
+        setBuyIn(Math.max(TABLE_MIN, newTotal));
+        setBuyInText(Math.max(TABLE_MIN, newTotal).toLocaleString());
+        return;
+      }
+      reserveChipsRef.current = Math.max(0, newTotal - playerChipsRef.current);
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
@@ -600,7 +628,7 @@ export default function BotPractice() {
     animateEvents(freshBots, preflop.events, () => {
       if (activePre.length === 0) {
         const gainedPot = startPot + potAdded;
-        saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot);
+        saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot, 'table');
         setPlayerChips(newPlayerChips + gainedPot);
         setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
         setPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -718,7 +746,7 @@ export default function BotPractice() {
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
 
     const commitResult = () => {
-      saveBotChips(reserveChipsRef.current + newPlayerChips);
+      saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -807,7 +835,7 @@ export default function BotPractice() {
   };
 
   const handleLeave = () => {
-    saveBotChips(reserveChipsRef.current + playerChips);
+    saveBotChips(reserveChipsRef.current + playerChips, 'table');
     returnToSetup();
   };
 
@@ -1142,10 +1170,16 @@ export default function BotPractice() {
                     type="range"
                     min={TABLE_MIN}
                     max={savedChips}
-                    step={100_000}
+                    step={500}
                     value={clampedBuyIn}
                     onChange={(e) => {
-                      const n = parseInt(e.target.value, 10);
+                      // A 100,000 step couldn't reach a bank like 1,014,000 (the
+                      // thumb stopped at 1,000,000 while the text said 1,014,000).
+                      // Fine steps, rounded to 10,000, with the very end snapping
+                      // to the whole bank.
+                      const raw = parseInt(e.target.value, 10);
+                      const n = savedChips - raw < 10_000 ? savedChips
+                        : Math.max(TABLE_MIN, Math.round(raw / 10_000) * 10_000);
                       setBuyIn(n);
                       setBuyInText(n.toLocaleString());
                     }}
@@ -1268,7 +1302,8 @@ export default function BotPractice() {
             ≡ History
           </button>
           <button
-            onClick={handleLeave}
+            data-testid="stand-up-btn"
+            onClick={() => (handLive ? setConfirmLeave(true) : handleLeave())}
             className="text-[10px] font-semibold transition-colors flex items-center gap-0.5 px-2 py-0.5 rounded-lg border"
             style={{ color: '#666', borderColor: '#2a2a32', background: 'transparent' }}
             onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
@@ -1422,6 +1457,7 @@ export default function BotPractice() {
               disabled={botActing || !!potWinAnim || heroFolding}
               toCall={toCall}
               raiseLocked={isRaiseLocked}
+              chipsIn={playerStreetBet}
             />
             {botActing && !potWinAnim && (
               <PreActionButtons
@@ -1438,6 +1474,19 @@ export default function BotPractice() {
         )
       )}
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
+      {confirmLeave && (
+        <LeaveConfirm
+          title="Stand up mid-hand?"
+          body={(() => {
+            const inPot = Math.max(0, (handStartChipsRef.current ?? playerChips) - playerChips);
+            return inPot > 0
+              ? `You'll fold this hand, and the ${fmt(inPot)} you've put in stays in the pot.`
+              : "You'll fold this hand.";
+          })()}
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={() => { setConfirmLeave(false); handleLeave(); }}
+        />
+      )}
     </div>
   );
 }

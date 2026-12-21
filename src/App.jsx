@@ -6,6 +6,7 @@ import DealMeIn, { PLAYER_AVATARS, SeatAvatar } from './components/trainer/DealM
 import BotPractice from './components/botpractice/BotPractice';
 import { evaluateBestHand } from './lib/handEvaluator';
 import { loadBotChips, loadStats, resetStats, saveBotChips } from './lib/storage';
+import LeaveConfirm from './components/shared/LeaveConfirm';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -193,10 +194,21 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handler);
   }, [profileOpen]);
 
-  const handleTabChange = (id) => {
+  // Bot Practice and the Trainer report when a hand is being played; switching
+  // tabs then would fold it (the table unmounts), so ask first.
+  const [handLive, setHandLive] = useState(false);
+  const [pendingTab, setPendingTab] = useState(null);
+
+  const switchTab = (id) => {
     setTab(id);
     localStorage.setItem('poker-trainer-tab', id);
     setHeaderChips(loadBotChips().player);
+  };
+
+  const handleTabChange = (id) => {
+    if (id === tab) return;
+    if (handLive) { setPendingTab(id); return; }
+    switchTab(id);
   };
 
   const handleNameChange = (v) => {
@@ -213,14 +225,14 @@ export default function App() {
 
   const handleAddChips = () => {
     const next = Math.max(headerChips, 1_000_000);
-    saveBotChips(next);
+    saveBotChips(next, 'header');
     setHeaderChips(next);
   };
 
   const handleResetProgress = () => {
     resetStats();
     setProfileStats(loadStats());
-    saveBotChips(1_000_000);
+    saveBotChips(1_000_000, 'reset');
     setHeaderChips(1_000_000);
     dealMeInRef.current?.reset();
   };
@@ -479,9 +491,20 @@ export default function App() {
         {tab === 'evaluator'
           ? <HandEvaluator />
           : tab === 'trainer'
-          ? <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerName={playerName} />
-          : <BotPractice />}
+          ? <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerName={playerName} onHandActiveChange={setHandLive} />
+          : <BotPractice onHandActiveChange={setHandLive} />}
       </main>
+      {pendingTab && (
+        <LeaveConfirm
+          title="Leave this hand?"
+          body={tab === 'bots'
+            ? "Switching tabs folds the hand you're playing, and the chips you've put in stay in the pot."
+            : "Switching tabs ends the hand you're playing, and this Trainer session starts over when you come back."}
+          confirmLabel="Leave hand"
+          onCancel={() => setPendingTab(null)}
+          onConfirm={() => { const id = pendingTab; setPendingTab(null); setHandLive(false); switchTab(id); }}
+        />
+      )}
     </div>
   );
 }

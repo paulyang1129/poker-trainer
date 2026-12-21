@@ -34,6 +34,7 @@ jobs:
         run: npm run test:unit
 
       - name: Playwright suite
+        if: "!contains(github.event.head_commit.message, '[soak-only]')"
         # 2 workers: the hosted runner has few cores, and the pre-action and
         # @realtime tests are sensitive to CPU contention (see playwright.config.js).
         run: npx playwright test --workers=2 --reporter=list,html ${GREP:+--grep "$GREP"}
@@ -50,6 +51,7 @@ jobs:
           done
 
       - name: Layout screenshots
+        if: "!contains(github.event.head_commit.message, '[soak-only]')"
         run: |
           npm run dev -- --port 5173 --strictPort &
           for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done

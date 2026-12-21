@@ -259,7 +259,7 @@ export function SeatAvatar({ avatarId, size = 46, selected = false }) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
+function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
@@ -298,6 +298,21 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
   // Guards the 310ms→700ms window inside handleRaise: blocks pre-actions from firing
   // between the opponent's visual response and the actual street/hand transition.
   const isResolvingRef = useRef(false);
+
+  // Dev-only test state (like Bot Practice's __POKER_STATE__), for soak tests.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__TRAINER_STATE__ = {
+      phase, playerChips, oppChips, pot, playerSB, oppSB,
+      isOppThinking, showingOutcome, handOutcome: handOutcome ? true : null,
+      position: game?.position ?? null,
+    };
+  });
+
+  // Tell App while a hand is being played, so switching tabs asks first.
+  const handLive = ['preflop', 'flop', 'turn', 'river'].includes(phase) && !handOutcome && !showingOutcome;
+  useEffect(() => { onHandActiveChange?.(handLive); }, [handLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onHandActiveChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useImperativeHandle(ref, () => ({
     reset() {
@@ -1060,6 +1075,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
           onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
           disabled={!!handOutcome || showingOutcome || isOppThinking}
           toCall={toCall}
+          chipsIn={playerSB}
         />
         {isOppThinking && !showingOutcome && (
           <PreActionButtons
