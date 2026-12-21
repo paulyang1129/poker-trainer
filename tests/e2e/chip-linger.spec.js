@@ -1123,7 +1123,7 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot'
   await page.evaluate(() => {
     const finds = [];
     window.__W_FINDS__ = finds;
-    const last = new Map(); // collect ghost -> its last distance from the pot
+    const last = new Map(); // collect ghost -> { first seen, last distance from the pot }
     const tick = () => {
       const mode = document.querySelector('[data-mode="bots"]');
       const table = mode?.querySelector('[data-testid="poker-table"]');
@@ -1138,12 +1138,15 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot'
         const ghosts = [...table.querySelectorAll('.chip-collect-to-pot')];
         for (const g of ghosts) {
           const r = g.getBoundingClientRect();
-          last.set(g, Math.hypot(r.left + r.width / 2 - (tr.left + tr.width / 2), r.top + r.height / 2 - potY));
+          const d = Math.hypot(r.left + r.width / 2 - (tr.left + tr.width / 2), r.top + r.height / 2 - potY);
+          last.set(g, { t0: last.get(g)?.t0 ?? performance.now(), age: performance.now() - (last.get(g)?.t0 ?? performance.now()), d });
         }
-        for (const [g, d] of [...last]) {
+        // Judge only ghosts that flew most of their 0.48s course: one cut short (the
+        // result screen clears any still in flight) never reached its end point.
+        for (const [g, l] of [...last]) {
           if (g.isConnected) continue;
           last.delete(g);
-          if (d > 45) finds.push(`collect ghost ended ${Math.round(d)}px from the pot`);
+          if (l.age > 380 && l.d > 45) finds.push(`collect ghost ended ${Math.round(l.d)}px from the pot`);
         }
         if (onResult) {
           const stray = [
