@@ -35,6 +35,15 @@
 | Scenario Trainer | Done — full preflop→river gameplay, opponent AI, per-decision grading |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
+| Play with friends | Friends tab — host a table, friends join by 5-letter code or invite link (?table=CODE), up to 6 seats, play chips only |
+
+### Play with friends (how it works)
+- The host's browser runs the table: `engine/friendTable.js` (pure rules) inside `HostSession` (`components/friends/friendSession.js`).
+  Guests send sit/act/leave/rebuy messages and get back `viewFor(state, playerId)`, which hides the deck and other players' cards.
+- Transport (`platform/friendNet.js`): PeerJS (WebRTC data channels; its free public server at 0.peerjs.com only introduces
+  the browsers; no account or keys). `?net=local` swaps in a BroadcastChannel between tabs of one browser (used by tests/e2e/friends.spec.js).
+- Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
+- Limits: the table lives in the host's tab (closing it ends the table); some networks block direct connections (no TURN relay).
 
 ### Known Issues / TODOs
 - No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
@@ -69,6 +78,7 @@ src/
 │   ├── handEvaluator.js    # Best-5-of-N hand ranking
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
+│   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
 │   ├── decisionAnalyzer.js # Decision grading, EV delta, feedback text
@@ -78,7 +88,8 @@ src/
 │   └── testOverrides.js    # The ONLY reader of window.__POKER_TEST_OVERRIDES__ (dev builds only)
 │
 ├── platform/
-│   └── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
+│   ├── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
+│   └── friendNet.js        # Friends-table transports: PeerJS (real) and BroadcastChannel (?net=local, tests)
 │
 ├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry), theme.js
 │
@@ -86,6 +97,7 @@ src/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
     ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + Scorecard, StatsPanel, RangeGrid...
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + HandHistoryPanel
+    ├── friends/            # FriendsTable.jsx (lobby + shared table) and friendSession.js (host/guest sessions)
     └── shared/             # Card, PlayerSeat, PokerTable, ActionButtons, RaiseMenu, ChipStack...
 
 tests/

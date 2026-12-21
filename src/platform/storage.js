@@ -120,3 +120,12 @@ export function loadPref(key, fallback = '') {
 export function savePref(key, value) {
   try { localStorage.setItem(key, value); } catch {}
 }
+
+// Per-tab values (sessionStorage): gone when the tab closes, kept across a reload.
+export function loadTabPref(key, fallback = '') {
+  try { return sessionStorage.getItem(key) || fallback; } catch { return fallback; }
+}
+
+export function saveTabPref(key, value) {
+  try { sessionStorage.setItem(key, value); } catch {}
+}
