@@ -57,7 +57,13 @@ async function trackPhasesUntilResult(page, timeout = 30_000) {
     }, 15);
   });
   await page.waitForFunction(() => window.__POKER_STATE__?.phase === 'result', null, { timeout });
-  return page.evaluate(() => { clearInterval(window.__FP_TIMER__); return window.__FP_LOG__; });
+  return page.evaluate(() => {
+    clearInterval(window.__FP_TIMER__);
+    // The wait can see 'result' before the next 15 ms sample logs it.
+    const log = window.__FP_LOG__;
+    if (log[log.length - 1] !== 'result') log.push('result');
+    return log;
+  });
 }
 
 test.beforeEach(async ({ page }) => {
