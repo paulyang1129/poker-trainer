@@ -19,7 +19,7 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref } from '../../platform/storage';
 import { isAutomatedBrowser } from '../../ui/automation';
-import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, slowWinMoment } from '../../ui/winMoment';
+import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SeatAvatar } from '../trainer/DealMeIn';
@@ -999,8 +999,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         if (!bigWin) setHeroFolding(true);
         setTimeout(() => { if (bigWin) setHeroFolding(true); commitResult(); }, bigWin ? WIN_FLIGHT_MS : 800);
       // Wait for the last bets to land in the pot first: the winnings used to leave
-      // while those bets were still flying in, so chips crossed in the middle.
-      }, (collecting ? 500 : 100) + (bigWin ? SHOWDOWN_HOLD_MS : 0));
+      // while those bets were still flying in, so chips crossed in the middle. 600ms,
+      // not 500: the collect runs 0.48s from its first paint, which can come a few
+      // frames after this timer starts, and cut at 500ms the bets stopped ~45px
+      // short of the pot. By 600ms they have landed and their own 550ms timer has
+      // cleared them.
+      }, (collecting ? COLLECT_LANDED_MS : 100) + (bigWin ? SHOWDOWN_HOLD_MS : 0));
     } else {
       setHeroFolding(true);
       setTimeout(commitResult, 370);

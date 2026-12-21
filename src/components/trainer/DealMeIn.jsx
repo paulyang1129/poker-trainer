@@ -21,7 +21,7 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand } from '../../platform/storage';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
-import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, slowWinMoment } from '../../ui/winMoment';
+import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
 
 // The opponent has no fixed play-style label: it's a blend of traits with
@@ -437,7 +437,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         const handName = evaluateBestHand([...game.holeCards, ...game.board])?.name || '';
         setWinBanner({ handName, amount: currentPot });
       }
-      const collectDelay = (playerFolded ? 0 : 480) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
+      // Start the winnings only once the last bets have landed in the pot (see
+      // COLLECT_LANDED_MS): at 480ms they could still be sliding in.
+      const collectDelay = (playerFolded ? 0 : COLLECT_LANDED_MS) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
       setTimeout(() => {
         if (!live()) return;
         // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
