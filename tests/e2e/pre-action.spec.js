@@ -209,8 +209,11 @@ test('PA-02 · pre-select Check: executes when toCall=0, cancelled when toCall>0
     const stDuring     = await gs(page);
     const phaseAtQueue = stDuring.phase; // always 'preflop' here
 
-    // During animation tableBet=0 (not yet committed) → toCall shown is 0
-    await queuePreAction(page, 'Check');
+    // Preflop the blinds are the bet to match while the first bots act, so the
+    // middle button reads "Check" for the big blind and "Call 500" for the small
+    // blind. Queue whichever it shows; the branches below hold for both.
+    await expect(strip).toBeVisible({ timeout: 8_000 });
+    await strip.locator('button').nth(1).click({ timeout: 3_000 });
     const registered = (await getPreAction(page)) === 'checkCall';
 
     // Wait until bots are no longer acting (may include flop animation if check fired)

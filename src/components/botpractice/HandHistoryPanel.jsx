@@ -52,19 +52,38 @@ function handGradeInfo(record) {
 }
 
 // ─── Grade inline badge ───────────────────────────────────────────────────────
+// Tap the badge to see why: the better action and the one-line reason the
+// trainer gives (hands saved before this change have no reason stored).
+
+const ACTION_WORD = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise', bet: 'Bet' };
 
 function GradeBadge({ grade }) {
+  const [open, setOpen] = useState(false);
   if (!grade) return null;
   const r = getRating(grade.evDelta ?? (grade.isCorrect ? 0 : -0.6));
   const ev = fmtEV(grade.evDelta);
+  const better = !grade.isCorrect && grade.correctActions?.length
+    ? grade.correctActions.map(a => ACTION_WORD[a] ?? a).join(' or ')
+    : null;
   return (
-    <span
-      data-testid="grade-badge"
-      className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${r.colorClass}`}
-      style={{ background: 'rgba(0,0,0,0.3)', borderColor: 'rgba(255,255,255,0.1)' }}
-    >
-      {r.icon}{ev ? ` ${ev}` : ''}
-    </span>
+    <>
+      <button
+        type="button"
+        data-testid="grade-badge"
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${r.colorClass}`}
+        style={{ background: 'rgba(0,0,0,0.3)', borderColor: 'rgba(255,255,255,0.1)', minHeight: 24 }}
+      >
+        {r.icon}{ev ? ` ${ev}` : ''} <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <span data-testid="grade-why" className="basis-full text-xs text-gray-300 leading-relaxed pl-1">
+          {better ? <><span className="font-semibold text-white">Better: {better}.</span> </> : grade.isCorrect ? <span className="font-semibold text-white">Good decision. </span> : null}
+          {grade.why || (!better && !grade.isCorrect ? 'No explanation was saved for this hand.' : '')}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -140,6 +159,43 @@ function DetailView({ record, onBack }) {
           );
         })}
 
+        {/* Chip movement for every seat (hands saved before this was added have none) */}
+        {record.players?.length > 0 && (
+          <div data-testid="history-chip-flows" className="border-t border-white/10 pt-4">
+            <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-2">Chips</p>
+            <table className="w-full text-xs tabular-nums">
+              <thead>
+                <tr className="text-[10px] text-gray-500 text-right">
+                  <th className="text-left font-normal pb-1">Seat</th>
+                  <th className="font-normal pb-1">Start</th>
+                  <th className="font-normal pb-1">Put in</th>
+                  <th className="font-normal pb-1">Got back</th>
+                  <th className="font-normal pb-1">Net</th>
+                </tr>
+              </thead>
+              <tbody>
+                {record.players.map(p => (
+                  <tr key={p.id} data-testid="history-chip-row" className="text-right border-t border-white/5">
+                    <td className={`text-left py-1.5 ${p.id === 'player' ? 'text-white font-semibold' : 'text-gray-300'}`}>
+                      {p.name}
+                      {p.position && <span className="text-[10px] text-gray-500"> · {p.position}</span>}
+                      {p.foldedOn && <span className="block text-[10px] text-gray-500">folded {p.foldedOn === 'preflop' ? 'preflop' : `on the ${p.foldedOn}`}</span>}
+                      {!p.foldedOn && p.allIn && <span className="block text-[10px] text-amber-500">all in</span>}
+                    </td>
+                    <td className="text-gray-400">{fmt(p.start)}</td>
+                    <td className="text-gray-300">{p.putIn ? fmt(p.putIn) : '—'}</td>
+                    <td className="text-gray-300">{p.got ? fmt(p.got) : '—'}</td>
+                    <td className="font-bold" style={{ color: p.net > 0 ? '#10b981' : p.net < 0 ? '#ef4444' : '#9ca3af' }}>
+                      {p.net > 0 ? '+' : ''}{fmt(p.net)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-[10px] text-gray-500 mt-2">Got back counts pots won and any bet nobody called.</p>
+          </div>
+        )}
+
         {/* Showdown / Result section */}
         <div className="border-t border-white/10 pt-4 space-y-3">
           <p className="text-[10px] uppercase tracking-widest text-gray-500">
@@ -199,6 +255,19 @@ function DetailView({ record, onBack }) {
   );
 }
 
+// "Lost to Blake at showdown", "Won, everyone folded", "Folded on the flop"
+function resultWords(record) {
+  const msg = record.result?.message || '';
+  const fold = record.actions?.find(a => a.actor === 'player' && a.action === 'fold');
+  if (fold) return `Folded ${fold.street === 'preflop' ? 'preflop' : `on the ${fold.street}`}`;
+  if (/all folded/i.test(msg)) return 'Won, everyone folded';
+  const m = msg.match(/^(.+?) wins!/);
+  if (m) return `Lost to ${m[1]} at showdown`;
+  if (/^You win/i.test(msg)) return `Won at showdown${record.result?.handName ? ` · ${record.result.handName}` : ''}`;
+  if (/split/i.test(msg)) return 'Split pot';
+  return msg;
+}
+
 // ─── List row ─────────────────────────────────────────────────────────────────
 
 function HandRow({ record, onClick, isError }) {
@@ -239,6 +308,11 @@ function HandRow({ record, onClick, isError }) {
         ))}
       </div>
 
+      {/* Result in words */}
+      <div className="min-w-0 flex-1 text-xs text-gray-400 truncate" data-testid="history-row-result">
+        {resultWords(record)}
+      </div>
+
       {/* Net result */}
       <div
         className="ml-auto text-sm font-bold tabular-nums shrink-0"
@@ -263,6 +337,26 @@ function HandRow({ record, onClick, isError }) {
   );
 }
 
+// Records come newest first. Hand numbers restart at 1 each time you sit down,
+// so a hand #1 closes a session (reading newest to oldest).
+function groupSessions(records) {
+  const groups = [];
+  let cur = null;
+  records.forEach(rec => {
+    if (!cur) { cur = { records: [] }; groups.push(cur); }
+    cur.records.push(rec);
+    if (!rec || typeof rec !== 'object' || rec.handNum === 1) cur = null;
+  });
+  groups.forEach(g => {
+    const first = g.records[g.records.length - 1];
+    const ts = first?.timestamp;
+    g.label = ts
+      ? new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : 'Session';
+  });
+  return groups;
+}
+
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
 export default function HandHistoryPanel({ open, onClose }) {
@@ -270,7 +364,19 @@ export default function HandHistoryPanel({ open, onClose }) {
   const [detailRecord, setDetailRecord] = useState(null);
   const [scrollPos,    setScrollPos]    = useState(0);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [mistakesOnly, setMistakesOnly] = useState(false);
   const listRef = useRef(null);
+
+  // Escape closes the detail view first, then the panel.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (detailRecord) setDetailRecord(null); else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, detailRecord]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load lazily on open; reset detail/confirm on close
   useEffect(() => {
@@ -330,7 +436,10 @@ export default function HandHistoryPanel({ open, onClose }) {
     >
       <div
         data-testid="history-panel"
-        className="bg-gray-950 border-t border-white/10 rounded-t-2xl flex flex-col overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Hand history"
+        className="w-full max-w-xl mx-auto bg-gray-950 border-t border-x border-white/10 rounded-t-2xl flex flex-col overflow-hidden"
         style={{ maxHeight: '85vh', animation: 'slide-up 0.22s ease-out forwards' }}
         onClick={e => e.stopPropagation()}
       >
@@ -342,6 +451,22 @@ export default function HandHistoryPanel({ open, onClose }) {
             <div className="flex items-center gap-2 px-4 py-3 border-b border-white/10 shrink-0 min-w-0">
               <span className="text-white font-bold flex-1 min-w-0 truncate">Hand History</span>
 
+              {records?.length > 0 && !confirmClear && (
+                <button
+                  data-testid="history-mistakes-filter"
+                  aria-pressed={mistakesOnly}
+                  onClick={() => setMistakesOnly(m => !m)}
+                  className="text-[11px] font-semibold px-2.5 rounded-full border transition-colors shrink-0"
+                  style={{
+                    minHeight: 30,
+                    color: mistakesOnly ? '#fecaca' : '#9ca3af',
+                    borderColor: mistakesOnly ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)',
+                    background: mistakesOnly ? 'rgba(239,68,68,0.12)' : 'transparent',
+                  }}
+                >
+                  Mistakes only
+                </button>
+              )}
               {records?.length > 0 && !confirmClear && (
                 <button
                   data-testid="history-clear-btn"
@@ -372,7 +497,8 @@ export default function HandHistoryPanel({ open, onClose }) {
 
               <button
                 onClick={onClose}
-                className="text-gray-500 hover:text-white transition-colors text-base leading-none pl-1 shrink-0"
+                aria-label="Close hand history"
+                className="w-11 h-11 -mr-2 flex items-center justify-center rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-colors text-base leading-none shrink-0"
               >
                 ✕
               </button>
@@ -394,16 +520,40 @@ export default function HandHistoryPanel({ open, onClose }) {
               </div>
             ) : (
               <div ref={listRef} className="overflow-y-auto flex-1">
-                {records.map((rec, i) => {
-                  try {
-                    if (typeof rec !== 'object' || rec === null || !rec.handNum) throw new Error('invalid');
-                    return (
-                      <HandRow key={`${rec.handNum}-${i}`} record={rec} onClick={() => handleRowClick(rec)} />
-                    );
-                  } catch {
-                    return <HandRow key={i} isError />;
-                  }
+                {groupSessions(records).map((group, gi) => {
+                  const rows = mistakesOnly
+                    ? group.records.filter(r => handGradeInfo(r)?.label === 'Mistake')
+                    : group.records;
+                  if (rows.length === 0) return null;
+                  const net = group.records.reduce((sum, r) => sum + (r?.result?.playerNet ?? 0), 0);
+                  return (
+                    <section key={gi} aria-label="Session">
+                      <div
+                        data-testid="history-session"
+                        className="sticky top-0 z-10 flex items-center justify-between px-4 py-1.5 text-[10px] uppercase tracking-widest"
+                        style={{ background: '#0b0b0e', color: '#9ca3af' }}
+                      >
+                        <span>{group.label} · {group.records.length} hand{group.records.length === 1 ? '' : 's'}</span>
+                        <span className="tabular-nums font-bold" style={{ color: net > 0 ? '#10b981' : net < 0 ? '#ef4444' : '#9ca3af' }}>
+                          {net > 0 ? '+' : ''}{fmt(net)}
+                        </span>
+                      </div>
+                      {rows.map((rec, i) => {
+                        try {
+                          if (typeof rec !== 'object' || rec === null || !rec.handNum) throw new Error('invalid');
+                          return (
+                            <HandRow key={`${gi}-${rec.handNum}-${i}`} record={rec} onClick={() => handleRowClick(rec)} />
+                          );
+                        } catch {
+                          return <HandRow key={`${gi}-${i}`} isError />;
+                        }
+                      })}
+                    </section>
+                  );
                 })}
+                {mistakesOnly && !records.some(r => handGradeInfo(r)?.label === 'Mistake') && (
+                  <p className="px-4 py-8 text-center text-sm text-gray-500">No mistakes saved. Nice.</p>
+                )}
               </div>
             )}
           </div>

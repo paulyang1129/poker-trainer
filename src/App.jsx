@@ -6,7 +6,6 @@ import DealMeIn, { PLAYER_AVATARS, SeatAvatar } from './components/trainer/DealM
 import BotPractice from './components/botpractice/BotPractice';
 import { evaluateBestHand } from './engine/handEvaluator';
 import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref } from './platform/storage';
-import LeaveConfirm from './components/shared/LeaveConfirm';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -97,70 +96,67 @@ function HandEvaluator() {
     setActiveSlot({ type: 'hole', index: 0 });
   };
 
+  // What the picker is filling next, in words.
+  const slotName = (slot) => !slot ? '' : slot.type === 'hole'
+    ? `your ${slot.index === 0 ? 'first' : 'second'} card`
+    : ['the first flop card', 'the second flop card', 'the third flop card', 'the turn card', 'the river card'][slot.index];
+
   return (
-    <div className="space-y-4">
-      {/* Poker Table */}
+    <div className="space-y-3">
+      {/* Poker Table — your hand first (the picker fills it first), then the board */}
       <div
-        className="relative rounded-[48px] overflow-hidden"
+        className="relative rounded-[36px] overflow-hidden"
         style={{
           background: 'linear-gradient(160deg, #1d6b40 0%, #145230 50%, #0e3d25 100%)',
-          border: '10px solid #5a3018',
+          border: '8px solid #5a3018',
           boxShadow: '0 0 0 2px #3a1d0a, 0 24px 60px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.06)',
         }}
       >
-        <div
-          className="absolute inset-0 pointer-events-none opacity-[0.04]"
-          style={{ backgroundImage: 'repeating-linear-gradient(45deg,#000 0px,#000 1px,transparent 1px,transparent 7px)' }}
-        />
-        <div className="relative p-5 space-y-5">
-          <section>
-            <p
-              className="text-[10px] uppercase tracking-[0.25em] text-center mb-3"
-              style={{ color: 'rgba(240,165,0,0.7)' }}
-            >
-              The Board
-            </p>
-            <div className="flex justify-center gap-2 flex-wrap">
-              {commCards.map((card, i) => (
-                <CardSlot key={i} card={card}
-                  isActive={activeSlot?.type === 'comm' && activeSlot?.index === i}
-                  onClick={() => handleSlotClick('comm', i)} />
-              ))}
-            </div>
-          </section>
-          <div className="border-t border-white/10" />
-          <section className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
-            <div className="flex-shrink-0">
-              <p
-                className="text-[10px] uppercase tracking-[0.25em] text-center mb-3"
-                style={{ color: 'rgba(240,165,0,0.7)' }}
-              >
+        <div className="relative p-4 space-y-4">
+          <div className="flex items-end justify-center gap-5 flex-wrap">
+            <section>
+              <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgba(240,165,0,0.8)' }}>
                 Your Hand
               </p>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5">
                 {holeCards.map((card, i) => (
-                  <CardSlot key={i} card={card}
+                  <CardSlot key={i} card={card} label={`Your card ${i + 1}`}
                     isActive={activeSlot?.type === 'hole' && activeSlot?.index === i}
                     onClick={() => handleSlotClick('hole', i)} />
                 ))}
               </div>
-            </div>
-            <div className="flex-1 w-full min-w-0 bg-black/30 rounded-2xl p-4">
-              <HandResult result={handResult} cardCount={cardCount} />
-            </div>
-          </section>
+            </section>
+            <section>
+              <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgba(240,165,0,0.8)' }}>
+                The Board
+              </p>
+              <div className="flex gap-1.5">
+                {commCards.map((card, i) => (
+                  <CardSlot key={i} card={card} label={['Flop 1', 'Flop 2', 'Flop 3', 'Turn', 'River'][i]}
+                    isActive={activeSlot?.type === 'comm' && activeSlot?.index === i}
+                    onClick={() => handleSlotClick('comm', i)} />
+                ))}
+              </div>
+            </section>
+          </div>
+          {/* Fixed height so the page doesn't jump when the first card goes in */}
+          <div className="bg-black/30 rounded-2xl p-4 flex flex-col justify-center" style={{ minHeight: 150 }}>
+            <HandResult result={handResult} cardCount={cardCount} />
+          </div>
         </div>
       </div>
 
       <div className="flex justify-between items-center px-1">
-        <span className="text-xs text-gray-600">{cardCount}/7 cards selected</span>
+        <span className="text-xs text-gray-500">{cardCount}/7 cards selected</span>
         <button onClick={handleClearAll}
-          className="text-xs text-gray-500 hover:text-red-400 transition-colors px-2 py-1 rounded hover:bg-red-400/10">
+          className="text-xs text-gray-400 hover:text-red-400 transition-colors px-3 rounded hover:bg-red-400/10"
+          style={{ minHeight: 44 }}>
           Clear All
         </button>
       </div>
 
-      <CardPicker usedCards={usedCards} onCardSelect={handleCardSelect} activeSlot={activeSlot} />
+      <CardPicker usedCards={usedCards} onCardSelect={handleCardSelect} activeSlot={activeSlot}
+        prompt={`Pick ${slotName(activeSlot)}`} />
     </div>
   );
 }
@@ -190,25 +186,39 @@ export default function App() {
         setProfileOpen(false);
       }
     };
+    const onKey = (e) => { if (e.key === 'Escape') setProfileOpen(false); };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [profileOpen]);
 
-  // Bot Practice and the Trainer report when a hand is being played; switching
-  // tabs then would fold it (the table unmounts), so ask first.
-  const [handLive, setHandLive] = useState(false);
-  const [pendingTab, setPendingTab] = useState(null);
-
-  const switchTab = (id) => {
-    setTab(id);
-    savePref('poker-trainer-tab', id);
-    setHeaderChips(loadBotChips().player);
-  };
+  // Each mode stays mounted (hidden) once visited, so switching tabs mid-hand
+  // keeps the table, the hand and the Evaluator's cards; the game waits for you.
+  // Bot Practice and the Trainer report a live hand so its tab can show a dot.
+  const [visited, setVisited] = useState(() => ({ [tab]: true }));
+  const [liveTrainer, setLiveTrainer] = useState(false);
+  // Phones (< 640px) get a bottom tab bar instead of the header pills. Only one
+  // set of tabs is in the page at a time, so each tab name appears once.
+  const phoneQuery = '(max-width: 639px)';
+  const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(phoneQuery).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(phoneQuery);
+    if (!mq) return;
+    const onChange = () => setIsPhone(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+  const [liveBots, setLiveBots] = useState(false);
 
   const handleTabChange = (id) => {
     if (id === tab) return;
-    if (handLive) { setPendingTab(id); return; }
-    switchTab(id);
+    setTab(id);
+    setVisited(v => (v[id] ? v : { ...v, [id]: true }));
+    savePref('poker-trainer-tab', id);
+    setHeaderChips(loadBotChips().player);
   };
 
   const handleNameChange = (v) => {
@@ -279,8 +289,8 @@ export default function App() {
             </span>
           </div>
 
-          {/* Center: pill tab navigation */}
-          <div className="flex flex-1 justify-center min-w-0">
+          {/* Center: pill tab navigation (phones use the bottom tab bar) */}
+          {!isPhone && <div className="flex flex-1 justify-center min-w-0">
             <div
               className="flex gap-px p-0.5 rounded-full"
               style={{ background: '#141416', border: '1px solid #1e1e24' }}
@@ -289,7 +299,8 @@ export default function App() {
                 <button
                   key={id}
                   onClick={() => handleTabChange(id)}
-                  className="rounded-full font-semibold transition-all duration-150 active:scale-95"
+                  aria-current={tab === id ? 'page' : undefined}
+                  className="relative rounded-full font-semibold transition-all duration-150 active:scale-95"
                   style={{
                     fontSize: 11,
                     padding: '5px clamp(7px, 2vw, 11px)',
@@ -300,10 +311,20 @@ export default function App() {
                   }}
                 >
                   {label}
+                  {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer)) && (
+                    <span
+                      data-testid={`tab-live-${id}`}
+                      aria-label="hand in progress"
+                      className="absolute rounded-full"
+                      style={{ top: 2, right: 2, width: 6, height: 6, background: '#f5c518' }}
+                    />
+                  )}
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
+
+          {isPhone && <div className="flex-1" />}
 
           {/* Right: user HUD */}
           <div className="flex items-center gap-1.5 shrink-0">
@@ -338,6 +359,8 @@ export default function App() {
                 color: '#fff',
                 fontSize: 11,
                 padding: '5px 8px',
+                minHeight: 32,
+                minWidth: 32,
                 letterSpacing: '0.04em',
                 boxShadow: '0 2px 8px rgba(224,48,48,0.35)',
               }}
@@ -350,9 +373,11 @@ export default function App() {
             <div ref={profileRef} style={{ position: 'relative' }}>
               <button
                 onClick={() => setProfileOpen(o => !o)}
+                aria-label="Profile"
+                aria-expanded={profileOpen}
                 style={{
                   background: 'none', border: 'none', cursor: 'pointer',
-                  padding: 0, flexShrink: 0, borderRadius: '50%',
+                  padding: 6, margin: -6, flexShrink: 0, borderRadius: '50%',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}
               >
@@ -423,13 +448,13 @@ export default function App() {
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '12px 16px' }}>
                     <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
                       <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Hands Played
+                        Trainer hands
                       </div>
                       <div style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>{profileStats.totalHands}</div>
                     </div>
                     <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
                       <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Accuracy
+                        Trainer accuracy
                       </div>
                       <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981' }}>{accuracy}%</div>
                     </div>
@@ -456,17 +481,7 @@ export default function App() {
 
                   {/* Action buttons */}
                   <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <button
-                      onClick={handleAddChips}
-                      style={{
-                        background: '#e03030', color: '#fff', border: 'none', borderRadius: 8,
-                        padding: '10px 0', fontWeight: 700, fontSize: 13, cursor: 'pointer',
-                        width: '100%', letterSpacing: '0.04em',
-                        boxShadow: '0 2px 8px rgba(224,48,48,0.3)',
-                      }}
-                    >
-                      Refill Chips
-                    </button>
+                    {/* Adding chips lives in one place: the + Chips button in the top bar. */}
                     <button
                       onClick={handleResetProgress}
                       style={{
@@ -487,24 +502,62 @@ export default function App() {
       </header>
 
       {/* Tab content */}
-      <main className="max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">
-        {tab === 'evaluator'
-          ? <HandEvaluator />
-          : tab === 'trainer'
-          ? <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerName={playerName} onHandActiveChange={setHandLive} />
-          : <BotPractice onHandActiveChange={setHandLive} />}
+      <main className="app-main max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">
+        {visited.evaluator && (
+          <div data-mode="evaluator" hidden={tab !== 'evaluator'} className="space-y-4">
+            <HandEvaluator />
+          </div>
+        )}
+        {visited.trainer && (
+          <div data-mode="trainer" hidden={tab !== 'trainer'} className="space-y-4">
+            <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerName={playerName} onHandActiveChange={setLiveTrainer} />
+          </div>
+        )}
+        {visited.bots && (
+          <div data-mode="bots" hidden={tab !== 'bots'} className="space-y-4">
+            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} />
+          </div>
+        )}
       </main>
-      {pendingTab && (
-        <LeaveConfirm
-          title="Leave this hand?"
-          body={tab === 'bots'
-            ? "Switching tabs folds the hand you're playing, and the chips you've put in stay in the pot."
-            : "Switching tabs ends the hand you're playing, and this Trainer session starts over when you come back."}
-          confirmLabel="Leave hand"
-          onCancel={() => setPendingTab(null)}
-          onConfirm={() => { const id = pendingTab; setPendingTab(null); setHandLive(false); switchTab(id); }}
-        />
-      )}
+
+      {/* Phone tab bar: thumb reach, and it frees the top bar for the chip count. */}
+      {isPhone && <nav
+        data-testid="bottom-tabs"
+        aria-label="Modes"
+        className="bottom-tabs fixed bottom-0 inset-x-0 z-40 grid grid-cols-3"
+      >
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            onClick={() => handleTabChange(id)}
+            aria-current={tab === id ? 'page' : undefined}
+            className="relative flex flex-col items-center justify-center gap-0.5 font-semibold active:scale-95 transition-transform"
+            style={{ minHeight: 56, fontSize: 11, color: tab === id ? '#fff' : '#8b8b94' }}
+          >
+            <TabIcon id={id} active={tab === id} />
+            {label}
+            {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer)) && (
+              <span aria-label="hand in progress" className="absolute rounded-full"
+                style={{ top: 8, left: 'calc(50% + 10px)', width: 7, height: 7, background: '#f5c518' }} />
+            )}
+          </button>
+        ))}
+      </nav>}
     </div>
+  );
+}
+
+// Bottom-tab icons: a magnifier over a card (Evaluator), a target (Trainer), a table (Bots).
+function TabIcon({ id, active }) {
+  const c = active ? '#e03030' : 'currentColor';
+  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+  if (id === 'evaluator') return (
+    <svg {...common}><rect x="4" y="3" width="11" height="15" rx="2" /><circle cx="15.5" cy="15.5" r="3.5" /><path d="M18 18l3 3" /></svg>
+  );
+  if (id === 'trainer') return (
+    <svg {...common}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="0.5" fill={c} /></svg>
+  );
+  return (
+    <svg {...common}><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="7" cy="4" r="1.5" /><circle cx="17" cy="4" r="1.5" /><circle cx="12" cy="20.5" r="1.5" /></svg>
   );
 }

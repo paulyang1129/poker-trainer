@@ -1,0 +1,93 @@
+// Measured chip flights. A flying chip pile is drawn where it ends up (or where
+// it starts) and its keyframes translate it by CSS variables; these helpers
+// measure the real distance on screen and set those variables when the pile
+// mounts (React runs ref callbacks before the browser paints), so chips travel
+// from the player's seat to the felt, from the felt into the pot, and from the
+// pot to the winner, whatever the table's size or the seat's position.
+//
+// Each game mode lives in an element with data-mode (App.jsx), and both modes
+// can be mounted at once, so lookups stay inside the node's own mode.
+
+function root(node) {
+  return node?.closest?.('[data-mode]') ?? document;
+}
+
+function centre(el) {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function setVars(node, from, to, xVar, yVar) {
+  node.style.setProperty(xVar, `${Math.round(to.x - from.x)}px`);
+  node.style.setProperty(yVar, `${Math.round(to.y - from.y)}px`);
+}
+
+// Offset from the node's static anchor (its parent, which isn't animated) to
+// the element matching `selector`. Used for "start at the seat" and "end at
+// the winner" flights.
+export function aimAt(node, selector, xVar, yVar) {
+  if (!node || !selector) return;
+  const anchor = node.parentElement;
+  const target = root(node).querySelector(selector);
+  if (!anchor || !target) return;
+  setVars(node, centre(anchor), centre(target), xVar, yVar);
+}
+
+// --- Collect ghosts (bet piles swept into the pot at the end of a street) ---
+// Measured from the pile on screen to the pot, so piles on every side of the
+// table meet at the pot whatever the seat layout or screen width. (They used to
+// slide a fixed 82-88px straight up or down, which sent piles beside, below or
+// level with the pot away from it and across the felt.)
+
+// The mounted mode's own element, so a hidden mode's piles are never measured.
+function modeRoot(mode) {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector(`[data-mode="${mode}"]`) ?? document;
+}
+
+// Pot centre in page coordinates: centred in the table, on the pot pill when it is
+// shown (the pot row sits at top 118px and is about 26px tall).
+function potCentre(table) {
+  const tr = table.getBoundingClientRect();
+  const pill = table.querySelector('[data-testid="pot-display"]');
+  const y = pill ? centre(pill).y : tr.top + 131;
+  return { x: tr.left + tr.width / 2, y };
+}
+
+// Offset in px from the element's centre to the pot, or null when it isn't on a
+// visible table.
+export function offsetToPotFrom(el) {
+  if (!el) return null;
+  const table = el.closest('[data-testid="poker-table"]');
+  if (!table) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return null;
+  const pot = potCentre(table);
+  const c = centre(el);
+  return { dx: Math.round(pot.x - c.x), dy: Math.round(pot.y - c.y) };
+}
+
+// Same, for the pile with this data-testid (e.g. "bet-chip-player") in this mode;
+// null when the pile isn't on screen (a bet-fly may be standing in for it).
+export function offsetToPot(mode, testId) {
+  const root = modeRoot(mode);
+  return offsetToPotFrom(root?.querySelector(`[data-testid="${testId}"]`));
+}
+
+// Offset for a pile centred horizontally `edgePx` from the table's top or bottom
+// edge: used when the pile itself isn't on screen.
+export function offsetToPotFromEdge(mode, edge, edgePx, pileH = 24) {
+  const table = modeRoot(mode)?.querySelector('[data-testid="poker-table"]');
+  if (!table) return null;
+  const tr = table.getBoundingClientRect();
+  if (tr.width === 0 && tr.height === 0) return null;
+  const pot = potCentre(table);
+  const y = edge === 'top' ? tr.top + edgePx + pileH / 2 : tr.bottom - edgePx - pileH / 2;
+  return { dx: 0, dy: Math.round(pot.y - y) };
+}
+
+// Style for the element that carries the .chip-collect-to-pot animation.
+export function collectVars(off, fallback) {
+  const o = off ?? fallback ?? { dx: 0, dy: 0 };
+  return { '--collect-dx': `${o.dx}px`, '--collect-dy': `${o.dy}px` };
+}

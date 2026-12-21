@@ -30,35 +30,28 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   // would only be refunded), so its amount can be less than the player's stack.
   const allInLabel = 'All In';
 
-  let presets;
-  if (facingBet) {
-    const twoX   = Math.min(oppSB * 2, maxTotal);
-    const threeX = Math.min(oppSB * 3, maxTotal);
-    if (twoX === maxTotal) {
-      // Player can't afford even 2×; only show All In to avoid duplicate buttons.
-      presets = [{ label: allInLabel, total: effectiveAllIn, extra: effectiveAllIn - playerSB }];
-    } else {
-      const raw = [
-        { label: '2×',       total: twoX,           extra: twoX   - playerSB },
-        { label: '3×',       total: threeX,          extra: threeX - playerSB },
-        { label: allInLabel, total: effectiveAllIn,  extra: effectiveAllIn - playerSB },
+  // Presets are one tap. Facing a bet: 2× / 3× the bet plus a pot-sized raise;
+  // into an unbet street: ½, ⅔ and full pot. All In always last.
+  // `pot` already includes this street's bets.
+  const potAfterCall = pot + Math.max(0, oppSB - playerSB);
+  const potRaise = (f) => Math.min(Math.max(minTotal, Math.round((facingBet ? oppSB : playerSB) + f * potAfterCall)), maxTotal);
+  const raw = facingBet
+    ? [
+        { label: '2×',    total: Math.min(oppSB * 2, maxTotal) },
+        { label: '3×',    total: Math.min(oppSB * 3, maxTotal) },
+        { label: 'Pot',   total: potRaise(1) },
+      ]
+    : [
+        { label: '½ Pot', total: potRaise(0.5) },
+        { label: '⅔ Pot', total: potRaise(2 / 3) },
+        { label: 'Pot',   total: potRaise(1) },
       ];
-      // Always keep All In (last); deduplicate middle entries only.
-      presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
-    }
-  } else {
-    // Nothing to call. `pot` already includes this street's bets, so a pot-sized
-    // bet adds `pot` on top of what the player has in (the BB's own blind when
-    // it has the option). Never below the minimum raise.
-    const halfPot = Math.min(Math.max(minTotal, playerSB + Math.round(pot / 2)), maxTotal);
-    const fullPot = Math.min(Math.max(minTotal, playerSB + pot), maxTotal);
-    const raw = [
-      { label: '½ Pot',    total: halfPot,          extra: halfPot - playerSB },
-      { label: 'Pot',      total: fullPot,           extra: fullPot - playerSB },
-      { label: allInLabel, total: effectiveAllIn,    extra: effectiveAllIn - playerSB },
-    ];
-    presets = raw.filter((o, i, arr) => i === arr.length - 1 || i === 0 || o.total > arr[i - 1].total);
-  }
+  // Drop sizes that reach the stack (All In covers them) and repeats; keep All In.
+  const sized = raw
+    .filter(o => o.total < effectiveAllIn)
+    .filter((o, i, arr) => i === 0 || o.total > arr[i - 1].total);
+  const presets = [...sized, { label: allInLabel, total: effectiveAllIn }]
+    .map(o => ({ ...o, extra: o.total - playerSB }));
 
   const clampTotal = (total) => Math.min(Math.max(Math.round(total), minTotal), maxTotal);
 
@@ -80,37 +73,71 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
 
   const customExtra = custom - playerSB;
 
-  // Rendered in the normal flow above the action buttons (it used to float over
+  // Big blinds and share of the pot for the amount readout.
+  const bb = custom / BIG_BLIND;
+  const bbText = `${Number.isInteger(bb) ? bb : bb.toFixed(1)} BB`;
+  const potShare = potAfterCall > 0 ? Math.round(((custom - (facingBet ? oppSB : playerSB)) / potAfterCall) * 100) : null;
+  const step = (dir) => applyTotal(custom + dir * BIG_BLIND);
+
+  // A sheet that sits directly above the action buttons (it used to float over
   // the table and hid the player's hole cards and the board while sizing).
   return (
     <div className="raise-popup relative mb-2 bg-gray-950 border border-white/10 rounded-2xl shadow-2xl shadow-black/80 z-10">
-      <div className="flex items-center justify-between px-4 pt-3 pb-2.5 border-b border-white/10">
-        <span className="text-[10px] text-gray-500 uppercase tracking-widest">{isRaise ? 'Raise to' : 'Bet amount'}</span>
+      <div className="flex items-center justify-between px-4 pt-2 pb-2 border-b border-white/10">
+        <span className="text-[10px] text-gray-400 uppercase tracking-widest">{isRaise ? 'Raise to' : 'Bet amount'}</span>
         <button
           onClick={onCancel}
-          className="w-6 h-6 flex items-center justify-center rounded-full text-gray-500 hover:text-white hover:bg-white/10 text-xs leading-none transition-all duration-150"
+          className="w-11 h-11 -mr-3 flex items-center justify-center rounded-full text-gray-400 hover:text-white hover:bg-white/10 text-sm leading-none transition-all duration-150"
           aria-label="Cancel raise"
         >✕</button>
       </div>
 
-      <div className={`grid gap-2 px-3 pt-3 pb-2 ${presets.length === 3 ? 'grid-cols-3' : presets.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+      <div className={`grid gap-2 px-3 pt-3 pb-2 ${presets.length >= 4 ? 'grid-cols-4' : presets.length === 3 ? 'grid-cols-3' : presets.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
         {presets.map(({ label, total, extra }) => (
           <button
             key={label}
             onClick={() => onRaise(total)}
             disabled={extra <= 0}
-            className="bg-white/5 border border-white/10 hover:bg-emerald-900/50 hover:border-emerald-600/50 rounded-xl py-3 px-2 flex flex-col items-center gap-0.5 transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="bg-white/5 border border-white/10 hover:bg-amber-900/40 hover:border-amber-600/50 rounded-xl py-2.5 px-1 flex flex-col items-center gap-0.5 transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ minHeight: 48 }}
           >
             <span className="text-white font-bold text-sm">{label}</span>
-            <span className="text-gray-500 text-[10px]">{fmt(total)}</span>
+            <span className="text-gray-400 text-[10px] tabular-nums">{fmt(total)}</span>
           </button>
         ))}
       </div>
 
-      <div className="px-4 pt-1 pb-4 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] text-gray-500 uppercase tracking-wider">Custom</span>
-          <span className="text-white font-semibold text-xs">{fmt(custom)}</span>
+      <div className="px-3 pt-1 pb-3 space-y-2">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => step(-1)}
+            disabled={custom <= minTotal}
+            aria-label="One big blind less"
+            className="w-12 h-12 shrink-0 rounded-xl border border-white/15 bg-white/5 text-white text-xl font-bold active:scale-95 disabled:opacity-30"
+          >−</button>
+          <div className="flex-1 text-center min-w-0">
+            <input
+              type="number"
+              value={inputVal}
+              min={minTotal}
+              max={maxTotal}
+              inputMode="numeric"
+              aria-label={`${verb} to amount`}
+              onChange={(e) => onType(e.target.value)}
+              onBlur={commitInput}
+              onKeyDown={(e) => e.key === 'Enter' && commitInput()}
+              className="w-full bg-transparent text-center text-white text-2xl font-extrabold tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            <div className="text-[11px] text-gray-400 tabular-nums">
+              {bbText}{potShare != null && potShare > 0 ? ` · ${potShare}% pot` : ''}
+            </div>
+          </div>
+          <button
+            onClick={() => step(1)}
+            disabled={custom >= maxTotal}
+            aria-label="One big blind more"
+            className="w-12 h-12 shrink-0 rounded-xl border border-white/15 bg-white/5 text-white text-xl font-bold active:scale-95 disabled:opacity-30"
+          >+</button>
         </div>
         <input
           type="range"
@@ -118,34 +145,23 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
           max={maxTotal}
           step={BIG_BLIND}
           value={custom}
+          aria-label={`${verb} size`}
           onChange={(e) => applyTotal(Number(e.target.value))}
-          className="w-full accent-emerald-500 cursor-pointer"
+          className="w-full accent-amber-500 cursor-pointer"
         />
-        <div className="flex items-center justify-between text-[10px] text-gray-600 -mt-1">
+        <div className="flex items-center justify-between text-[10px] text-gray-500 -mt-1">
           <span data-testid="raise-min">{fmt(minTotal)}</span>
           <span>{fmt(effectiveAllIn)} all in</span>
         </div>
-        <div className="flex gap-2 pt-1">
-          <input
-            type="number"
-            value={inputVal}
-            min={minTotal}
-            max={maxTotal}
-            inputMode="numeric"
-            aria-label={`${verb} to amount`}
-            onChange={(e) => onType(e.target.value)}
-            onBlur={commitInput}
-            onKeyDown={(e) => e.key === 'Enter' && commitInput()}
-            className="flex-1 bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
-          <button
-            onClick={() => onRaise(custom)}
-            disabled={customExtra <= 0}
-            className="bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg text-sm transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {verb} ↑
-          </button>
-        </div>
+        <button
+          data-testid="raise-confirm"
+          onClick={() => onRaise(custom)}
+          disabled={customExtra <= 0}
+          className="w-full rounded-xl text-white font-extrabold text-base transition-all duration-150 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+          style={{ minHeight: 52, background: 'linear-gradient(170deg, #92400e 0%, #d97706 50%, #92400e 100%)' }}
+        >
+          {verb} {isRaise ? 'to ' : ''}{fmt(custom)}
+        </button>
       </div>
     </div>
   );

@@ -1,54 +1,58 @@
-// Grid of all 52 cards for the Hand Evaluator — lets users pick cards for evaluation.
-import Card from '../shared/Card';
+// All 52 cards for the Hand Evaluator in one 13 × 4 grid (ranks across, suits
+// down) that fits a phone without sideways scrolling. Each card is a real
+// button; cards already on the table are dimmed and disabled. The picker sticks
+// to the bottom of the screen so picking seven cards needs no scrolling.
 import { RANKS, SUITS } from '../../engine/handEvaluator';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const SUIT_NAME   = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
 const SUIT_IS_RED = { s: false, h: true, d: true, c: false };
+const RANK_NAME   = { A: 'Ace', K: 'King', Q: 'Queen', J: 'Jack', T: '10' };
 // Ranks displayed high-to-low (A … 2)
 const RANKS_DESC = [...RANKS].reverse();
 
-export default function CardPicker({ usedCards, onCardSelect, activeSlot }) {
+export default function CardPicker({ usedCards, onCardSelect, activeSlot, prompt }) {
   const usedSet = new Set(usedCards.filter(Boolean).map(c => `${c.rank}${c.suit}`));
-  const hasActive = !!activeSlot;
 
   return (
-    <div className="bg-gray-900/80 border border-gray-800 rounded-2xl p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs uppercase tracking-widest text-gray-500">Card Picker</h3>
-        {hasActive && (
-          <span className="text-xs text-yellow-400 animate-pulse">↑ pick a card</span>
-        )}
-      </div>
-
-      {SUITS.map(suit => (
-        <div key={suit} className="flex items-center gap-2">
-          {/* Suit label */}
-          <span
-            className={`text-base font-bold w-5 flex-shrink-0 text-center ${
-              SUIT_IS_RED[suit] ? 'text-red-500' : 'text-gray-300'
-            }`}
-          >
-            {SUIT_SYMBOL[suit]}
-          </span>
-
-          {/* Cards — scrollable on small screens */}
-          <div className="flex gap-1 overflow-x-auto picker-row pb-0.5">
+    <div
+      data-testid="card-picker"
+      className="card-picker sticky z-30 -mx-3 px-2 pt-2 rounded-t-2xl border-t border-white/10"
+      style={{ background: '#121216' }}
+    >
+      <p className="text-center text-xs pb-2" style={{ color: activeSlot ? '#f5c518' : '#9ca3af' }} aria-live="polite">
+        {activeSlot ? prompt : 'All seven cards are in. Tap a card on the table to change it.'}
+      </p>
+      <div className="space-y-1" role="group" aria-label="Card picker">
+        {SUITS.map(suit => (
+          <div key={suit} className="grid gap-[3px]" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }}>
             {RANKS_DESC.map(rank => {
-              const key = `${rank}${suit}`;
+              const key  = `${rank}${suit}`;
               const used = usedSet.has(key);
               return (
-                <Card
+                <button
                   key={key}
-                  card={{ rank, suit }}
-                  size="sm"
-                  disabled={used}
+                  data-testid={`pick-${key}`}
+                  disabled={used || !activeSlot}
                   onClick={() => onCardSelect({ rank, suit })}
-                />
+                  aria-label={`${RANK_NAME[rank] ?? rank} of ${SUIT_NAME[suit]}`}
+                  className="rounded-md flex flex-col items-center justify-center font-extrabold leading-none transition-transform active:scale-90 disabled:cursor-not-allowed"
+                  style={{
+                    minHeight: 42,
+                    fontSize: 13,
+                    background: '#fafaf7',
+                    color: SUIT_IS_RED[suit] ? '#c62828' : '#111',
+                    opacity: used ? 0.22 : 1,
+                  }}
+                >
+                  <span>{rank === 'T' ? '10' : rank}</span>
+                  <span style={{ fontSize: 12 }}>{SUIT_SYMBOL[suit]}</span>
+                </button>
               );
             })}
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

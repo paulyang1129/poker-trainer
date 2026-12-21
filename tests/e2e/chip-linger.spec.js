@@ -16,6 +16,7 @@
  *   D — Player calls on the flop → chip clears before turn
  *   E — No chip stuck when all bots fold preflop (player wins uncontested)
  *   F — Folded bot's blind chip ($500 SB) is gone when the flop starts [Bug 2]
+ *   W — No stray chips on the result screen; collect ghosts land on the pot
  */
 import { test, expect } from '@playwright/test';
 
@@ -372,7 +373,8 @@ test('J — SB call that ends the round: no bet-fly/collect-ghost overlap', asyn
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
 
   // The collect ghost must appear immediately — the chips still move to the pot.
-  await expect(page.locator('.chip-collect-up')).toBeAttached({ timeout: 200 });
+  // Every betting seat gets a ghost (the SB's and the BB's here), so check that one is there.
+  await expect(page.locator('.chip-collect-to-pot').first()).toBeAttached({ timeout: 200 });
   // But the bet-fly chip must NOT — it would just be a second, overlapping element
   // representing the same movement.
   await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 50 });
@@ -906,7 +908,7 @@ test('T — street transition: collect ghost matches static pile, one per seat, 
 
   // (a) One collect ghost per betting seat, including the player (playerStreetBet was
   // just bumped by this call) — checked as soon as the blinds have acted.
-  const ghostLocator = page.locator('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right');
+  const ghostLocator = page.locator('.chip-collect-to-pot');
   await expect(ghostLocator).toHaveCount(bettingBotIds.length + 1, { timeout: 2_000 });
 
   // (b) Ghost size matches the static pile's size (same ChipStack size prop).
@@ -923,7 +925,7 @@ test('T — street transition: collect ghost matches static pile, one per seat, 
     const { staticsPresent, ghostCount } = await page.evaluate((ids) => {
       const testids = ids.map(id => `bet-chip-${id}`).concat(['bet-chip-player']);
       const staticsPresent = testids.filter(t => document.querySelector(`[data-testid="${t}"]`));
-      const ghostCount = document.querySelectorAll('.chip-collect-down, .chip-collect-up, .chip-collect-from-left, .chip-collect-from-right').length;
+      const ghostCount = document.querySelectorAll('.chip-collect-to-pot').length;
       return { staticsPresent, ghostCount };
     }, bettingBotIds);
     if (ghostCount > 0) {
@@ -1073,31 +1075,105 @@ test('V — bet-fly ghost lands at its own seat, not the pot', async ({ page }) 
   // ── Player raise ──
   await doAnyRaise(page);
   await expect(page.locator('[data-testid="player-bet-anim"]')).toBeAttached({ timeout: 200 });
-  // Old buggy chip-arc-opp shape would have moved 44px by 38% and 80px by 72% of its
-  // (800ms) duration; chip-arc-player was never buggy, but poll it with the same
-  // methodology for a consistent, direct regression guard on both.
+  // Bets now fly from the bettor's own stack to their pile on the felt (Paul's
+  // ask: chips should visibly come from the player). The regression this guards
+  // is a bet-fly heading for the pot, so the flight may be as long as the trip
+  // from the seat to the pile, but no longer, and it must end on the pile.
+  const heroStack = await centerOf(page.locator('[data-testid="chip-player"]'));
   const { first: playerFirst, maxD: playerMaxD } = await maxDisplacementOverTime(page, '[data-testid="player-bet-anim"] > div', 300);
   expect(playerFirst, 'V: player bet-fly ghost must have been observed at least once').not.toBeNull();
-  expect(playerMaxD, 'V: player bet-fly must be a small local arrival, not a cross-table journey').toBeLessThan(40);
   await page.waitForTimeout(200); // comfortably past the 340ms clear
   const staticPlayer = await centerOf(page.locator('[data-testid="bet-chip-player"]'));
   expect(staticPlayer, 'V: static player pile must exist after the ghost clears').not.toBeNull();
-  expect(dist(playerFirst, staticPlayer), 'V: player bet-fly must end near the static pile (loose bound — playerFirst may be mid-flight)').toBeLessThan(70);
+  expect(playerMaxD, 'V: player bet-fly travels no further than from your stack to your pile').toBeLessThan(dist(heroStack, staticPlayer) + 30);
   // Player pile sits at the bottom of the table (bottom:14) — far below center by construction.
   expect(staticPlayer.y - tableMidY, 'V: player pile must be well below the table center, not drifted toward it').toBeGreaterThan(40);
 
   // ── Bot 3-bet ──
   await waitFor(page, () => !window.__POKER_STATE__?.botActing && window.__POKER_STATE__?.bots[0]?.streetBet > 0, 5_000);
   await expect(page.locator('[data-testid="opp-bet-anim"]')).toBeAttached({ timeout: 300 });
-  const { first: botFirst, maxD: botMaxD } = await maxDisplacementOverTime(page, '[data-testid="opp-bet-anim"] > div', 700);
-  expect(botFirst, 'V: bot bet-fly ghost must have been observed at least once').not.toBeNull();
-  expect(botMaxD, 'V: bot bet-fly must be a small local arrival, not a cross-table journey (this is the exact chip-arc-opp regression)').toBeLessThan(40);
   const state = await gs(page);
   const botId = state.bots[0].id;
+  const botSeat = await centerOf(page.locator(`[data-testid="bot-seat-${botId}"]`));
+  const { first: botFirst, maxD: botMaxD } = await maxDisplacementOverTime(page, '[data-testid="opp-bet-anim"] > div', 700);
+  expect(botFirst, 'V: bot bet-fly ghost must have been observed at least once').not.toBeNull();
   await page.waitForTimeout(250); // comfortably past the 820ms clear given the 700ms poll above
   const staticBot = await centerOf(page.locator(`[data-testid="bet-chip-${botId}"]`));
   expect(staticBot, 'V: static bot pile must exist after the ghost clears').not.toBeNull();
-  expect(dist(botFirst, staticBot), 'V: bot bet-fly must end near the static pile (loose bound — botFirst may be mid-flight)').toBeLessThan(70);
+  expect(botMaxD, 'V: bot bet-fly travels no further than from its seat to its pile (never across to the pot)').toBeLessThan(dist(botSeat, staticBot) + 30);
   // Bot pile sits at the top of the table (top:12) — well above center by construction.
   expect(tableMidY - staticBot.y, 'V: bot pile must be well above the table center, not drifted toward it').toBeGreaterThan(30);
+});
+
+// W — Paul's bug: chip piles left on the table after a hand ends, tied to no bet.
+// A collect ghost or bet-fly still in flight when the result came up used to finish
+// its flight over the result screen. Watches every frame across several showdowns:
+// on the result screen only the pot-win flight may move chips, and every collect
+// ghost must end on the pot.
+test('W — no stray chips on the result screen; collect ghosts land on the pot', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-botpractice-chips');
+    localStorage.setItem('poker-trainer-tab', 'bots');
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200 };
+  });
+  await goToBots(page);
+  await startGame(page, 3);
+
+  await page.evaluate(() => {
+    const finds = [];
+    window.__W_FINDS__ = finds;
+    const last = new Map(); // collect ghost -> { first seen, last distance from the pot }
+    const tick = () => {
+      const mode = document.querySelector('[data-mode="bots"]');
+      const table = mode?.querySelector('[data-testid="poker-table"]');
+      // The result panel itself, not the published state: that is set in an effect,
+      // after paint, so for a frame it can still read 'result' while the next hand's
+      // blinds are already on the table.
+      const onResult = !!mode?.querySelector('[data-testid="hand-result"]');
+      if (table) {
+        const tr = table.getBoundingClientRect();
+        const pill = table.querySelector('[data-testid="pot-display"]');
+        const potY = pill ? (() => { const r = pill.getBoundingClientRect(); return r.top + r.height / 2; })() : tr.top + 131;
+        const ghosts = [...table.querySelectorAll('.chip-collect-to-pot')];
+        for (const g of ghosts) {
+          const r = g.getBoundingClientRect();
+          const d = Math.hypot(r.left + r.width / 2 - (tr.left + tr.width / 2), r.top + r.height / 2 - potY);
+          last.set(g, { t0: last.get(g)?.t0 ?? performance.now(), age: performance.now() - (last.get(g)?.t0 ?? performance.now()), d });
+        }
+        // Judge only ghosts that flew most of their 0.48s course: one cut short (the
+        // result screen clears any still in flight) never reached its end point.
+        for (const [g, l] of [...last]) {
+          if (g.isConnected) continue;
+          last.delete(g);
+          if (l.age > 380 && l.d > 45) finds.push(`collect ghost ended ${Math.round(l.d)}px from the pot`);
+        }
+        if (onResult) {
+          const stray = [
+            ...table.querySelectorAll('.chip-collect-to-pot, [data-testid="player-bet-anim"], [data-testid="opp-bet-anim"], [data-testid^="bet-chip-"]'),
+          ];
+          if (stray.length) finds.push(`result screen: ${stray.map(e => e.dataset.testid || e.className).join(', ')}`);
+        }
+      }
+      if (!window.__W_STOP__) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  let results = 0, lastPhase = '';
+  const deadline = Date.now() + 70_000;
+  while (results < 4 && Date.now() < deadline) {
+    const s = await gs(page);
+    if (s?.phase === 'result' && lastPhase !== 'result') results++;
+    lastPhase = s?.phase;
+    const main = page.locator('[data-testid="main-action-buttons"]');
+    const fold = main.locator('button', { hasText: 'Fold' });
+    if (await fold.isEnabled({ timeout: 50 }).catch(() => false)) {
+      await main.locator('button').filter({ hasText: /^(Call|Check)/ }).first().click({ timeout: 1500 }).catch(() => {});
+    }
+    await page.waitForTimeout(100);
+  }
+  const finds = await page.evaluate(() => { window.__W_STOP__ = true; return [...new Set(window.__W_FINDS__)]; });
+  expect(results, 'W: played through at least 4 hands').toBeGreaterThanOrEqual(4);
+  expect(finds, 'W: no stray chips on the result screen, every collect ghost lands on the pot').toEqual([]);
 });
