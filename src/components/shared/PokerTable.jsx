@@ -159,11 +159,15 @@ export default function PokerTable({
           PokerChip) so the token matches every other chip pile's size and shows an
           amount, instead of an oversized, unlabeled single chip. */}
       {potWinAnim?.map(anim => (
-        <div key={anim.id} data-testid="pot-win-anim" className="chip-token">
+        // top: the pot row's own top, so the flight starts on the pot. Without it the
+        // token sat at its static place near the table's top edge (the inner div's
+        // top: 118px does nothing, as it isn't positioned): the winnings showed up
+        // as a second pile beside the top seat and then flew off short of the winner.
+        <div key={anim.id} data-testid="pot-win-anim" className="chip-token" style={{ top: 118 }}>
           <div
             className={anim.animClass}
-            ref={n => { if (anim.dx == null && anim.to) aimAt(n, anim.to, '--pot-dx', '--pot-dy'); }}
-            style={anim.dx != null ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
+            ref={n => { if (anim.to) aimAt(n, anim.to, '--pot-dx', '--pot-dy'); }}
+            style={anim.dx != null && !anim.to ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
           >
             <ChipStack amount={anim.amount} size="sm" />
           </div>

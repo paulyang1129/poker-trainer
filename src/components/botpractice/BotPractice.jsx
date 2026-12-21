@@ -919,7 +919,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           anims.push({ id: chipId++, animClass: 'chip-fly-pot-player', seatId: 'player', amount: winnings['player'], to: '[data-testid="chip-player"]' });
         for (const botId of winningBotIds) {
           const { dx, dy } = getBotSeatOffset(botId);
-          anims.push({ id: chipId++, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy, amount: winnings[botId] });
+          anims.push({ id: chipId++, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy, amount: winnings[botId], to: `[data-testid="bot-seat-${botId}"]` });
         }
         if (anims.length) setPotWinAnim(anims);
         setHeroFolding(true); // throw cards at same time as chip arc
