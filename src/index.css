@@ -364,3 +364,14 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Showdown win moment (ui/winMoment.js): a slower flight of the pot to the player
+   and a banner that pops in over the table. */
+.chip-fly-pot-player.chip-fly-slow { animation-duration: 1300ms; }
+@keyframes win-banner-pop {
+  0%   { opacity: 0; transform: translate(-50%, 8px) scale(0.7); }
+  60%  { opacity: 1; transform: translate(-50%, -2px) scale(1.08); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.win-banner { transform: translateX(-50%); animation: win-banner-pop 0.4s var(--ease-out-soft) both; }
+@media (prefers-reduced-motion: reduce) { .win-banner { animation: none; } }

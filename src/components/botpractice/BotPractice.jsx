@@ -19,6 +19,8 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref } from '../../platform/storage';
 import { isAutomatedBrowser } from '../../ui/automation';
+import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, slowWinMoment } from '../../ui/winMoment';
+import WinBanner from '../shared/WinBanner';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SeatAvatar } from '../trainer/DealMeIn';
 import {
@@ -244,6 +246,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const [showHistory,  setShowHistory]        = useState(false);
   const [result, setResult]                   = useState(null);
   const [chipFlash, setChipFlash]             = useState(null);
+  const [winBanner, setWinBanner]             = useState(null); // { handName, amount } during a showdown win
   const [revealed, setRevealed]               = useState(false);
   const [streetPot, setStreetPot]             = useState(0);
 
@@ -773,6 +776,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setDealKey(k => k + 1);
     setShowRaiseMenu(false);
     setResult(null);
+    setWinBanner(null);
     setChipFlash(null);
     setOutgoingBets(null);
     setBotBetAnim(null);
@@ -834,6 +838,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     let newPlayerChips = finalPlayerChips;
     let updatedBots    = finalBots.map(b => ({ ...b, streetBet: 0 }));
     let message, sub, won;
+    let heroWinHand = null; // set when the player wins the pot at showdown
     const startChips = handStartChipsRef.current;
     setHandEnding(true);
     // Cancel any in-flight bet animations when the hand ends.
@@ -900,6 +905,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       if (playerResult === 'win') {
         const handName = evaluateBestHand([...pCards, ...board])?.name || '';
         message = `You win! +${fmt(playerNet)}`; sub = handName;
+        heroWinHand = handName;
       } else if (playerResult === 'split') {
         message = playerNet >= 0 ? `Split pot. +${fmt(playerNet)}` : `Split. −${fmt(Math.abs(playerNet))}`;
         sub = '';
@@ -935,6 +941,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
       setPotWinAnim(null);
+      setWinBanner(null);
       // The hand is over: no bet-fly or collect ghost may still be crossing the table
       // (they used to finish their flight over it, as chips tied to no bet).
       setOutgoingBets(null); setBotBetAnim(null); setPlayerBetAnim(null);
@@ -973,11 +980,15 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setHeroFolding(true);
       setTimeout(commitResult, 370);
     } else if (showWinAnim) {
+      // When the player wins at showdown, give it a moment: the cards stay up with the
+      // pot in the middle, a banner names the hand, and the pot travels more slowly.
+      const bigWin = heroWinHand != null && (winnings['player'] ?? 0) > 0 && slowWinMoment();
+      if (bigWin) setWinBanner({ handName: heroWinHand, amount: newPlayerChips - startChips });
       setTimeout(() => {
         let chipId = Date.now() * 10;
         const anims = [];
         if ((winnings['player'] ?? 0) > 0)
-          anims.push({ id: chipId++, animClass: 'chip-fly-pot-player', seatId: 'player', amount: winnings['player'], to: '[data-testid="chip-player"]' });
+          anims.push({ id: chipId++, animClass: bigWin ? 'chip-fly-pot-player chip-fly-slow' : 'chip-fly-pot-player', seatId: 'player', amount: winnings['player'], to: '[data-testid="chip-player"]' });
         for (const botId of winningBotIds) {
           const { dx, dy } = getBotSeatOffset(botId);
           anims.push({ id: chipId++, animClass: 'chip-fly-pot-target', seatId: botId, dx, dy, amount: winnings[botId], to: `[data-testid="bot-seat-${botId}"]` });
@@ -985,11 +996,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         // The collect has landed by now (0.48s): drop its ghosts as the winnings leave.
         setOutgoingBets(null);
         if (anims.length) setPotWinAnim(anims);
-        setHeroFolding(true); // throw cards at same time as chip arc
-        setTimeout(commitResult, 800);
+        // Throw the cards in with the chip arc; on a showdown win keep the winning
+        // cards up until the pot has reached the player.
+        if (!bigWin) setHeroFolding(true);
+        setTimeout(() => { if (bigWin) setHeroFolding(true); commitResult(); }, bigWin ? WIN_FLIGHT_MS : 800);
       // Wait for the last bets to land in the pot first: the winnings used to leave
       // while those bets were still flying in, so chips crossed in the middle.
-      }, collecting ? 500 : 100);
+      }, (collecting ? 500 : 100) + (bigWin ? SHOWDOWN_HOLD_MS : 0));
     } else {
       setHeroFolding(true);
       setTimeout(commitResult, 370);
@@ -1012,6 +1025,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setPlayerStreetBet(0);
     setShowRaiseMenu(false);
     setResult(null);
+    setWinBanner(null);
     setChipFlash(null);
     setOutgoingBets(null);
     setRevealed(false);
@@ -1703,6 +1717,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
               </div>
             </div>
           ))}
+          <WinBanner win={winBanner} />
           {outgoingBets?.playerBet > 0 && (
             <div key={`out-${outgoingBets.id}-player`}
                  className="absolute left-1/2 -translate-x-1/2"
