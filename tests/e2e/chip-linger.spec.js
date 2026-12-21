@@ -1073,31 +1073,32 @@ test('V — bet-fly ghost lands at its own seat, not the pot', async ({ page }) 
   // ── Player raise ──
   await doAnyRaise(page);
   await expect(page.locator('[data-testid="player-bet-anim"]')).toBeAttached({ timeout: 200 });
-  // Old buggy chip-arc-opp shape would have moved 44px by 38% and 80px by 72% of its
-  // (800ms) duration; chip-arc-player was never buggy, but poll it with the same
-  // methodology for a consistent, direct regression guard on both.
+  // Bets now fly from the bettor's own stack to their pile on the felt (Paul's
+  // ask: chips should visibly come from the player). The regression this guards
+  // is a bet-fly heading for the pot, so the flight may be as long as the trip
+  // from the seat to the pile, but no longer, and it must end on the pile.
+  const heroStack = await centerOf(page.locator('[data-testid="chip-player"]'));
   const { first: playerFirst, maxD: playerMaxD } = await maxDisplacementOverTime(page, '[data-testid="player-bet-anim"] > div', 300);
   expect(playerFirst, 'V: player bet-fly ghost must have been observed at least once').not.toBeNull();
-  expect(playerMaxD, 'V: player bet-fly must be a small local arrival, not a cross-table journey').toBeLessThan(40);
   await page.waitForTimeout(200); // comfortably past the 340ms clear
   const staticPlayer = await centerOf(page.locator('[data-testid="bet-chip-player"]'));
   expect(staticPlayer, 'V: static player pile must exist after the ghost clears').not.toBeNull();
-  expect(dist(playerFirst, staticPlayer), 'V: player bet-fly must end near the static pile (loose bound — playerFirst may be mid-flight)').toBeLessThan(70);
+  expect(playerMaxD, 'V: player bet-fly travels no further than from your stack to your pile').toBeLessThan(dist(heroStack, staticPlayer) + 30);
   // Player pile sits at the bottom of the table (bottom:14) — far below center by construction.
   expect(staticPlayer.y - tableMidY, 'V: player pile must be well below the table center, not drifted toward it').toBeGreaterThan(40);
 
   // ── Bot 3-bet ──
   await waitFor(page, () => !window.__POKER_STATE__?.botActing && window.__POKER_STATE__?.bots[0]?.streetBet > 0, 5_000);
   await expect(page.locator('[data-testid="opp-bet-anim"]')).toBeAttached({ timeout: 300 });
-  const { first: botFirst, maxD: botMaxD } = await maxDisplacementOverTime(page, '[data-testid="opp-bet-anim"] > div', 700);
-  expect(botFirst, 'V: bot bet-fly ghost must have been observed at least once').not.toBeNull();
-  expect(botMaxD, 'V: bot bet-fly must be a small local arrival, not a cross-table journey (this is the exact chip-arc-opp regression)').toBeLessThan(40);
   const state = await gs(page);
   const botId = state.bots[0].id;
+  const botSeat = await centerOf(page.locator(`[data-testid="bot-seat-${botId}"]`));
+  const { first: botFirst, maxD: botMaxD } = await maxDisplacementOverTime(page, '[data-testid="opp-bet-anim"] > div', 700);
+  expect(botFirst, 'V: bot bet-fly ghost must have been observed at least once').not.toBeNull();
   await page.waitForTimeout(250); // comfortably past the 820ms clear given the 700ms poll above
   const staticBot = await centerOf(page.locator(`[data-testid="bet-chip-${botId}"]`));
   expect(staticBot, 'V: static bot pile must exist after the ghost clears').not.toBeNull();
-  expect(dist(botFirst, staticBot), 'V: bot bet-fly must end near the static pile (loose bound — botFirst may be mid-flight)').toBeLessThan(70);
+  expect(botMaxD, 'V: bot bet-fly travels no further than from its seat to its pile (never across to the pot)').toBeLessThan(dist(botSeat, staticBot) + 30);
   // Bot pile sits at the top of the table (top:12) — well above center by construction.
   expect(tableMidY - staticBot.y, 'V: bot pile must be well above the table center, not drifted toward it').toBeGreaterThan(30);
 });
