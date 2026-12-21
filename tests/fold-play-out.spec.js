@@ -82,20 +82,23 @@ test('FP-01 · fold preflop: the bots play the hand out to a showdown', async ({
   test.skip(liveBots < 2, 'a bot raised preflop and the others folded');
 
   await fold(page);
-  const phases = await trackPhasesUntilResult(page);
+  // At the showdown, before the result, the bots still in show their cards.
+  await page.waitForFunction(() => {
+    const s = window.__POKER_STATE__;
+    return s?.phase === 'river' && s.revealed;
+  }, null, { timeout: 20_000 });
+  const shownBots = (await gs(page)).bots.filter(b => !b.folded).length;
+  expect(shownBots).toBeGreaterThanOrEqual(2);
+  const faceUp = await page.locator('[data-face-up="true"]').count();
+  expect(faceUp, 'the five board cards and the hands of the bots still in').toBeGreaterThanOrEqual(5 + 2 * shownBots);
 
-  // The hand kept going after the fold.
-  expect(phases).toEqual(expect.arrayContaining(['flop', 'turn', 'river', 'result']));
+  await page.waitForFunction(() => window.__POKER_STATE__?.phase === 'result', null, { timeout: 10_000 });
   const after = await gs(page);
   expect(after.result.message).toMatch(/wins/);
   expect(after.result.sub).toMatch(/^You folded/);
   expect(after.revealed, 'bots that reached the showdown show their cards').toBe(true);
   expect(tableTotal(after), 'every chip is kept').toBe(total);
   expect(after.playerChips, 'a folded player wins nothing').toBe(before.playerChips);
-
-  // Five board cards plus at least two bots' hands are face up.
-  const faceUp = await page.locator('[data-face-up="true"]').count();
-  expect(faceUp).toBeGreaterThanOrEqual(5 + 4);
 });
 
 test('FP-02 · the play-out runs faster than a live hand at real speed', async ({ page }) => {
@@ -179,13 +182,14 @@ test('FP-05 · many folded hands keep every chip', async ({ page }) => {
     const before = await gs(page);
     const total = tableTotal(before);
     const live = before.bots.filter(b => !b.folded).length;
+    const ts = await page.evaluate(() => window.__POKER_LAST_RESULT__?.timestamp ?? 0);
     await fold(page);
-    await page.waitForFunction(() => window.__POKER_STATE__?.phase === 'result', null, { timeout: 20_000 });
-    const after = await gs(page);
+    await page.waitForFunction((t) => (window.__POKER_LAST_RESULT__?.timestamp ?? 0) > t, ts, { timeout: 20_000 });
+    const after = await page.evaluate(() => window.__POKER_LAST_RESULT__);
     expect(tableTotal(after), `hand ${i}: every chip is kept`).toBe(total);
     expect(after.playerChips, `hand ${i}: a folded player wins nothing`).toBe(before.playerChips);
     if (live >= 2) playedOut++;
-    await page.waitForFunction(() => ['preflop', 'flop', 'gameover'].includes(window.__POKER_STATE__?.phase), null, { timeout: 10_000 });
+    await page.waitForFunction(() => ['preflop', 'gameover'].includes(window.__POKER_STATE__?.phase) && !window.__POKER_STATE__?.watching, null, { timeout: 10_000 });
     if ((await gs(page)).phase === 'gameover') break;
   }
   expect(playedOut, 'some hands were played out after the fold').toBeGreaterThan(5);

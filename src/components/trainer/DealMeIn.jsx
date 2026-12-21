@@ -544,9 +544,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // In HU: BTN = SB posts 500, BB posts 1000.
     const playerBlind = playerPos === 'BTN' ? SMALL_BLIND : BIG_BLIND;
     const oppBlind    = playerPos === 'BTN' ? BIG_BLIND   : SMALL_BLIND;
-    const startPot    = BIG_BLIND + SMALL_BLIND;
-    const newP        = pChips - Math.min(playerBlind, pChips);
-    const newO        = oChips - Math.min(oppBlind, oChips);
+    // A short stack posts what it has; the pot holds only what was posted (it
+    // was a flat 1,500 before, which made chips out of nothing).
+    const playerPosted = Math.min(playerBlind, pChips);
+    const oppPosted    = Math.min(oppBlind, oChips);
+    const startPot     = playerPosted + oppPosted;
+    const newP        = pChips - playerPosted;
+    const newO        = oChips - oppPosted;
 
     // Heads-up the button (small blind) acts first preflop. When the player has
     // the button the opponent has only posted the big blind and acts after the
@@ -557,18 +561,18 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const oppAct = playerPos === 'BTN' ? null : getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
     // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they
     // limp (call the BB), so we add the call difference to the pot.
-    let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
-    if (!oppAct) {
-      finalOSB = Math.min(BIG_BLIND, oChips);
-    } else if (oppAct.action === 'bet') {
+    let finalPot = startPot, finalOSB = oppPosted, finalO = newO;
+    if (oppAct?.action === 'bet') {
       const raiseAmt = Math.min(oppAct.amount, oChips); // cap to available chips
-      const extra    = raiseAmt - oppBlind;
+      const extra    = raiseAmt - oppPosted;
       finalOSB       = raiseAmt;
       finalO         = newO - extra;
       finalPot       = startPot + extra;
-    } else if (oppBlind === SMALL_BLIND) {
-      // Opp posted SB and limped — they call the BB.
-      const limpExtra = BIG_BLIND - SMALL_BLIND;
+    } else if (oppAct) {
+      // Opp posted the SB and limps: it completes to the big blind (or what it has).
+      const limpTo    = Math.min(BIG_BLIND, oChips);
+      const limpExtra = Math.max(0, limpTo - oppPosted);
+      finalOSB = oppPosted + limpExtra;
       finalPot = startPot + limpExtra;
       finalO   = newO - limpExtra;
     }
@@ -577,7 +581,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setPlayerChips(newP);
     setOppChips(finalO);
     setPot(finalPot);
-    setPlayerSB(playerBlind);
+    setPlayerSB(playerPosted);
     setOppSB(finalOSB);
     // An SB that completes to the big blind has called, not checked.
     setOppAction(!oppAct ? null

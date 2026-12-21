@@ -386,6 +386,7 @@ test('J — SB call that ends the round: no bet-fly/collect-ghost overlap', asyn
 // to a fresh deal, verify no bet-anim chip lingers from the previous hand.
 
 test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries', async ({ page }) => {
+  test.setTimeout(60_000); // folded hands play out among the bots first
   await goToBots(page);
   await startGame(page, 2);
 
@@ -393,19 +394,13 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
     await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
     await waitForMyTurn(page);
 
-    // Fold to end the hand quickly
+    // Fold to end the hand quickly. With two bots still in, they play the hand
+    // out first, so wait for this hand's result before looking for the next deal.
+    const ts = await page.evaluate(() => window.__POKER_LAST_RESULT__?.timestamp ?? 0);
     await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
-
-    // Wait for the next preflop (may pass through 'result' first)
-    await waitFor(page, () => {
-      const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'result';
-    }, 15_000);
+    await page.waitForFunction((t) => (window.__POKER_LAST_RESULT__?.timestamp ?? 0) > t, ts, { timeout: 20_000 });
+    await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
     let s = await gs(page);
-    if (s.phase === 'result') {
-      await waitFor(page, () => window.__POKER_STATE__?.phase === 'preflop', 15_000);
-      s = await gs(page);
-    }
     if (s.phase !== 'preflop') continue;
 
     await page.waitForTimeout(400); // let any post-deal state settle

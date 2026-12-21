@@ -386,7 +386,9 @@ export default function BotPractice({ onHandActiveChange }) {
 
   useEffect(() => {
     if (phase !== 'result') return;
-    const delay = window.__POKER_TEST_OVERRIDES__?.nextHandDelay ?? 600;
+    // A hand the bots played out after the player folded ends on a showdown the
+    // player only watched: give the winner a little longer on screen.
+    const delay = window.__POKER_TEST_OVERRIDES__?.nextHandDelay ?? (heroFoldedRef.current ? 1600 : 600);
     const t = setTimeout(() => {
       const alive = bots.filter(b => b.chips > 0);
       if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
