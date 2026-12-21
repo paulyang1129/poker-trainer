@@ -32,8 +32,11 @@ async function checkDown(pages) {
     for (const p of pages) {
       const check = p.getByTestId('friends-check');
       const call = p.getByTestId('friends-call');
-      if (await check.isVisible()) { await check.click(); acted = true; break; }
-      if (await call.isVisible()) { await call.click(); acted = true; break; }
+      // The turn can move on between the look and the click (the turn clock), so a
+      // click that can't land in 2s just means "look again", not a hang.
+      const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, () => false);
+      if (await check.isVisible()) { acted = await tap(check); break; }
+      if (await call.isVisible()) { acted = await tap(call); break; }
     }
     if (!acted) await pages[0].waitForTimeout(150);
   }
