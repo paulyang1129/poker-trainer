@@ -24,9 +24,11 @@ const SPOTS = [
 ];
 // Where a seat's bet sits: between the seat and the middle of the table.
 const BET_SPOTS = [
-  { left: '50%', top: '73%' }, { left: '27%', top: '63%' }, { left: '27%', top: '37%' },
-  { left: '50%', top: '25%' }, { left: '73%', top: '37%' }, { left: '73%', top: '63%' },
+  { left: '50%', top: '69%' }, { left: '33%', top: '62%' }, { left: '33%', top: '40%' },
+  { left: '50%', top: '28%' }, { left: '67%', top: '40%' }, { left: '67%', top: '62%' },
 ];
+// Seats on the right side of the table show their cards on their left (toward the middle).
+const CARDS_LEFT = [false, false, false, false, true, true];
 
 // Who you are at a table, kept so a reload puts you back in your seat. With
 // ?net=local every tab is its own player, so the id lives in the tab instead.
@@ -67,14 +69,14 @@ function useWide(query = '(min-width: 440px)') {
 
 // A countdown that ticks locally from the milliseconds the host sent.
 function useCountdown(msLeft, stamp) {
-  const [now, setNow] = useState(Date.now());
+  const [, tick] = useState(0);
   const deadline = useMemo(() => (msLeft ? Date.now() + msLeft : 0), [msLeft, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!deadline) return;
-    const id = setInterval(() => setNow(Date.now()), 250);
+    const id = setInterval(() => tick(t => t + 1), 250);
     return () => clearInterval(id);
   }, [deadline]);
-  return deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
+  return deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
 }
 
 export default function FriendsTable({ active = true, playerName = '', playerAvatar = 'fox', onHandActiveChange }) {
@@ -326,7 +328,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
   }
   if (!h?.result && view.mySeat < 0) status = `Pick an open seat to play. ${status}`;
 
-  const myHandName = myPlayer?.hole && h ? evaluateBestHand([...myPlayer.hole, ...h.board])?.name : null;
+  // Before the flop only a pocket pair is worth naming.
+  const myHandName = myPlayer?.hole && h && (h.board.length > 0 || myPlayer.hole[0].rank === myPlayer.hole[1].rank)
+    ? evaluateBestHand([...myPlayer.hole, ...h.board])?.name : null;
 
   return (
     <div data-testid="friends-table" className="space-y-3">
@@ -374,7 +378,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
         {view.seats.map((s, seat) => (
           <div key={seat} className="absolute -translate-x-1/2 -translate-y-1/2" style={SPOTS[spotOf(seat)]}>
             {s ? (
-              <Seat seat={seat} s={s} p={h?.players?.[seat]} h={h} me={seat === view.mySeat}
+              <Seat seat={seat} s={s} p={h?.players?.[seat]} h={h} me={seat === view.mySeat} cardsLeft={CARDS_LEFT[spotOf(seat)]}
                 connected={meta.connected?.[seat] !== false} winner={winners.has(seat)} />
             ) : view.mySeat < 0 ? (
               <button data-testid={`friends-sit-${seat}`} onClick={() => send({ t: 'sit', seat })}
@@ -396,7 +400,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
           <div className="flex gap-1.5" data-testid="friends-my-cards" style={{ opacity: myPlayer.folded ? 0.45 : 1 }}>
             {myPlayer.hole.map((c, i) => <Card key={`${h.num}-${i}`} card={c} size="md" animDelay={i * 80} />)}
           </div>
-          {myHandName && <p className="text-sm font-semibold" style={{ color: '#fde68a' }}>{myPlayer.folded ? 'Folded' : myHandName}</p>}
+          {(myPlayer.folded || myHandName) && <p className="text-sm font-semibold" style={{ color: '#fde68a' }}>{myPlayer.folded ? 'Folded' : myHandName}</p>}
         </div>
       )}
 
@@ -446,7 +450,7 @@ function resultText(result, nameAt, mySeat) {
   return parts.join(', ');
 }
 
-function Seat({ seat, s, p, h, me, connected, winner }) {
+function Seat({ seat, s, p, h, me, connected, winner, cardsLeft }) {
   const acting = h && !h.result && h.toAct === seat;
   const tag = h ? (h.dealer === seat ? 'D' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null) : null;
   const away = s.away || !connected;
@@ -471,7 +475,7 @@ function Seat({ seat, s, p, h, me, connected, winner }) {
         )}
         {/* Face-down cards for others in the hand; face-up at showdown */}
         {p && !me && !p.folded && (
-          <div className="absolute flex" style={{ left: 30, top: 10, gap: 1 }}>
+          <div className="absolute flex" style={{ ...(cardsLeft ? { right: p.hole ? 34 : 30 } : { left: p.hole ? 34 : 30 }), top: p.hole ? -8 : 10, gap: 1, zIndex: 2 }}>
             {p.hole
               ? p.hole.map((c, i) => <Card key={i} card={c} size="sm" flipIn />)
               : [0, 1].map(i => <div key={i} style={{ width: 13, height: 19, borderRadius: 3, background: '#0d1f45', border: '1px solid rgba(198,161,40,0.6)' }} />)}
@@ -516,7 +520,7 @@ function ActionBar({ legal, hand, me, myPlayer, send }) {
           <button onClick={() => setRaising(false)} className={btn} style={{ background: '#1f2937' }}>Cancel</button>
           <button data-testid="friends-raise-confirm" onClick={() => act({ type: 'raise', amount: target })}
             className={`${btn} col-span-2`} style={{ background: 'linear-gradient(170deg,#78350f,#d97706 45%,#78350f)', color: '#fff7ed' }}>
-            {target >= legal.maxTarget ? `All-in ${fmtChips(target)}` : `${legal.betLabel} to ${fmtChips(target)}`}
+            {target >= legal.maxTarget ? `All-in ${fmtChips(target)}` : legal.betLabel === 'Bet' ? `Bet ${fmtChips(target)}` : `Raise to ${fmtChips(target)}`}
           </button>
         </div>
       </div>
