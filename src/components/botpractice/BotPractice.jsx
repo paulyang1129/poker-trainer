@@ -140,16 +140,23 @@ function findPotWinners(eligible, board) {
 // style when it fits) that keeps every seat on screen. Positions are pixels from
 // the table's top-left corner, so the static pile, the bet-fly and the collect
 // ghost all use the same numbers.
+// Positions are given relative to the table's centre (calc(50% ± px)) because
+// absolutely positioned children are placed inside the table's 20px rail border,
+// while the layout is measured on the outer edge; the centre is the same for both.
+function centreOffset(layout, p) {
+  return { left: `calc(50% + ${p.x - layout.tableW / 2}px)`, top: `calc(50% + ${p.y - layout.tableH / 2}px)` };
+}
+
 function seatStyleFrom(layout, botIndex) {
   const p = layout?.seats?.[botIndex];
   if (!p) return { position: 'absolute', left: '50%', top: 0, transform: 'translate(-50%, -50%)' };
-  return { position: 'absolute', left: p.x, top: p.y, transform: 'translate(-50%, -50%)' };
+  return { position: 'absolute', ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
 }
 
 function chipStyleFrom(layout, botIndex) {
   const p = layout?.chips?.[botIndex];
   if (!p) return { left: '50%', top: 14, transform: 'translate(-50%, -50%)' };
-  return { left: p.x, top: p.y, transform: 'translate(-50%, -50%)' };
+  return { ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
 }
 
 // Compute the pixel offset from the pot center (top:118px in the table) to a bot's seat.

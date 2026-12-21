@@ -11,8 +11,9 @@
 //
 // fitSeatLayout picks the widest table (and the larger seat style when it fits)
 // for which every seat stays inside the available width and no two seats overlap.
-// Coordinates returned are pixels from the table's top-left corner (seat and chip
-// centres), plus how much room the seats need above and below the table.
+// Coordinates returned are pixels from the outer top-left corner of the table
+// (rail included) for seat and chip centres, plus how much room the seats need
+// above and below the table.
 
 export const SEAT_SIZES = {
   top:  { w: 74, h: 134 }, // PlayerSeat variant="top": cards side by side
