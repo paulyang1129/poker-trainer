@@ -40,10 +40,12 @@
 ### Play with friends (how it works)
 - The host's browser runs the table: `engine/friendTable.js` (pure rules) inside `HostSession` (`components/friends/friendSession.js`).
   Guests send sit/act/leave/rebuy messages and get back `viewFor(state, playerId)`, which hides the deck and other players' cards.
-- Transport (`platform/friendNet.js`): PeerJS (WebRTC data channels; its free public server at 0.peerjs.com only introduces
-  the browsers; no account or keys). `?net=local` swaps in a BroadcastChannel between tabs of one browser (used by tests/e2e/friends.spec.js).
+- Transport (`platform/friendNet.js`): Supabase Realtime (free tier) channel `pokertrainer-<CODE>`: presence for who's there,
+  broadcast for messages, every host↔guest message encrypted (ECDH + AES-GCM) so nobody reads other players' cards off the channel.
+  Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example); without them the Friends tab says it isn't set up.
+  `?net=local` swaps in a BroadcastChannel between tabs of one browser (used by tests/e2e/friends.spec.js).
 - Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
-- Limits: the table lives in the host's tab (closing it ends the table); some networks block direct connections (no TURN relay).
+- Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
 - No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
@@ -89,7 +91,7 @@ src/
 │
 ├── platform/
 │   ├── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
-│   └── friendNet.js        # Friends-table transports: PeerJS (real) and BroadcastChannel (?net=local, tests)
+│   └── friendNet.js        # Friends-table transports: Supabase Realtime (real) and BroadcastChannel (?net=local, tests)
 │
 ├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry), theme.js
 │

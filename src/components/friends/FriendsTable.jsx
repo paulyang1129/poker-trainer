@@ -34,7 +34,7 @@ function playerId() {
   // ?player=NAME fixes the id, so one browser can hold several players (testing).
   const fixed = new URLSearchParams(window.location.search).get('player');
   if (fixed) return `p-${fixed.slice(0, 32)}`;
-  const perTab = pickTransport().name === 'local';
+  const perTab = pickTransport()?.name === 'local';
   const key = 'poker-trainer-friends-id';
   let id = perTab ? loadTabPref(key) : loadPref(key);
   if (!id) {
@@ -230,6 +230,7 @@ export default function FriendsTable({ active = true, playerName = '', playerAva
 function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStackBB, host, join, playerAvatar }) {
   const panel = { background: '#121216', border: '1px solid #1e1e26' };
   const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
+  const ready = !!pickTransport();
   const joinBlock = (
     <section className="rounded-2xl p-4 space-y-3" style={panel}>
       <h2 className="font-bold">{invited ? `You're invited to table ${joinCode}` : 'Join a table'}</h2>
@@ -239,7 +240,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
           onKeyDown={e => { if (e.key === 'Enter') join(); }}
           placeholder="CODE" autoCapitalize="characters" autoComplete="off" spellCheck={false}
           className="flex-1 min-w-0 rounded-lg px-3 py-2 text-lg font-bold tracking-[0.3em] uppercase" style={input} />
-        <button data-testid="friends-join-btn" onClick={() => join()}
+        <button data-testid="friends-join-btn" onClick={() => join()} disabled={!ready}
           className="px-4 rounded-lg font-semibold" style={{ background: isTableCode(joinCode) ? '#e03030' : '#2a2a33' }}>
           Join
         </button>
@@ -261,6 +262,12 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
         </label>
       </section>
 
+      {!ready && (
+        <p data-testid="friends-not-ready" className="rounded-xl px-3 py-2 text-sm" style={{ background: '#2a2110', border: '1px solid #5c4515', color: '#fde68a' }}>
+          Play with friends isn’t switched on for this site yet: it needs its Supabase settings.
+        </p>
+      )}
+
       {invited && joinBlock}
 
       <section className="rounded-2xl p-4 space-y-3" style={panel}>
@@ -277,7 +284,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
             ))}
           </div>
         </div>
-        <button data-testid="friends-host-btn" onClick={host} className="w-full rounded-lg py-3 font-bold" style={{ background: '#e03030' }}>
+        <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-lg py-3 font-bold" style={{ background: ready ? '#e03030' : '#2a2a33' }}>
           Host a table
         </button>
       </section>

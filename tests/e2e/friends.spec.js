@@ -1,5 +1,5 @@
 // Play with friends: a host and two friends at one table, in three tabs of one
-// browser. ?net=local swaps the internet connection (PeerJS) for a
+// browser. ?net=local swaps the internet connection (Supabase Realtime) for a
 // BroadcastChannel between tabs, so these tests need no outside service.
 import { test, expect } from '@playwright/test';
 
