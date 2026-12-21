@@ -949,7 +949,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
       {/* Oval poker table */}
       <PokerTable
-        pot={collectedPot > 0 ? collectedPot : 0}
+        // The pot empties as the winnings leave it: the pot-win chip carries it away.
+        pot={collectedPot > 0 && !potWinAnim?.length ? collectedPot : 0}
         playerBetAnim={playerBetAnim}
         oppBetAnim={oppBetAnim}
         potWinAnim={potWinAnim}

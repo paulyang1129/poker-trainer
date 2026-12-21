@@ -1620,7 +1620,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <div ref={tableAreaRef} style={{ paddingTop: seatLayout.padTop, paddingBottom: seatLayout.padBottom }}>
       <div className="relative mx-auto" style={{ width: seatLayout.tableW, maxWidth: '100%' }}>
         <PokerTable
-          pot={collectedPot > 0 && !isResult ? collectedPot : 0}
+          // The pot empties as the winnings leave it: the pot-win chips carry it away.
+          pot={collectedPot > 0 && !isResult && !potWinAnim?.length ? collectedPot : 0}
           playerBetAnim={playerBetAnim}
           oppBetAnim={botBetAnim}
           potWinAnim={potWinAnim}

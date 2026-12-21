@@ -16,7 +16,8 @@
  *   D — Player calls on the flop → chip clears before turn
  *   E — No chip stuck when all bots fold preflop (player wins uncontested)
  *   F — Folded bot's blind chip ($500 SB) is gone when the flop starts [Bug 2]
- *   W — No stray chips on the result screen; collect ghosts land on the pot
+ *   W — No stray chips on the result screen; collect ghosts land on the pot;
+ *       the pot empties as the winnings fly to the winner
  */
 import { test, expect } from '@playwright/test';
 
@@ -1110,7 +1111,7 @@ test('V — bet-fly ghost lands at its own seat, not the pot', async ({ page }) 
 // its flight over the result screen. Watches every frame across several showdowns:
 // on the result screen only the pot-win flight may move chips, and every collect
 // ghost must end on the pot.
-test('W — no stray chips on the result screen; collect ghosts land on the pot', async ({ page }) => {
+test('W — no stray chips on the result screen; collect ghosts land on the pot; pot empties as winnings fly', async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     localStorage.removeItem('poker-trainer-botpractice-chips');
@@ -1148,6 +1149,9 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot'
           last.delete(g);
           if (l.age > 380 && l.d > 45) finds.push(`collect ghost ended ${Math.round(l.d)}px from the pot`);
         }
+        // The winnings leave the pot: no pot pile may stay in the middle while they fly.
+        if (table.querySelector('[data-testid="pot-win-anim"]') && pill)
+          finds.push('pot still shown while the winnings fly to the winner');
         if (onResult) {
           const stray = [
             ...table.querySelectorAll('.chip-collect-to-pot, [data-testid="player-bet-anim"], [data-testid="opp-bet-anim"], [data-testid^="bet-chip-"]'),
