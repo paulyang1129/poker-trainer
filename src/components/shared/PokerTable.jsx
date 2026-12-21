@@ -2,8 +2,8 @@
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
 import ChipStack from './ChipStack';
-import { TABLE } from '../../lib/poker/theme';
-import { fmt } from '../../lib/poker/gameState';
+import { TABLE } from '../../ui/theme';
+import { fmt } from '../../engine/constants';
 
 // Layout zones (220px table height):
 //   top: 14        opp bet anim anchor

@@ -2,7 +2,7 @@
  * test-sidepot-logic.mjs — STEP 1 & 2: Side Pot Logic + Chip Conservation
  *
  * Tests the buildSidePots / findPotWinners logic in isolation (no browser).
- * These functions are inlined here because they are private to BotPractice.jsx.
+ * Imports the shipped code from src/engine/sidePots.js.
  *
  * Scenarios tested:
  *   - Main-pot-only (equal stacks)
@@ -12,8 +12,10 @@
  *   - CRITICAL BUG PROBE: multi-bot all-in at different sizes + player calls short
  *     (demonstrates the incorrect refund in handleAction call path)
  *
- * Run: node scripts/test-sidepot-logic.mjs
+ * Run: node tests/unit/sidepot-logic.test.mjs
  */
+
+import { buildSidePots, pickWinners } from '../../src/engine/sidePots.js';
 
 const G  = s => `\x1b[32m${s}\x1b[0m`;
 const R  = s => `\x1b[31m${s}\x1b[0m`;
@@ -46,35 +48,12 @@ function checkBool(label, actual) {
   return actual;
 }
 
-// ─── Inlined copies of BotPractice.jsx private functions ─────────────────────
+// ─── The real pot logic from src/engine/sidePots.js ──────────────────────────
+// Hand strength is injected as a numeric .score (higher = better) so payouts are
+// deterministic; pickWinners is the same tie/win rule findPotWinners uses.
 
-function buildSidePots(participants) {
-  const sorted = [...participants].sort((a, b) => a.investment - b.investment);
-  const pots = [];
-  let prevLevel = 0;
-  for (const p of sorted) {
-    if (p.investment <= prevLevel) continue;
-    const tier     = p.investment - prevLevel;
-    const count    = participants.filter(q => q.investment > prevLevel).length;
-    const eligible = participants.filter(q => !q.folded && q.investment >= p.investment);
-    if (count > 0 && eligible.length > 0) pots.push({ amount: tier * count, eligible });
-    prevLevel = p.investment;
-  }
-  return pots;
-}
-
-// Simplified findPotWinners using a numeric score (higher = better) instead of
-// actual card evaluation (we inject scores for deterministic testing).
-function findPotWinners(eligible) {
-  if (eligible.length === 0) return [];
-  if (eligible.length === 1) return eligible;
-  let winners = [eligible[0]];
-  for (const p of eligible.slice(1)) {
-    if (p.score > winners[0].score)      winners = [p];
-    else if (p.score === winners[0].score) winners.push(p);
-  }
-  return winners;
-}
+const findPotWinners = (eligible) =>
+  pickWinners(eligible, (a, b) => a.score > b.score ? 'win' : a.score === b.score ? 'split' : 'lose');
 
 // Run a full payout simulation given participants (with .score for hand strength).
 // Returns { winnings } map of id→chips won.

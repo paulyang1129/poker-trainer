@@ -1,5 +1,5 @@
 /**
- * test-betting-order.mjs — seat-ordered action loop (src/lib/bettingRound.js)
+ * test-betting-order.mjs — seat-ordered action loop (src/engine/bettingRound.js)
  *
  * Reproduces the Dec 21 play-test finding: in Bot Practice every bot acted
  * before the player, in array order, whatever the button. These checks pin the
@@ -7,9 +7,9 @@
  * the player acting after the player, and a raise re-opening the action.
  *
  * Seat 0 = player, seat s = bots[s - 1], clockwise.
- * Run: node scripts/test-betting-order.mjs
+ * Run: node tests/unit/betting-order.test.mjs
  */
-import { firstToActSeat, openingPending, runBotTurns } from '../src/lib/bettingRound.js';
+import { firstToActSeat, openingPending, runBotTurns } from '../../src/engine/bettingRound.js';
 
 const G = s => `\x1b[32m${s}\x1b[0m`;
 const R = s => `\x1b[31m${s}\x1b[0m`;

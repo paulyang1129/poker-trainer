@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { buildSidePots, uncalledExcess } from '../../lib/sidePots.js';
+import { buildSidePots, findPotWinners, uncalledExcess } from '../../engine/sidePots.js';
 import Card from '../shared/Card';
 import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -11,18 +11,18 @@ import {
   STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
   getOppAction, getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
   BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
-} from '../../lib/poker/gameState';
-import { createDeck, getBoardAtStreet } from '../../lib/gtoLogic';
-import { evaluateBestHand } from '../../lib/handEvaluator';
-import { HERO_AVATAR } from '../../lib/poker/theme';
-import { loadBotChips, saveBotChips } from '../../lib/storage';
+} from '../../engine/constants';
+import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
+import { evaluateBestHand } from '../../engine/handEvaluator';
+import { HERO_AVATAR } from '../../ui/theme';
+import { loadBotChips, saveBotChips, saveHandToHistory } from '../../platform/storage';
 import {
-  initHandRecord, recordAction,
-  finalizeHandRecord, saveHandToHistory,
-} from '../../lib/handHistory';
-import { evaluateDecision } from '../../lib/decisionAnalyzer';
-import { firstToActSeat, openingPending, runBotTurns } from '../../lib/bettingRound';
-import { fitSeatLayout } from '../../lib/seatLayout';
+  initHandRecord, recordAction, finalizeHandRecord,
+} from '../../engine/handHistory';
+import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
+import { fitSeatLayout } from '../../ui/seatLayout';
+import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
 
@@ -34,7 +34,7 @@ const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function makeBot(i) {
-  const _to       = typeof window !== 'undefined' ? (window.__POKER_TEST_OVERRIDES__ ?? {}) : {};
+  const _to       = testOverrides();
   const testChips = _to.chips  ?? null;
   const testStyle = _to.botStyle ?? null;
   return {
@@ -55,7 +55,7 @@ function updCtx(ctx, street, act) {
   };
 }
 
-// One bot's decision for the seat-ordered betting loop (src/lib/bettingRound.js).
+// One bot's decision for the seat-ordered betting loop (src/engine/bettingRound.js).
 // These are the same choices the old all-bots-first botStreetAction / handleRaise
 // loops made; the difference is that the loop now asks each bot in seat order,
 // starting from the correct seat, and stops when the action reaches the player.
@@ -63,7 +63,7 @@ function updCtx(ctx, street, act) {
 // respondingToPlayerRaise turns on the botFold / flopFoldMax test hooks, which
 // only ever applied to bots answering a player raise.
 function makeBotDecider(street, board, { respondingToPlayerRaise = false } = {}) {
-  const to = typeof window !== 'undefined' ? (window.__POKER_TEST_OVERRIDES__ ?? {}) : {};
+  const to = testOverrides();
   let flopFolded = 0;
   return (bot, botIdx, { tableBet, toCall, pot }) => {
     const pos = bot.position || null;
@@ -103,26 +103,13 @@ function makeBotDecider(street, board, { respondingToPlayerRaise = false } = {})
   };
 }
 
-// Returns the winner(s) of a single pot among eligible participants.
-function findPotWinners(eligible, board) {
-  if (eligible.length === 0) return [];
-  if (eligible.length === 1) return eligible;
-  let winners = [eligible[0]];
-  for (const p of eligible.slice(1)) {
-    const cmp = compareHands([...p.holeCards, ...board], [...winners[0].holeCards, ...board]);
-    if (cmp === 'win')        winners = [p];
-    else if (cmp === 'split') winners.push(p);
-  }
-  return winners;
-}
-
 // Pace of the play-out after the player folds: quicker than a live hand.
 const WATCH_ACTION_DELAY = 240; // ms between bot actions
 const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
 
 // ── Seat model ───────────────────────────────────────────────────────────────────
 // Single source of truth for every bot seat and bet-chip position: fitSeatLayout
-// (src/lib/seatLayout.js). The player is fixed at the bottom (180°); bots spread
+// (src/ui/seatLayout.js). The player is fixed at the bottom (180°); bots spread
 // evenly clockwise. Each seat is pushed out along its ray until it clears the rail,
 // so seats sit around the table, not on the felt; the seat's bet chips sit on the
 // same ray inside the felt. The layout picks the widest table (and the larger seat
@@ -273,7 +260,7 @@ export default function BotPractice({ onHandActiveChange }) {
   // jump at the handoff. style targets the bot's actual seat (chipStyleFrom) so
   // multi-bot games don't always land dead-center regardless of which bot is betting.
   const triggerBotBet = (amount, botId, currentBots) => {
-    if ((window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY) < 100) return;
+    if ((testOverrides().botActionDelay ?? BOT_ACTION_DELAY) < 100) return;
     const id = Date.now() + 1;
     const botIndex = currentBots.findIndex(b => b.id === botId);
     setBotBetAnim({ id, botId, amount, style: chipStyleFrom(seatLayoutRef.current, botIndex) });
@@ -347,7 +334,7 @@ export default function BotPractice({ onHandActiveChange }) {
         setBotRevealStep(s => ({ ...s, idx: s.idx + 1 }));
       }
     }, (() => {
-      const live = window.__POKER_TEST_OVERRIDES__?.botActionDelay ?? BOT_ACTION_DELAY;
+      const live = testOverrides().botActionDelay ?? BOT_ACTION_DELAY;
       // The play-out after a fold is never slower than its own pace.
       return heroFoldedRef.current ? Math.min(live, WATCH_ACTION_DELAY) : live;
     })());
@@ -391,7 +378,7 @@ export default function BotPractice({ onHandActiveChange }) {
     if (phase !== 'result') return;
     // A hand the bots played out after the player folded ends on a showdown the
     // player only watched: give the winner a little longer on screen.
-    const delay = window.__POKER_TEST_OVERRIDES__?.nextHandDelay ?? (heroFoldedRef.current ? 1600 : 600);
+    const delay = testOverrides().nextHandDelay ?? (heroFoldedRef.current ? 1600 : 600);
     const t = setTimeout(() => {
       const alive = bots.filter(b => b.chips > 0);
       if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
@@ -442,7 +429,7 @@ export default function BotPractice({ onHandActiveChange }) {
   }, [botActing, preAction]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Let the bots act in seat order from startSeat until the action reaches the
-  // player or the round closes (src/lib/bettingRound.js). Records each bot action
+  // player or the round closes (src/engine/bettingRound.js). Records each bot action
   // in the hand history in the order it happened.
   const walkBots = ({ street, board, bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, pot: potNow, heroCanAct, respondingToPlayerRaise = false }) => {
     const r = runBotTurns({
@@ -522,7 +509,7 @@ export default function BotPractice({ onHandActiveChange }) {
       doEndHand(true, potNow, chipsNow, curBots, currentFullBoard, playerHoleCardsRef.current, playerBetNow, STREETS[streetIdx]);
       return;
     }
-    const pause = window.__POKER_TEST_OVERRIDES__?.watchStreetDelay ?? WATCH_STREET_DELAY;
+    const pause = testOverrides().watchStreetDelay ?? WATCH_STREET_DELAY;
     setTimeout(() => {
       if (gen !== handGenRef.current) return;
       advanceToStreet(streetIdx + 1, potNow, chipsNow, curBots, currentFullBoard, playerBetNow);
@@ -560,7 +547,7 @@ export default function BotPractice({ onHandActiveChange }) {
     const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
 
     // Allow tests to override a specific bot's chip count, e.g. { 0: 500 } to short-stack bot 0.
-    const _testChips = (typeof window !== 'undefined' && window.__POKER_TEST_OVERRIDES__?.botChips) ?? {};
+    const _testChips = testOverrides().botChips ?? {};
     const freshBots = botsForHand.map((bot, i) => {
       const seatIdx  = i + 1;
       const chips    = _testChips[i] != null ? _testChips[i] : bot.chips;
@@ -579,7 +566,7 @@ export default function BotPractice({ onHandActiveChange }) {
     const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
 
     // Test hook: override specific hole cards for deterministic E2E payout tests.
-    const _to2             = typeof window !== 'undefined' ? (window.__POKER_TEST_OVERRIDES__ ?? {}) : {};
+    const _to2             = testOverrides();
     const _testPlayerCards = _to2.playerHoleCards ?? null;
     const _testBotCards    = _to2.botHoleCards    ?? null;
     const _testCommunity   = _to2.communityCards  ?? null;
@@ -819,7 +806,7 @@ export default function BotPractice({ onHandActiveChange }) {
       } catch {}
     };
 
-    const _commitMs = window.__POKER_TEST_OVERRIDES__?.commitResultDelay;
+    const _commitMs = testOverrides().commitResultDelay;
     if (_commitMs != null) {
       // Fast path: skip all hand-end animations, commit immediately (E2E speed mode).
       setTimeout(commitResult, _commitMs);
@@ -911,7 +898,7 @@ export default function BotPractice({ onHandActiveChange }) {
         recordAction(handRecordRef.current, { actor: 'player', action: 'fold', amount: 0, street: phase, grade: _grade });
       } catch {}
       const stillIn = currentBots.filter(b => !b.folded);
-      if (stillIn.length >= 2 && window.__POKER_TEST_OVERRIDES__?.foldPlayOut !== false) {
+      if (stillIn.length >= 2 && testOverrides().foldPlayOut !== false) {
         // Two or more bots are still in: let them finish the hand, so the player
         // sees the rest of the board and who wins.
         heroFoldedRef.current = true;
@@ -1391,7 +1378,7 @@ export default function BotPractice({ onHandActiveChange }) {
       </div>
 
       {/* Oval table — every bot seat and bet-chip pile is a child of PokerTable,
-          positioned from seatLayout (src/lib/seatLayout.js): seats sit around the
+          positioned from seatLayout (src/ui/seatLayout.js): seats sit around the
           rail, chips on the same ray inside the felt. The outer div is the full
           column width (measured for the fit); its padding reserves the room the
           seats need above and below the table so nothing runs into the header or

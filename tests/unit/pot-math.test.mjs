@@ -1,5 +1,5 @@
-// Unit tests for the real side-pot helpers in src/lib/sidePots.js.
-import { buildSidePots, uncalledExcess } from '../src/lib/sidePots.js';
+// Unit tests for the real side-pot helpers in src/engine/sidePots.js.
+import { buildSidePots, uncalledExcess } from '../../src/engine/sidePots.js';
 
 let fails = 0;
 const eq = (name, got, want) => {

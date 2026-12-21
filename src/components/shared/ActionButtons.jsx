@@ -1,5 +1,5 @@
 // Casino-style action buttons — shared by both game modes.
-import { fmt } from '../../lib/poker/gameState';
+import { fmt } from '../../engine/constants';
 
 const BTN = {
   fold: {

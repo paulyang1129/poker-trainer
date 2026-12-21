@@ -14,11 +14,11 @@ import {
   STREETS, STREET_LABEL, STARTING_CHIPS,
   getOppAction, getOppRaiseResponse, compareHands,
   BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
-} from '../../lib/poker/gameState';
-import { createDeck, getBoardAtStreet } from '../../lib/gtoLogic';
-import { evaluateBestHand } from '../../lib/handEvaluator';
-import { evaluateDecision } from '../../lib/decisionAnalyzer';
-import { loadStats, recordHand } from '../../lib/storage';
+} from '../../engine/constants';
+import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
+import { evaluateBestHand } from '../../engine/handEvaluator';
+import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { loadStats, recordHand, loadPref, savePref } from '../../platform/storage';
 
 // ── Bot style options (DealMeIn-specific — includes the "Random" meta-option) ──
 
@@ -265,7 +265,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [decisions, setDecisions]   = useState([]);
   const [stats, setStats]           = useState(() => loadStats());
   const [showRaiseMenu, setShowRaiseMenu] = useState(false);
-  const [selectedStyle, setSelectedStyle] = useState(() => localStorage.getItem('botStyle') || 'gto');
+  const [selectedStyle, setSelectedStyle] = useState(() => loadPref('botStyle', 'gto'));
   const [activeStyle, setActiveStyle]     = useState(null);
   const [showSettings, setShowSettings]   = useState(false);
 
@@ -868,7 +868,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
               {STYLE_OPTIONS.map(opt => (
                 <button
                   key={opt.id}
-                  onClick={() => { localStorage.setItem('botStyle', opt.id); setSelectedStyle(opt.id); }}
+                  onClick={() => { savePref('botStyle', opt.id); setSelectedStyle(opt.id); }}
                   style={{ borderColor: selectedStyle === opt.id ? opt.color : 'transparent', flexShrink: 0 }}
                   className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-xl border-2 transition-all duration-150
                     ${selectedStyle === opt.id ? 'bg-white/10' : 'bg-white/[0.03] hover:bg-white/[0.07]'}`}

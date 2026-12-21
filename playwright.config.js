@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test';
 const use = { baseURL: 'http://localhost:5173', headless: true };
 
 export default defineConfig({
-  testDir: './tests',
+  testDir: './tests/e2e',
   timeout: 60_000,
   expect: { timeout: 30_000 },
   webServer: {

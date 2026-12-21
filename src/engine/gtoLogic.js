@@ -1,5 +1,6 @@
 // Opponent AI, GTO preflop ranges, deck utilities, and hand comparison for the trainer.
 import { RANKS, SUITS, evaluateBestHand } from './handEvaluator.js';
+import { testOverrides } from './testOverrides.js';
 
 const RV  = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
 const RL  = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };
@@ -401,8 +402,8 @@ export function seatPosition(seatIdx, dealerSeatIdx, numSeats) {
 // Preflop check amount = BIG_BLIND (the blind already posted, not an extra bet).
 export function getOppAction(street, holeCards, board, pot, ctx = {}, style = null, position = null) {
   // Test hook: forces a deterministic preflop raise for E2E assertions
-  if (typeof window !== 'undefined') {
-    const _to = window.__POKER_TEST_OVERRIDES__ ?? {};
+  {
+    const _to = testOverrides();
     if (street === 'preflop' && _to.botPreflopRaise) {
       return { action: 'bet', amount: _to.botPreflopRaise, raisedPreflop: true };
     }
@@ -552,8 +553,8 @@ export function getOppAction(street, holeCards, board, pot, ctx = {}, style = nu
 // position: 'UTG'|'MP'|'CO'|'BTN'|'SB'|'BB' (optional; null → BB-equivalent for HU compat)
 export function getOppRaiseResponse(street, holeCards, board, playerTotal, oppCurrent, pot, ctx = {}, style = null, position = null) {
   // Test hook: forces a call regardless of hand strength (E2E only)
-  if (typeof window !== 'undefined') {
-    const _to = window.__POKER_TEST_OVERRIDES__ ?? {};
+  {
+    const _to = testOverrides();
     // botCall takes priority if both botCall and bot3Bet are set.
     if (_to.botCall) return { action: 'call', amount: playerTotal };
     if (_to.bot3Bet) return { action: 'raise', amount: playerTotal * 3 };

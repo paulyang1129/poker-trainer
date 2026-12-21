@@ -1,6 +1,6 @@
 // Pre-action queue overlay — covers ActionButtons while bots are acting.
 // Must be placed inside a `relative` container alongside ActionButtons.
-import { fmt } from '../../lib/poker/gameState';
+import { fmt } from '../../engine/constants';
 
 export default function PreActionButtons({ toCall = 0, preAction, onPreAction }) {
   const options = [

@@ -6,7 +6,7 @@ on:
   push:
     branches: ['fix/**']
   pull_request:
-    branches: [main, staging]
+    branches: [main]
   workflow_dispatch:
     inputs:
       grep:
@@ -55,7 +55,7 @@ jobs:
         run: |
           npm run dev -- --port 5173 --strictPort &
           for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
-          node scripts/capture-layout.mjs layout-shots
+          node scripts/ci/capture-layout.mjs layout-shots
         continue-on-error: true
         id: layout
 
@@ -64,7 +64,7 @@ jobs:
         run: |
           (npm run dev -- --port 5173 --strictPort > /dev/null 2>&1 &)
           for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
-          node scripts/soak.mjs soak-shots
+          node scripts/ci/soak.mjs soak-shots
         continue-on-error: true
         id: soak
 

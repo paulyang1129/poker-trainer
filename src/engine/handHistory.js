@@ -17,10 +17,10 @@
  *   result           — { pot, won, message, playerNet, handName }
  *                      won: true=win, false=loss, null=split
  *                      handName: winning hand name (e.g. 'Full House') or null
+ *
+ * Saving and loading records lives in src/platform/storage.js.
  */
 
-export const HISTORY_KEY = '__POKER_HAND_HISTORY__';
-const MAX_HANDS = 100;
 
 // ─── Record lifecycle ─────────────────────────────────────────────────────────
 
@@ -108,31 +108,4 @@ export function finalizeHandRecord(record, { pot, won, message, playerNet, handN
     handName:  handName || null,
   };
   return record;
-}
-
-// ─── Persistence ──────────────────────────────────────────────────────────────
-
-export function saveHandToHistory(record) {
-  try {
-    const raw     = localStorage.getItem(HISTORY_KEY);
-    const history = raw ? JSON.parse(raw) : [];
-    history.push(record);
-    // Evict oldest when over cap
-    const capped = history.length > MAX_HANDS
-      ? history.slice(history.length - MAX_HANDS)
-      : history;
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(capped));
-    window.dispatchEvent(new CustomEvent('poker-history-updated'));
-  } catch { /* quota or parse error — game continues unaffected */ }
-}
-
-export function loadHandHistory() {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-
-export function clearHandHistory() {
-  try { localStorage.removeItem(HISTORY_KEY); } catch {}
 }

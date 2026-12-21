@@ -1,3 +1,5 @@
+import { compareHands } from './gtoLogic.js';
+
 // Splits total pot into side pots based on each participant's investment.
 // participants: [{ id, investment, folded, holeCards }]
 export function buildSidePots(participants) {
@@ -34,4 +36,24 @@ export function buildSidePots(participants) {
 export function uncalledExcess(bet, otherBets) {
   const top = Math.max(0, ...otherBets.map(b => b || 0));
   return Math.max(0, bet - top);
+}
+
+// The winner(s) of one pot. compare(a, b) returns 'win' when a beats b,
+// 'split' on a tie, anything else when a loses. Ties all share the pot.
+export function pickWinners(eligible, compare) {
+  if (eligible.length === 0) return [];
+  if (eligible.length === 1) return eligible;
+  let winners = [eligible[0]];
+  for (const p of eligible.slice(1)) {
+    const cmp = compare(p, winners[0]);
+    if (cmp === 'win')        winners = [p];
+    else if (cmp === 'split') winners.push(p);
+  }
+  return winners;
+}
+
+// The winner(s) of one pot by best five-card hand on this board.
+export function findPotWinners(eligible, board) {
+  return pickWinners(eligible, (a, b) =>
+    compareHands([...a.holeCards, ...board], [...b.holeCards, ...board]));
 }

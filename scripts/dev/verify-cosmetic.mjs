@@ -1,6 +1,6 @@
 /**
  * Visual verification for the six cosmetic bug fixes.
- * Run with: node tests/verify-cosmetic.mjs
+ * Run with: node scripts/dev/verify-cosmetic.mjs
  */
 import { chromium } from 'playwright';
 import { mkdir } from 'fs/promises';

@@ -1,10 +1,12 @@
 name: CI
 
+# Fast check on every push and PR: unit tests, then a production build.
+# The full Playwright suite runs separately (playwright.yml) on pull requests.
 on:
   push:
-    branches: [main, staging]
+    branches: [main]
   pull_request:
-    branches: [main, staging]
+    branches: [main]
 
 jobs:
   build:
@@ -19,4 +21,8 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run build
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Build
+        run: npm run build

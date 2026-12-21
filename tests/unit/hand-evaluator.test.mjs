@@ -11,11 +11,11 @@
  *   - Wheel straight (A-2-3-4-5) ranked correctly as lowest straight
  *   - Ace playing both high and low in edge cases
  *
- * Run: node scripts/test-hand-evaluator.mjs
+ * Run: node tests/unit/hand-evaluator.test.mjs
  */
 
 // Import handEvaluator directly (no external deps).
-import { evaluateBestHand } from '../src/lib/handEvaluator.js';
+import { evaluateBestHand } from '../../src/engine/handEvaluator.js';
 
 // compareHands is in gtoLogic.js but that file imports handEvaluator without
 // the .js extension (Vite resolves it; Node ESM does not). Inline the

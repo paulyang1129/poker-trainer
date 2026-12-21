@@ -1,8 +1,8 @@
-// Shuffle check — run with: node scripts/test-shuffle.mjs
+// Shuffle check — run with: node tests/unit/shuffle.test.mjs
 // Deals 100,000 decks with createDeck() and checks that every card lands in each
 // of the first 9 positions (2 hole cards for the player, 2 for one opponent,
 // 5 board cards) about 1/52 of the time, and that no card shows up twice.
-import { createDeck } from '../src/lib/gtoLogic.js';
+import { createDeck } from '../../src/engine/gtoLogic.js';
 
 const N = 100_000, POS = 9;
 const counts = Array.from({ length: POS }, () => new Map());

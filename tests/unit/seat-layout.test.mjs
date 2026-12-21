@@ -1,11 +1,11 @@
-// Unit checks for src/lib/seatLayout.js — run with: node scripts/test-seat-layout.mjs
+// Unit checks for src/ui/seatLayout.js — run with: node tests/unit/seat-layout.test.mjs
 // For every bot count (1–5) and a range of column widths (phone to desktop):
 //   - no seat box touches the table (rounded rectangle) or its rail gap
 //   - no two seats overlap
 //   - every seat stays inside the column
 //   - padTop covers the highest seat
 //   - each bet-chip spot is inside the felt and on the same ray as its seat
-import { fitSeatLayout, SEAT_SIZES, TABLE_RADIUS, SEAT_GAP, EDGE_PAD } from '../src/lib/seatLayout.js';
+import { fitSeatLayout, SEAT_SIZES, TABLE_RADIUS, SEAT_GAP, EDGE_PAD } from '../../src/ui/seatLayout.js';
 
 let passed = 0, failed = 0;
 const check = (ok, msg) => { if (ok) passed++; else { failed++; console.log(`  ✗ ${msg}`); } };
