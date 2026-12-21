@@ -403,6 +403,11 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
     let s = await gs(page);
     if (s.phase !== 'preflop') continue;
 
+    // Let the new hand's opening bot actions finish.
+    await waitFor(page, () => {
+      const st = window.__POKER_STATE__;
+      return st?.phase !== 'preflop' || (!st.botActing && !st.botBetAnim);
+    }, 15_000);
     await page.waitForTimeout(400); // let any post-deal state settle
 
     const ns = await gs(page);
@@ -412,9 +417,13 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
     expect(ns.playerBetAnim, `Hand ${hand}→${hand+1}: stale playerBetAnim`).toBeNull();
     await expect(page.locator('[data-testid="player-bet-anim"]')).not.toBeAttached({ timeout: 200 });
 
-    // All bots must have streetBet=0 at new deal start
+    // Nothing carries over: preflop, every chip in the pot is a bet in front of
+    // a seat in this hand (blinds and any opening action). This used to check
+    // for streetBet 0, which the new hand's blinds never are; the old check only
+    // passed because it looked before the previous hand had ended and skipped.
+    const betsOut = ns.playerStreetBet + ns.bots.reduce((t, b) => t + b.streetBet, 0);
+    expect(ns.pot, `Hand ${hand}→${hand+1}: pot vs bets in front of seats`).toBe(betsOut);
     for (const bot of ns.bots) {
-      expect(bot.streetBet, `Hand ${hand}→${hand+1}: bot ${bot.name} streetBet`).toBe(0);
       if (bot.streetBet === 0) {
         await expect(page.locator(`[data-testid="bet-chip-${bot.id}"]`))
           .not.toBeAttached({ timeout: 100 });
