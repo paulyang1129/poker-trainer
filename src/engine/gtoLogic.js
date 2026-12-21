@@ -17,7 +17,11 @@ export function fmt(n) {
   return '$' + Math.round(n || 0).toLocaleString();
 }
 
-// ── Bot Personality Styles ────────────────────────────────────────────────────
+// ── Scripted test bots ────────────────────────────────────────────────────────
+// The game's bots now decide with src/engine/botBrain (blended traits, moods,
+// reads). These fixed styles and getOppAction / getOppRaiseResponse remain only
+// for the end-to-end test hooks that script bot actions (botSeq, botCall,
+// bot3Bet, botPreflopRaise, botAlwaysBet, botNeverBet); nothing shows them.
 
 export const BOT_STYLES = {
   gto:            { id: 'gto',            name: 'GTO',             description: 'Balanced, unexploitable play',               counter: null,                                color: '#10b981', emoji: '⚖️'  },

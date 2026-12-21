@@ -39,7 +39,7 @@ export const HERO_AVATAR = {
   fontSize: 18,
 };
 
-// Bot emoji avatar — colored ring + glow from the bot's style.color
+// Bot emoji avatar — colored ring + glow from the bot's avatar color
 export function botAvatarStyle(color, size = 32, folded = false) {
   return {
     width: size,

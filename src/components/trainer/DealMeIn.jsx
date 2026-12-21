@@ -12,40 +12,26 @@ import Scorecard from './Scorecard';
 import StatsPanel from './StatsPanel';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS,
-  getOppAction, getOppRaiseResponse, compareHands,
-  BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES, BOT_STYLE_IDS,
+  compareHands,
+  BIG_BLIND, SMALL_BLIND, fmt,
 } from '../../engine/constants';
+import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
-import { loadStats, recordHand, loadPref, savePref } from '../../platform/storage';
+import { loadStats, recordHand } from '../../platform/storage';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 
-// ── Bot style options (DealMeIn-specific — includes the "Random" meta-option) ──
+// The opponent has no fixed play-style label: it's a blend of traits with
+// moods and reads on you (src/engine/botBrain), so its look gives nothing away.
+const OPP_AVATAR = { emoji: '🤖', color: '#6366f1' };
 
-const STYLE_OPTIONS = [
-  { id: 'gto',            name: 'GTO',      description: 'Balanced, unexploitable play',               counter: null,                                color: '#10b981', emoji: '⚖️'  },
-  { id: 'callingStation', name: 'Calling',  description: 'Calls almost everything, rarely folds',      counter: 'Value bet big, never bluff',         color: '#f59e0b', emoji: '📞'  },
-  { id: 'nit',            name: 'Nit',      description: 'Premium hands only, folds to pressure',      counter: 'Steal often, pressure frequently',   color: '#94a3b8', emoji: '🪨'  },
-  { id: 'maniac',         name: 'Maniac',   description: 'Raises and bluffs constantly',               counter: 'Tighten up and trap',                color: '#ef4444', emoji: '🔥'  },
-  { id: 'lag',            name: 'LAG',      description: 'Wide ranges, lots of 3-bets and pressure',   counter: 'Play tighter, avoid marginal spots', color: '#f97316', emoji: '⚡'  },
-  { id: 'tilting',        name: 'Tilting',  description: 'Erratic play after a big loss',              counter: 'Stay patient, pick spots carefully', color: '#a855f7', emoji: '😤'  },
-  { id: 'random',         name: 'Random',   description: 'Mystery opponent — read the behavior',       counter: null,                                 color: '#6366f1', emoji: '🎲'  },
-];
-
-function BotStyleBadge({ styleId, isRandom }) {
-  const opt = isRandom
-    ? { name: '?', color: '#6366f1', emoji: '🎲' }
-    : STYLE_OPTIONS.find(s => s.id === styleId);
-  if (!opt) return null;
-  return (
-    <span
-      className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
-      style={{ background: `${opt.color}18`, color: opt.color, borderColor: `${opt.color}35` }}
-    >
-      {opt.emoji} {isRandom ? '?' : opt.name}
-    </span>
-  );
+// What the old opponent API returned, from the brain's answer.
+// checkAmount: preflop a "check" means the blind already posted.
+function toOppAct(a, checkAmount = 0) {
+  return a.action === 'bet'
+    ? { action: 'bet', amount: a.amount, raisedPreflop: true }
+    : { action: 'check', amount: checkAmount };
 }
 
 function PositionBadge({ position }) {
@@ -281,8 +267,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [decisions, setDecisions]   = useState([]);
   const [stats, setStats]           = useState(() => loadStats());
   const [showRaiseMenu, setShowRaiseMenu] = useState(false);
-  const [selectedStyle, setSelectedStyle] = useState(() => loadPref('botStyle', 'gto'));
-  const [activeStyle, setActiveStyle]     = useState(null);
+  // The opponent's brain (traits, mood, what it has learned about you). A new
+  // opponent sits down after a rebuy.
+  const oppRef      = useRef(null);
+  const oppStackRef = useRef(0);   // opponent's stack at the start of the hand
+  const getOpp = () => (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND }));
 
   const [playerChips, setPlayerChips] = useState(STARTING_CHIPS);
   const [oppChips, setOppChips]       = useState(STARTING_CHIPS);
@@ -292,7 +281,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [oppAction, setOppAction]     = useState(null);
   const [handOutcome, setHandOutcome] = useState(null);
   const [chipDelta, setChipDelta]     = useState(0);
-  const [oppGameCtx, setOppGameCtx]   = useState({ didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false });
 
   const [dealKey, setDealKey]                     = useState(0);
   const [playerBetAnim, setPlayerBetAnim]         = useState(null);
@@ -408,6 +396,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       }
     }
 
+    try {
+      getOpp().endHand({
+        net: finalO - oppStackRef.current, stackBefore: oppStackRef.current, board: game.board,
+        playerShown: !playerFolded && !oppFolded ? game.holeCards : null,
+      });
+    } catch {}
+
     const delta    = finalP - pChips;
     const toPlayer = outcome === 'win' || outcome === 'opp-folded';
     const showWinAnim = currentPot > 0 && outcome !== 'tie';
@@ -517,8 +512,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       setPhase(nextStreet);
     } else {
       // Bot (BB) is out of position — bot acts first (original behavior).
-      const botStyle = BOT_STYLES[activeStyle] || BOT_STYLES.gto;
-      const oppAct   = getOppAction(nextStreet, game.oppHoleCards, newBoard, currentPot, oppGameCtx, botStyle);
+      const oppAct = toOppAct(getOpp().act({
+        street: nextStreet, board: newBoard, pot: currentPot, oppStack: oChips, playerStack: pChips,
+        oppStreetBet: 0, playerStreetBet: 0,
+      }));
 
       let nextO = oChips, nextOSB = 0, nextPot = currentPot;
       if (oppAct.action === 'bet' && oChips > 0) {
@@ -527,12 +524,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         nextOSB = betAmt;
         nextPot = currentPot + betAmt;
         setTimeout(() => triggerOppBet(betAmt), 620);
-      }
-
-      if (nextStreet === 'flop') {
-        setOppGameCtx(prev => ({ ...prev, flopCbetMade: oppAct.cbetMade ?? false }));
-      } else if (nextStreet === 'turn') {
-        setOppGameCtx(prev => ({ ...prev, turnHadDraw: oppAct.hadDraw ?? false }));
       }
 
       setPlayerChips(pChips);
@@ -547,12 +538,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const dealHand = () => {
-    const styleId  = selectedStyle === 'random'
-      ? BOT_STYLE_IDS[Math.floor(Math.random() * BOT_STYLE_IDS.length)]
-      : selectedStyle;
-    const botStyle = BOT_STYLES[styleId] || BOT_STYLES.gto;
-    setActiveStyle(styleId);
-
     // The Deal button can be pressed again before the first deal re-renders.
     if (STREETS.includes(phase)) return;
     handIdRef.current += 1;
@@ -581,7 +566,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // blind checks its option and the flop comes. Before, the big blind acted
     // here at the deal, ahead of the player (its "Check" badge, or even a raise,
     // showed before the player had acted).
-    const oppAct = playerPos === 'BTN' ? null : getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
+    const opp = getOpp();
+    opp.newHand({ oppPos: playerPos === 'BTN' ? 'BB' : 'BTN', hole: oppHole, oppPosted, playerPosted });
+    oppStackRef.current = oChips;
+    const oppAct = playerPos === 'BTN' ? null : toOppAct(opp.act({
+      street: 'preflop', board: [], pot: startPot, oppStack: newO, playerStack: newP,
+      oppStreetBet: oppPosted, playerStreetBet: playerPosted,
+    }, { noFold: true }), BIG_BLIND);
     // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they
     // limp (call the BB), so we add the call difference to the pot.
     let finalPot = startPot, finalOSB = oppPosted, finalO = newO;
@@ -600,7 +591,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       finalO   = newO - limpExtra;
     }
 
-    setOppGameCtx({ didRaisePreflop: oppAct?.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
     setPlayerChips(newP);
     setOppChips(finalO);
     setPot(finalPot);
@@ -651,6 +641,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       triggerPlayerBet(newPSB); // full new total, not the delta — matches what the static pile shows
     }
 
+    getOpp().playerAction(phase, action === 'call' && toCall === 0 ? 'check' : action, newPSB);
+
     const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall });
     const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
     const newDec   = [...decisions, decision];
@@ -666,14 +658,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
     // Player-first mode (player is BB): player just checked — now let bot act on same street.
     if (playerActedFirst && toCall === 0) {
-      const botStyle = BOT_STYLES[activeStyle] || BOT_STYLES.gto;
-      const oppAct   = getOppAction(phase, game.oppHoleCards, board, newPot, oppGameCtx, botStyle);
-
-      if (phase === 'flop') {
-        setOppGameCtx(prev => ({ ...prev, flopCbetMade: oppAct.cbetMade ?? false }));
-      } else if (phase === 'turn') {
-        setOppGameCtx(prev => ({ ...prev, turnHadDraw: oppAct.hadDraw ?? false }));
-      }
+      const oppAct = toOppAct(getOpp().act({
+        street: phase, board, pot: newPot, oppStack: newO, playerStack: newP,
+        oppStreetBet: 0, playerStreetBet: 0,
+      }));
 
       setPlayerActedFirst(false);
 
@@ -728,7 +716,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const extra  = raiseTotal - playerSB;
     const newPot = pot + extra;
 
-    const resp      = getOppRaiseResponse(phase, game.oppHoleCards, board, raiseTotal, oppSB, newPot, oppGameCtx, BOT_STYLES[activeStyle]);
+    getOpp().playerAction(phase, oppSB === 0 && playerSB === 0 ? 'bet' : 'raise', raiseTotal);
+    const resp      = getOpp().respond({
+      street: phase, board, pot: newPot, oppStack: oppChips, playerStack: playerChips - extra,
+      oppStreetBet: oppSB, playerStreetBet: raiseTotal,
+    });
     const oppFolded = resp.action === 'fold';
 
     // Hoist oppExtra so the triggerOppBet closure can capture it.
@@ -809,6 +801,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   const handleRebuy = () => {
     handIdRef.current += 1;
+    oppRef.current = null; // a new opponent sits down
     setPlayerChips(STARTING_CHIPS);
     setOppChips(STARTING_CHIPS);
     setPhase('idle');
@@ -853,7 +846,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     if (playerChips <= 0 || oppChips <= 0) {
       return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     }
-    const sel = STYLE_OPTIONS.find(o => o.id === selectedStyle);
     return (
       <div className="space-y-4">
         {/* Deal first: the screen opens on the thing you came to do. */}
@@ -863,35 +855,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">
               Play through the full hand, then get a complete review of every decision.
             </p>
-          </div>
-
-          {/* Opponent style — always visible, one tap */}
-          <div className="text-left space-y-2">
-            <p className="text-[10px] uppercase tracking-widest text-gray-400 px-1">Opponent</p>
-            <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Opponent style">
-              {STYLE_OPTIONS.map(opt => (
-                <button
-                  key={opt.id}
-                  data-testid={`trainer-style-${opt.id}`}
-                  aria-pressed={selectedStyle === opt.id}
-                  onClick={() => { savePref('botStyle', opt.id); setSelectedStyle(opt.id); }}
-                  style={{ borderColor: selectedStyle === opt.id ? opt.color : 'rgba(255,255,255,0.08)', flexShrink: 0, minHeight: 48 }}
-                  className={`flex flex-col items-center justify-center gap-0.5 px-3 rounded-xl border-2 transition-all duration-150
-                    ${selectedStyle === opt.id ? 'bg-white/10' : 'bg-white/[0.03] hover:bg-white/[0.07]'}`}
-                >
-                  <span className="text-base leading-none">{opt.emoji}</span>
-                  <span className="text-[10px] font-semibold text-white whitespace-nowrap">{opt.name}</span>
-                </button>
-              ))}
-            </div>
-            {sel && (
-              <p className="text-xs leading-relaxed px-1">
-                <span style={{ color: sel.color }} className="font-semibold">
-                  {sel.id === 'callingStation' ? 'Calling Station' : sel.id === 'lag' ? 'Loose Aggressive' : sel.name}
-                </span>
-                <span className="text-gray-400"> — {sel.description}</span>
-              </p>
-            )}
           </div>
 
           <button
@@ -933,26 +896,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   if (phase === 'showdown') {
     const gameOver    = playerChips <= 0 || oppChips <= 0;
     if (gameOver) return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
-    const revealedOpt = selectedStyle === 'random' && activeStyle
-      ? STYLE_OPTIONS.find(o => o.id === activeStyle)
-      : null;
     return (
       <div className="space-y-6">
-        {revealedOpt && (
-          <div className="bg-indigo-950/40 border border-indigo-500/20 rounded-2xl p-3 text-center space-y-1">
-            <p className="text-[10px] uppercase tracking-widest text-indigo-400/60">Bot Revealed</p>
-            <p className="text-sm text-white">
-              {revealedOpt.emoji}{' '}
-              <span style={{ color: revealedOpt.color }} className="font-bold">
-                {revealedOpt.id === 'callingStation' ? 'Calling Station' : revealedOpt.id === 'lag' ? 'Loose Aggressive' : revealedOpt.name}
-              </span>
-              <span className="text-gray-400"> — {revealedOpt.description}</span>
-            </p>
-            {revealedOpt.counter && (
-              <p className="text-xs text-gray-500">Counter: {revealedOpt.counter}</p>
-            )}
-          </div>
-        )}
         <Scorecard
           decisions={decisions}
           holeCards={game.holeCards}
@@ -989,8 +934,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       {/* Opponent seat */}
       <PlayerSeat
         variant="opp"
-        avatarEmoji={activeStyle ? BOT_STYLES[activeStyle]?.emoji : '🤖'}
-        avatarColor={activeStyle ? BOT_STYLES[activeStyle]?.color : '#6366f1'}
+        avatarEmoji={OPP_AVATAR.emoji}
+        avatarColor={OPP_AVATAR.color}
         faceDown={true}
         dealKey={dealKey}
         seatId="opp"
@@ -1000,9 +945,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             ? <OppThinkingBadge />
             : oppAction && <OppActionBadge key={`${oppAction.action}-${oppAction.amount ?? 0}`} oppAction={oppAction} />
         }
-        badge={activeStyle && (
-          <BotStyleBadge styleId={activeStyle} isRandom={selectedStyle === 'random'} />
-        )}
       />
 
       {/* Oval poker table */}

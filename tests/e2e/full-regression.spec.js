@@ -412,10 +412,10 @@ test('08 · re-raise amount: min re-raise ≥ previous raise size', async ({ pag
 test('09 · player busts and rebuys: state resets cleanly', async ({ page }) => {
   test.setTimeout(60_000);
   // Give both player and bot only 100k so a single all-in can bust the player.
-  // Force callingStation style so the bot reliably calls the all-in shove.
+  // botCall makes the bot call every bet, so it reliably calls the all-in shove.
   await page.addInitScript(() => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000 }));
-    window.__POKER_TEST_OVERRIDES__ = { chips: [100_000], botStyle: 'callingStation' };
+    window.__POKER_TEST_OVERRIDES__ = { chips: [100_000], botCall: true };
   });
   await page.goto('/');
   await goToBots(page);
