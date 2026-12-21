@@ -1152,6 +1152,9 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot;
         // The winnings leave the pot: no pot pile may stay in the middle while they fly.
         if (table.querySelector('[data-testid="pot-win-anim"]') && pill)
           finds.push('pot still shown while the winnings fly to the winner');
+        // ...and the last bets land in the pot before the winnings leave it.
+        if (table.querySelector('[data-testid="pot-win-anim"]') && table.querySelector('.chip-collect-to-pot'))
+          finds.push('bets still flying into the pot while the winnings fly out');
         if (onResult) {
           const stray = [
             ...table.querySelectorAll('.chip-collect-to-pot, [data-testid="player-bet-anim"], [data-testid="opp-bet-anim"], [data-testid^="bet-chip-"]'),

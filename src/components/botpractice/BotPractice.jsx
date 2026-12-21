@@ -376,12 +376,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     });
 
     const playerBet = currentPlayerBet;
-    if (playerBet <= 0 && botBets.length === 0) return;
+    if (playerBet <= 0 && botBets.length === 0) return false;
     const id = Date.now();
     const playerToPot = offsetToPot('bots', 'bet-chip-player') ?? offsetToPotFromEdge('bots', 'bottom', 14);
     setOutgoingBets({ id, playerBet, playerToPot, botBets });
     // Clear only this collect: an older timer must not cut a newer one short.
     setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), 550);
+    return true; // a collect is under way (its piles land on the pot in ~480ms)
   };
 
   const visibleBoard = phase !== 'setup' && phase !== 'gameover'
@@ -921,7 +922,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
     // Skip the collect animation when the player folds — chips don't need to
     // visibly gather into the pot since there's no showdown.
-    if (!playerFolded || playedOut) captureOutgoingBets(finalBots, playedOut ? 0 : currentPlayerBet);
+    const collecting = (!playerFolded || playedOut)
+      ? captureOutgoingBets(finalBots, playedOut ? 0 : currentPlayerBet)
+      : false;
 
     const showWinAnim   = finalPot > 0;
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
@@ -982,7 +985,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         if (anims.length) setPotWinAnim(anims);
         setHeroFolding(true); // throw cards at same time as chip arc
         setTimeout(commitResult, 800);
-      }, 100);
+      // Wait for the last bets to land in the pot first: the winnings used to leave
+      // while those bets were still flying in, so chips crossed in the middle.
+      }, collecting ? 500 : 100);
     } else {
       setHeroFolding(true);
       setTimeout(commitResult, 370);
