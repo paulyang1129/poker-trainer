@@ -6,7 +6,9 @@ const TONE = { good: 'text-emerald-400', small: 'text-yellow-400', big: 'text-ye
 
 export default function SizingTip({ sizing, className = '' }) {
   if (!sizing) return null;
-  const size = sizing.allIn ? 'All in' : `${sizing.verb} to ${fmt(sizing.to)} (${sizing.label})`;
+  const size = sizing.allIn ? 'All in'
+    : sizing.verb === 'Bet' ? `Bet ${fmt(sizing.to)} (${sizing.label})`
+    : `Raise to ${fmt(sizing.to)} (${sizing.label})`;
   return (
     <span data-testid="sizing-tip" className={`block text-xs leading-relaxed ${className}`}>
       <span className="font-semibold text-white">Sizing: {size}.</span>{' '}
