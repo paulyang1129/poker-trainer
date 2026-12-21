@@ -860,18 +860,17 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     }
     newPlayerChips += winnings['player'];
     updatedBots = updatedBots.map(b => ({ ...b, chips: b.chips + (winnings[b.id] ?? 0) }));
-    {
-      // Bots learn from what was shown and update their mood.
-      const showAll = (!playerFolded && activeBots.length > 0) || (playedOut && activeBots.length >= 2);
-      const shown = {};
-      if (showAll) activeBots.forEach(b => { shown[String(b.id)] = b.holeCards; });
-      if (!playerFolded && activeBots.length > 0) shown.player = currentPlayerHoleCards;
-      updatedBots = settleBrains(updatedBots, shown, board);
-    }
 
     // The player folded and the bots played the hand out.
     const playedOut = playerFolded && heroFoldedRef.current;
     const botShowdown = playedOut && activeBots.length >= 2;
+    {
+      // Bots learn from what was shown and update their mood.
+      const shown = {};
+      if ((!playerFolded && activeBots.length > 0) || botShowdown) activeBots.forEach(b => { shown[String(b.id)] = b.holeCards; });
+      if (!playerFolded && activeBots.length > 0) shown.player = currentPlayerHoleCards;
+      updatedBots = settleBrains(updatedBots, shown, board);
+    }
     if (playedOut) {
       const lost = startChips - newPlayerChips;
       const topId = Object.entries(winnings).filter(([id]) => id !== 'player')
