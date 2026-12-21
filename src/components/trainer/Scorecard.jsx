@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import SizingTip from '../shared/SizingTip';
 import Card from '../shared/Card';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
@@ -187,6 +188,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                   <p className="text-xs text-white/80 font-medium leading-snug">{d.shortFeedback}</p>
                 )}
                 <p className="text-xs text-gray-400 leading-relaxed">{d.feedback}</p>
+                <SizingTip sizing={d.sizing} />
                 {/* Range grid — collapsible, same as live view */}
                 {d.holeCards && d.position && (
                   <RangeGrid

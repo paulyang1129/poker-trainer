@@ -7,6 +7,7 @@
  *   UI-04: Empty state and clear-history flow
  *   UI-05: Mobile 380px layout
  *   UI-06: Live-refresh — new hand appears in open panel without close/reopen
+ *   UI-07: Bet-sizing suggestion in the review, with a verdict on the player's size
  */
 import { test, expect } from '@playwright/test';
 
@@ -437,4 +438,50 @@ test('UI-06 · live-refresh: completed hand appears in open panel without close/
   const rowText = await row.first().textContent();
   expect(rowText).toContain('#1');
   console.log('\nUI-06 · live-refresh: real hand fold triggered row in open panel without close/reopen ✓');
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  UI-07: Bet-sizing suggestion — AA min-raised preflop; the review suggests
+//  a raise size and gives a verdict on the player's own size.
+// ═════════════════════════════════════════════════════════════════════════════
+
+test('UI-07 · review shows a bet-sizing suggestion and judges the player size', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.addInitScript((key) => {
+    localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 500_000 }));
+    window.__POKER_TEST_OVERRIDES__ = {
+      chips:             [500_000],
+      botFold:           true,
+      botActionDelay:    10,
+      commitResultDelay: 0,
+      nextHandDelay:     10,
+      playerHoleCards:  [{ suit: 'H', rank: 'A' }, { suit: 'S', rank: 'A' }], // pocket aces
+    };
+    localStorage.removeItem(key);
+    localStorage.setItem('poker-trainer-tab', 'bots');
+  }, HISTORY_KEY);
+
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 1 });
+
+  // Min-raise AA: open the raise menu and confirm its smallest size.
+  await waitForMyTurn(page);
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Raise|Bet/ }).click();
+  await page.locator('[data-testid="raise-confirm"]').click();
+  await waitForHistory(page, 1);
+
+  await openHistoryPanel(page);
+  await page.locator('[data-testid="history-row"]').first().click();
+  const detail = page.locator('[data-testid="history-detail"]');
+  await expect(detail).toBeVisible({ timeout: 5_000 });
+
+  await detail.locator('[data-testid="grade-badge"]').first().click();
+  const tip = detail.locator('[data-testid="sizing-tip"]').first();
+  await expect(tip).toBeVisible({ timeout: 3_000 });
+  const tipText = await tip.textContent();
+  console.log('\nUI-07 · sizing tip:', tipText);
+  expect(tipText).toMatch(/Raise to \$\d/);
+  // A min-raise is 2 big blinds against a suggested 2.5 to 3: judged small or about right.
+  await expect(detail.locator('[data-testid="sizing-yours"]').first()).toContainText(/small|about right/);
 });
