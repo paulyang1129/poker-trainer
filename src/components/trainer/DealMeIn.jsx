@@ -70,7 +70,7 @@ function OppActionBadge({ oppAction }) {
         : 'bg-gray-700/40 text-gray-500 border-gray-600/30'
       }`}
     >
-      {isBet ? `↑ Bet ${fmt(oppAction.amount)}` : '✓ Check'}
+      {isBet ? `↑ Bet ${fmt(oppAction.amount)}` : oppAction.action === 'call' ? '✓ Call' : '✓ Check'}
     </span>
   );
 }
@@ -368,8 +368,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     setPot(currentPot);
     setPlayerSB(0);
     setOppSB(0);
-    setPlayerChips(finalP);
-    setOppChips(finalO);
+    // Stacks show the pre-award amounts until the pot arc lands on the winner;
+    // setting the winning totals here revealed the result before the cards did.
+    setPlayerChips(showWinAnim ? pChips : finalP);
+    setOppChips(showWinAnim ? oChips : finalO);
     setHandOutcome(outcome);
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
@@ -396,7 +398,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
         }]);
 
         setTimeout(() => {
-          // Arc has landed — flash the winner's stack
+          // Arc has landed — pay the winner and flash their stack
+          setPlayerChips(finalP);
+          setOppChips(finalO);
           setChipFlash(toPlayer ? 'win' : 'lose');
 
           setTimeout(() => {
@@ -510,11 +514,19 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     const newP        = pChips - Math.min(playerBlind, pChips);
     const newO        = oChips - Math.min(oppBlind, oChips);
 
-    const oppAct = getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
+    // Heads-up the button (small blind) acts first preflop. When the player has
+    // the button the opponent has only posted the big blind and acts after the
+    // player: a raise gets its answer in handleRaise, and after a limp the big
+    // blind checks its option and the flop comes. Before, the big blind acted
+    // here at the deal, ahead of the player (its "Check" badge, or even a raise,
+    // showed before the player had acted).
+    const oppAct = playerPos === 'BTN' ? null : getOppAction('preflop', oppHole, [], startPot, {}, botStyle);
     // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they
     // limp (call the BB), so we add the call difference to the pot.
     let finalPot = startPot, finalOSB = BIG_BLIND, finalO = newO;
-    if (oppAct.action === 'bet') {
+    if (!oppAct) {
+      finalOSB = Math.min(BIG_BLIND, oChips);
+    } else if (oppAct.action === 'bet') {
       const raiseAmt = Math.min(oppAct.amount, oChips); // cap to available chips
       const extra    = raiseAmt - oppBlind;
       finalOSB       = raiseAmt;
@@ -527,13 +539,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
       finalO   = newO - limpExtra;
     }
 
-    setOppGameCtx({ didRaisePreflop: oppAct.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
+    setOppGameCtx({ didRaisePreflop: oppAct?.raisedPreflop ?? false, flopCbetMade: false, turnHadDraw: false });
     setPlayerChips(newP);
     setOppChips(finalO);
     setPot(finalPot);
     setPlayerSB(playerBlind);
     setOppSB(finalOSB);
-    setOppAction(oppAct);
+    // An SB that completes to the big blind has called, not checked.
+    setOppAction(!oppAct ? null
+      : oppAct.action !== 'bet' && oppBlind === SMALL_BLIND ? { ...oppAct, action: 'call' } : oppAct);
     setShowRaiseMenu(false);
     setHandOutcome(null);
     setChipDelta(0);
@@ -553,7 +567,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
     setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
     setPhase('preflop');
 
-    if (oppAct.action === 'bet') triggerOppBet(oppAct.amount);
+    if (oppAct?.action === 'bet') triggerOppBet(oppAct.amount);
   };
 
   const handleAction = (action) => {
@@ -607,14 +621,21 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
         const nextO   = newO - betAmt;
         const nextOSB = betAmt;
         const nextPot = newPot + betAmt;
+        // Show the bet only when the "thinking" dots finish. Updating the
+        // opponent's stack, bet and badge up front gave the bet away early (the
+        // stack dropped and the queued Call showed the amount mid-"thinking").
         setIsOppThinking(true);
-        setTimeout(() => { setIsOppThinking(false); triggerOppBet(betAmt); }, 300);
+        setOppAction(null);
         setPlayerChips(newP);
-        setOppChips(nextO);
-        setPot(nextPot);
         setPlayerSB(0);
-        setOppSB(nextOSB);
-        setOppAction({ ...oppAct, amount: betAmt });
+        setTimeout(() => {
+          setIsOppThinking(false);
+          triggerOppBet(betAmt);
+          setOppChips(nextO);
+          setPot(nextPot);
+          setOppSB(nextOSB);
+          setOppAction({ ...oppAct, amount: betAmt });
+        }, 300);
       } else {
         // Bot also checked — advance to next street or finish.
         if (isLast) {
@@ -949,8 +970,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
             guard; DealMeIn's setOppSB can already reflect the new total, via handleRaise,
             in the same render the bet-fly starts). */}
         {oppSB > 0 && !oppBetAnim && !outgoingBets && (
-          <div data-testid="bet-chip-opp" className="absolute left-1/2 -translate-x-1/2" style={{ top: 14 }}>
-            <ChipStack amount={oppSB} size="sm" />
+          // Label beside the chips: with the label underneath, a tall stack's amount
+          // ended up under the community cards (top: 44) and couldn't be read.
+          <div data-testid="bet-chip-opp" className="absolute left-1/2 -translate-x-1/2" style={{ top: 10 }}>
+            <ChipStack amount={oppSB} size="sm" labelSide="right" />
           </div>
         )}
 
@@ -974,8 +997,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '' }, ref) {
         {outgoingBets?.oppBet > 0 && (
           <div key={`out-${outgoingBets.id}-opp`}
                className="absolute left-1/2 -translate-x-1/2 chip-collect-down"
-               style={{ top: 14 }}>
-            <ChipStack amount={outgoingBets.oppBet} size="sm" />
+               style={{ top: 10 }}>
+            <ChipStack amount={outgoingBets.oppBet} size="sm" labelSide="right" />
           </div>
         )}
         {outgoingBets?.playerBet > 0 && (

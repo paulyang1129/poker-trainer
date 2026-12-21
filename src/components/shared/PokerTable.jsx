@@ -8,7 +8,7 @@ import { fmt } from '../../lib/poker/gameState';
 // Layout zones (220px table height):
 //   top: 14        opp bet anim anchor
 //   top: 44        community cards (md size, 70px tall → bottom 114)
-//   top: 118       pot pill (4px below cards; pill ~28px tall → bottom ~146)
+//   top: 118       pot chips + pill side by side (≤ 31px tall → bottom ≤ 149)
 //   bottom: 14     player bet anchor (= top 206)
 //
 // ── Seat + chip animation coordinate model ──────────────────────────────────
@@ -103,7 +103,10 @@ export default function PokerTable({
           key={collectPulseId} remounts the pulse element per collect so the CSS animation
           (delayed to land when the collect ghosts arrive) reliably retriggers. */}
       {pot > 0 && (
-        <div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1" style={{ top: 118 }}>
+        // Chips sit BESIDE the pill (row, not column) so the pot is only ~30px tall:
+        // stacked vertically it reached ~181px and the player's bet pile (top ~164)
+        // printed its amount over the pot amount.
+        <div className="absolute left-1/2 -translate-x-1/2 flex flex-row items-center gap-1.5" style={{ top: 118 }}>
           <div key={collectPulseId ?? 'idle'} className={collectPulseId ? 'pot-collect-pulse' : ''}>
             <ChipStack amount={pot} size="sm" hideLabel />
           </div>

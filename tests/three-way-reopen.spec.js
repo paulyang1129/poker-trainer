@@ -1,10 +1,11 @@
 /**
  * 3-way action-reopening tests.
  *
- * Scenario: player raises, Bot A (index 0, SB) calls, Bot B (index 1, BB) 3-bets.
+ * Scenario: player (BTN) raises, Bot A (index 0, SB) calls, Bot B (index 1, BB) 3-bets.
  * Because Bot A only called the *player's* raise — not the subsequent 3-bet —
  * action must reopen and Bot A must be given a second decision before the
- * betting round can close.
+ * betting round can close. Action moves clockwise, so after the BB's 3-bet the
+ * player (BTN) acts first, then Bot A (SB) is re-prompted.
  *
  * HOOK DESIGN
  * -----------
@@ -12,7 +13,8 @@
  *
  *   SEQ[0] → Bot A's first response  (facing player's raise)
  *   SEQ[1] → Bot B's first response  (facing player's raise)
- *   SEQ[2] → Bot A's second response (re-prompted after Bot B 3-bets)
+ *   SEQ[2] → Bot A's second response (re-prompted after Bot B 3-bets and the
+ *            player calls the 3-bet)
  *
  * TIMING
  * ------
@@ -109,7 +111,7 @@ test('3W-01 · 3-way: Bot A calls → Bot B 3-bets → Bot A folds (re-prompt) �
   // Player raises 3× (to 3×BB = 3000).
   await openRaiseAndPick(page, '3×');
 
-  // handleRaise multi-pass loop: Bot A calls, Bot B 3-bets, Bot A folds on re-prompt.
+  // Bot A calls, Bot B 3-bets; action then comes back to the player (BTN) before Bot A.
   // effectiveTableBet > raiseTotal → player is given action again.
   await waitForMyTurn(page);
   const stateAfterSeq = await page.evaluate(() => window.__POKER_STATE__);
@@ -119,13 +121,14 @@ test('3W-01 · 3-way: Bot A calls → Bot B 3-bets → Bot A folds (re-prompt) �
   console.log(`  Bot A (SB/idx0): folded=${bots[0].folded}, streetBet=${bots[0].streetBet}, chips=${bots[0].chips}`);
   console.log(`  Bot B (BB/idx1): folded=${bots[1].folded}, streetBet=${bots[1].streetBet}, chips=${bots[1].chips}`);
 
-  // ── Key assertion: action was reopened and Bot A's fold was processed ────────
-  // If Bot A were skipped, only 2 SEQ entries would be consumed.
-  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
-  console.log(`  SEQ remaining: ${seqRemaining} (expected 0 → Bot A was re-prompted)`);
-  expect(seqRemaining, 'all 3 SEQ entries consumed → Bot A was re-prompted').toBe(0);
-
-  expect(bots[0].folded, 'Bot A must have folded when re-prompted').toBe(true);
+  // ── After the 3-bet the player (BTN) acts before Bot A (SB) ──────────────────
+  // Clockwise order: BB 3-bets → BTN (player) → SB. So at this prompt only 2
+  // SEQ entries are used and Bot A still has the 3000 it called.
+  const seqAtPrompt = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
+  console.log(`  SEQ remaining at player prompt: ${seqAtPrompt} (expected 1 → Bot A not yet re-prompted)`);
+  expect(seqAtPrompt, 'player acts on the 3-bet before Bot A is re-prompted').toBe(1);
+  expect(bots[0].folded, 'Bot A is still in, waiting to act after the player').toBe(false);
+  expect(bots[0].streetBet, 'Bot A has only called the original raise').toBe(3000);
   expect(bots[1].folded, 'Bot B (the 3-better) must still be active').toBe(false);
   expect(bots[1].streetBet, 'Bot B raised above the player raise level').toBeGreaterThan(3000);
   expect(toCall, 'player faces the 3-bet (toCall > 0)').toBeGreaterThan(0);
@@ -136,7 +139,20 @@ test('3W-01 · 3-way: Bot A calls → Bot B 3-bets → Bot A folds (re-prompt) �
   console.log(`  Interim total: $${interimTotal.toLocaleString()} (expected $${TOTAL.toLocaleString()})`);
   expect(interimTotal, 'chips conserved after full action sequence').toBe(TOTAL);
 
-  // ── Player folds → hand ends; Bot B wins the pot ────────────────────────────
+  // ── Player calls the 3-bet → Bot A is re-prompted and folds ─────────────────
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
+  await page.waitForFunction(() => window.__POKER_STATE__?.phase === 'flop', null, { timeout: 15_000 });
+  await waitForMyTurn(page);
+  const flopState = await page.evaluate(() => window.__POKER_STATE__);
+  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
+  console.log(`  SEQ remaining after player call: ${seqRemaining} (expected 0 → Bot A was re-prompted)`);
+  expect(seqRemaining, 'all 3 SEQ entries consumed → Bot A was re-prompted').toBe(0);
+  expect(flopState.bots[0].folded, 'Bot A must have folded when re-prompted').toBe(true);
+  expect(flopState.bots[1].folded, 'Bot B must still be active').toBe(false);
+  const flopTotal = flopState.playerChips + flopState.bots.reduce((s, b) => s + b.chips, 0) + flopState.pot;
+  expect(flopTotal, 'chips conserved going to the flop').toBe(TOTAL);
+
+  // ── Player folds on the flop → hand ends; Bot B wins the pot ───────────────
   const ts = Date.now();
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
 
@@ -189,7 +205,7 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
 
   await openRaiseAndPick(page, '3×');
 
-  // All 3 responses run; player is prompted again (facing the 3-bet).
+  // Bot A calls, Bot B 3-bets; the player is prompted next (facing the 3-bet).
   await waitForMyTurn(page);
   const stateAfterSeq = await page.evaluate(() => window.__POKER_STATE__);
   const { bots, toCall, tableBet, pot, playerChips } = stateAfterSeq;
@@ -198,16 +214,14 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
   console.log(`  Bot A (SB/idx0): folded=${bots[0].folded}, streetBet=${bots[0].streetBet}, chips=${bots[0].chips}`);
   console.log(`  Bot B (BB/idx1): folded=${bots[1].folded}, streetBet=${bots[1].streetBet}, chips=${bots[1].chips}`);
 
-  // ── Key assertion: Bot A was re-prompted and called ─────────────────────────
-  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
-  console.log(`  SEQ remaining: ${seqRemaining} (expected 0 → Bot A was re-prompted)`);
-  expect(seqRemaining, 'all 3 SEQ entries consumed → Bot A was re-prompted').toBe(0);
-
-  expect(bots[0].folded, 'Bot A must not have folded (they called the re-prompt)').toBe(false);
+  // ── After the 3-bet the player (BTN) acts before Bot A (SB) ──────────────────
+  const seqAtPrompt = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
+  console.log(`  SEQ remaining at player prompt: ${seqAtPrompt} (expected 1 → Bot A not yet re-prompted)`);
+  expect(seqAtPrompt, 'player acts on the 3-bet before Bot A is re-prompted').toBe(1);
+  expect(bots[0].folded, 'Bot A is still in').toBe(false);
+  expect(bots[0].streetBet, 'Bot A has only called the original raise').toBe(3000);
   expect(bots[1].folded, 'Bot B (3-better) must still be active').toBe(false);
   expect(bots[1].streetBet, 'Bot B raised above the player raise level').toBeGreaterThan(3000);
-  // Bot A's second call brought them level with Bot B's 3-bet.
-  expect(bots[0].streetBet, 'Bot A called up to the 3-bet level on re-prompt').toBe(bots[1].streetBet);
   expect(toCall, 'player faces the 3-bet (toCall > 0)').toBeGreaterThan(0);
   // The betting round is NOT closed: player's streetBet < tableBet.
   expect(stateAfterSeq.playerStreetBet, 'player has not yet matched the 3-bet').toBeLessThan(tableBet);
@@ -217,7 +231,23 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
   console.log(`  Interim total: $${interimTotal.toLocaleString()} (expected $${TOTAL.toLocaleString()})`);
   expect(interimTotal, 'chips conserved after full action sequence').toBe(TOTAL);
 
-  // ── Player folds → 2-bot showdown; conservation must hold ───────────────────
+  // ── Player calls → Bot A is re-prompted and calls → three-way flop ──────────
+  const threeBet = bots[1].streetBet;
+  await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Call' }).click();
+  await page.waitForFunction(() => window.__POKER_STATE__?.phase === 'flop', null, { timeout: 15_000 });
+  await waitForMyTurn(page);
+  const flopState = await page.evaluate(() => window.__POKER_STATE__);
+  const seqRemaining = await page.evaluate(() => window.__POKER_TEST_OVERRIDES__?.botSeq?.length ?? -1);
+  console.log(`  SEQ remaining after player call: ${seqRemaining} (expected 0 → Bot A was re-prompted)`);
+  expect(seqRemaining, 'all 3 SEQ entries consumed → Bot A was re-prompted').toBe(0);
+  expect(flopState.bots[0].folded, 'Bot A called the re-prompt').toBe(false);
+  expect(flopState.bots[1].folded, 'Bot B still in').toBe(false);
+  // Each of the three put the 3-bet in preflop.
+  expect(flopState.pot, 'pot holds three 3-bets').toBe(threeBet * 3);
+  const flopTotal = flopState.playerChips + flopState.bots.reduce((s, b) => s + b.chips, 0) + flopState.pot;
+  expect(flopTotal, 'chips conserved going to the flop').toBe(TOTAL);
+
+  // ── Player folds on the flop → 2-bot showdown; conservation must hold ──────
   const ts = Date.now();
   await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
 
@@ -227,7 +257,7 @@ test('3W-02 · 3-way: Bot A calls → Bot B 3-bets → Bot A calls (re-prompt) �
   console.log(`  ${actual === TOTAL ? 'PASS ✓' : 'FAIL ✗'}`);
 
   expect(actual, `final chips conserved (expected ${TOTAL})`).toBe(TOTAL);
-  expect(snap.playerChips, 'player lost chips by folding preflop').toBeLessThan(PLAYER_CHIPS);
+  expect(snap.playerChips, 'player lost chips by folding').toBeLessThan(PLAYER_CHIPS);
   expect(
     snap.bots[0].chips + snap.bots[1].chips,
     'bots combined gained what player lost'

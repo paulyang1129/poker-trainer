@@ -371,7 +371,8 @@ test('HH-04 · split pot: result.won is null when pot is split evenly', async ({
 // ═════════════════════════════════════════════════════════════════════════════
 
 test('HH-05 · storage cap: 101 hands played → exactly 100 records kept (FIFO eviction)', async ({ page }) => {
-  test.setTimeout(60_000);
+  // ~0.5s per hand on a CI runner (fold + pot animations) → about 55s for 101 hands.
+  test.setTimeout(90_000);
   await page.addInitScript((key) => {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 5_000_000 }));
     window.__POKER_TEST_OVERRIDES__ = {

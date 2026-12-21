@@ -1,0 +1,74 @@
+name: Playwright
+
+# Runs the full Playwright suite plus layout screenshots on PRs. Ubuntu runners
+# are on mains power, so the battery-throttling issue in CLAUDE.md doesn't apply.
+on:
+  pull_request:
+    branches: [main, staging]
+  workflow_dispatch:
+    inputs:
+      grep:
+        description: 'Only run tests whose title matches this (blank = all)'
+        required: false
+        default: ''
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Playwright suite
+        # 2 workers: the hosted runner has few cores, and the pre-action and
+        # @realtime tests are sensitive to CPU contention (see playwright.config.js).
+        run: npx playwright test --workers=2 --reporter=list,html ${GREP:+--grep "$GREP"}
+        env:
+          GREP: ${{ github.event.inputs.grep }}
+        continue-on-error: true
+        id: suite
+
+      - name: Print failure page snapshots
+        if: always()
+        run: |
+          find test-results -name error-context.md 2>/dev/null | head -12 | while read -r f; do
+            echo "=== $f"; head -c 5000 "$f"; echo
+          done
+
+      - name: Layout screenshots
+        run: |
+          npm run dev -- --port 5173 --strictPort &
+          for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
+          node scripts/capture-layout.mjs layout-shots
+        continue-on-error: true
+        id: layout
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-shots
+          path: layout-shots/
+          retention-days: 7
+
+      - name: Fail if the suite or layout check failed
+        if: steps.suite.outcome == 'failure' || steps.layout.outcome == 'failure'
+        run: exit 1

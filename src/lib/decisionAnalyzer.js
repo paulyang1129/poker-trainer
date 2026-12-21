@@ -301,7 +301,7 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
     return `A bet here extracts value; checking gives draws a free card.`;
   }
   if (action === 'raise') {
-    if (score === 0 && !dStr) return `Raising with no pair or draw (${eq}%) is a losing bluff — fold instead.`;
+    if (score === 0 && !dStr) return `${toCall > 0 ? 'Raising' : 'Betting'} with no pair or draw (${eq}%) is a losing bluff — ${toCall > 0 ? 'fold' : 'check'} instead.`;
     return `With ${eq}% equity, raising over-commits chips — call or check instead.`;
   }
   return `Minor deviation from the optimal line.`;
@@ -311,12 +311,24 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
 
 // ctx: { pot, toCall } — used for pot-odds feedback on postflop streets
 export function evaluateDecision(street, action, holeCards, board, position, ctx = {}) {
-  if (street === 'preflop') return evalPreflop(action, holeCards, position);
+  if (street === 'preflop') return evalPreflop(action, holeCards, position, ctx);
   return evalPostflop(street, action, holeCards, board, position, ctx);
 }
 
-function evalPreflop(action, holeCards, position) {
-  const { tier, desc, correctActions } = getPreflopRating(holeCards[0], holeCards[1]);
+// When there's nothing to call, folding is never right (checking is free) and
+// "call" means the same as "check". Rewrites a correct-actions list for that spot.
+function freeCheckActions(actions) {
+  const mapped = actions.map(a => (a === 'fold' || a === 'call') ? 'check' : a);
+  return mapped.filter((a, i) => mapped.indexOf(a) === i);
+}
+
+function evalPreflop(action, holeCards, position, ctx = {}) {
+  const rating0 = getPreflopRating(holeCards[0], holeCards[1]);
+  const { tier, desc } = rating0;
+  // The big blind's option (everyone limped, toCall 0) can check for free, so a
+  // hand that would be a fold facing a raise is a check here, not a fold.
+  const freeCheck = ctx.toCall === 0;
+  const correctActions = freeCheck ? freeCheckActions(rating0.correctActions) : rating0.correctActions;
   const isCorrect = correctActions.includes(action);
   const h     = holeStr(holeCards);
   const inPos = position === 'BTN';
@@ -326,7 +338,9 @@ function evalPreflop(action, holeCards, position) {
     strong:      '60–70%',
     medium:      '50–60%',
     speculative: '35–50% when you connect (you miss the flop ~65% of the time)',
-    weak:        '30–40%',
+    // vs a random hand most "weak" holdings (A6o, K4o, 93s…) sit around 35–55%;
+    // the problem is they're well behind the hands that keep playing.
+    weak:        '35–55% against a random hand',
   };
   const eq = TIER_EQ[tier];
 
@@ -363,18 +377,31 @@ function evalPreflop(action, holeCards, position) {
       fold:  `${h} (${desc}) has implied odds — when it hits a hidden strong hand, it can win a big pot. If the price is small, calling beats folding. Only fold if facing a large raise that makes it too expensive to chase the upside.`,
       check: `At least call with ${h} (${desc}). Speculative hands need a cheap flop to realize their value — the goal is to flop a strong hidden hand and win a big pot from an unsuspecting opponent. ${posNote}`,
     }[action];
+  } else if (freeCheck) {
+    fb = {
+      check: `Correct. ${h} (${desc}) is too weak to put more chips in, but you can see the flop for free from the big blind — take it.`,
+      call:  `Correct. ${h} (${desc}) is too weak to put more chips in, but you can see the flop for free from the big blind — take it.`,
+      raise: `${h} (${desc}) is too weak to raise from the big blind. You can see the flop for free, so check and only continue if you connect.`,
+      fold:  `Never fold when you can check for free. ${h} (${desc}) is weak, but the flop costs you nothing from the big blind.`,
+    }[action];
   } else {
     fb = {
-      fold:  `Correct fold. ${h} (${desc}) is a significant underdog — roughly ${eq} against any reasonable range. It rarely makes strong post-flop hands, and when it does hit a pair it's often dominated or outkicked. Save chips for better spots.`,
-      call:  `Fold ${h} (${desc}), not call. You're putting money in as a ${eq} underdog with almost no strong-flop combinations. Even when this hand pairs, the pair is usually weak or dominated. Long-term, playing hands like this is a chip-losing strategy.`,
-      raise: `${h} (${desc}) isn't a bluffing hand preflop — it's a fold. You're roughly a ${eq} underdog with almost no strong flop combinations. Raise-bluffing with weak equity is high-variance and unprofitable; fold and wait.`,
-      check: `Fold ${h} (${desc}) — don't even check into the pot. At roughly ${eq} equity, you're behind before the flop is dealt. The best outcome is flopping a weak pair that's often dominated. Save chips for hands with genuine potential.`,
+      fold:  `Correct fold. ${h} (${desc}) has about ${eq} and is well behind the hands that keep playing. It rarely makes strong post-flop hands, and when it does hit a pair it's often dominated or outkicked. Save chips for better spots.`,
+      call:  `Fold ${h} (${desc}), not call. It has about ${eq} and is behind the hands that bet, with almost no strong-flop combinations. Even when this hand pairs, the pair is usually weak or dominated. Long-term, playing hands like this is a chip-losing strategy.`,
+      raise: `${h} (${desc}) isn't a bluffing hand preflop — it's a fold. It has about ${eq} and makes few strong hands on the flop. Raise-bluffing with weak equity is high-variance and unprofitable; fold and wait.`,
+      check: `Fold ${h} (${desc}) — don't even check into the pot. It has about ${eq} and is behind the hands that bet. The best outcome is flopping a weak pair that's often dominated. Save chips for hands with genuine potential.`,
     }[action];
   }
 
   const evDelta     = preflopEVDelta(action, correctActions, tier);
   const rating      = getRating(evDelta);
-  const shortFeedback = preflopShortFeedback(action, isCorrect, tier, desc, eq);
+  const shortFeedback = freeCheck && tier === 'weak'
+    ? (action === 'check' || action === 'call'
+        ? `${desc} is weak, but the flop is free from the big blind — checking is right.`
+        : action === 'fold'
+          ? `Never fold when you can check for free — check and see the flop.`
+          : `${desc} is too weak to raise — check and see the free flop.`)
+    : preflopShortFeedback(action, isCorrect, tier, desc, eq);
   return { isCorrect, correctActions, feedback: fb, handInfo: { name: desc, score: null, tier }, evDelta, rating, shortFeedback };
 }
 
@@ -384,7 +411,8 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
   const handResult  = evaluateBestHand(allCards) || { score: 0, name: 'High Card', desc: 'high card' };
   const { score, name: handName } = handResult;
   const streetsLeft = street === 'flop' ? 2 : street === 'turn' ? 1 : 0;
-  const { outs, draws } = countDraws(holeCards, board);
+  // On the river there are no cards to come, so there are no outs or draws.
+  const { outs, draws } = streetsLeft > 0 ? countDraws(holeCards, board) : { outs: 0, draws: [] };
   const drawEq      = drawEquity(outs, streetsLeft);
   const drawStr     = draws.join(' + ') || null;
   const h           = holeStr(holeCards);
@@ -471,6 +499,8 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
       correctActions = oppBet ? ['fold'] : ['check', 'fold'];
     }
   }
+  // No bet to face: folding is never right (the check is free).
+  if (!oppBet) correctActions = freeCheckActions(correctActions);
 
   const isCorrect = correctActions.includes(action);
 
@@ -694,7 +724,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
         fold:  `Correct fold. ${noEqNote}. ${inPos ? 'Even in position' : 'Especially out of position'}, there is no equity to justify investing chips here. Save them for better spots.`,
         check: `Checking with ${noEqNote} is correct — don't put chips in without equity. Be ready to fold to any bet; this board hasn't connected with your hand.`,
         call:  `${noEqNote}. ${poLine ? poLine + ' ' : ''}Calling without a pair or draw is a losing play — you're a large underdog with almost no way to improve to a winning hand. Fold instead.`,
-        raise: `${noEqNote}. Raising is a pure bluff with almost no backup equity. ${inPos ? 'An occasional position bluff can work, but without any draw or pair the risk/reward is poor.' : 'Out of position bluffing with no equity is very difficult to make profitable.'} Fold instead.`,
+        raise: `${noEqNote}. Raising is a pure bluff with almost no backup equity. ${inPos ? 'An occasional position bluff can work, but without any draw or pair the risk/reward is poor.' : 'Out of position bluffing with no equity is very difficult to make profitable.'} ${oppBet ? 'Fold instead.' : 'Check instead.'}`,
       }[action];
       fb = v;
     }
