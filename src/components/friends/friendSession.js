@@ -69,6 +69,8 @@ export class HostSession {
     }
     if (!this.code) throw new NetError('Could not open a table. Try again.');
     this.link.onConnect((conn) => this.addConn(conn));
+    // While the host's phone is offline friends can't find the table: say so on the host's screen.
+    this.link.onStatus?.((online) => { this.offline = !online; this.publish(); });
     this.publish();
     return this.code;
   }
@@ -250,7 +252,7 @@ export class HostSession {
     if (this.stopped) return;
     const meta = this.meta();
     this.conns.forEach(entry => { if (entry.playerId) this.sendView(entry, meta); });
-    this.onView(viewFor(this.state, this.me.playerId), { ...meta, isHost: true });
+    this.onView(viewFor(this.state, this.me.playerId), { ...meta, isHost: true, offline: !!this.offline });
   }
 }
 
