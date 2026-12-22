@@ -2,7 +2,7 @@
 // The host's browser runs the game (friendSession.js → engine/friendTable.js);
 // this screen only shows the view it gets and sends button presses.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SeatAvatar } from '../trainer/DealMeIn';
+import { SeatAvatar } from '../shared/PlayerAvatars';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import FriendsFelt from './FriendsFelt';
@@ -13,6 +13,7 @@ import {
 } from '../../engine/friendTable';
 import { BIG_BLIND, fmt } from '../../engine/constants';
 import { loadPref, savePref, loadTabPref, saveTabPref } from '../../platform/storage';
+import { testOverrides } from '../../engine/testOverrides';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -92,6 +93,8 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     setPhase('connecting');
     const s = new HostSession({
       transport: pickTransport(), me: me(), onView, onError: showError,
+      // e2e tests can make the bots quicker; otherwise they think 0.7–1.5s like the session's default.
+      ...(testOverrides().friendBotDelay != null ? { botDelay: testOverrides().friendBotDelay } : {}),
       settings: (() => { const startingStack = cleanStartingStack(stackText, BIG_BLIND); return { ...blindsForStack(startingStack), startingStack }; })(),
     });
     sessionRef.current = s;
@@ -246,6 +249,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
         <h1 className="text-lg font-bold">Play with friends</h1>
         <p className="text-sm" style={{ color: '#9ca3af' }}>
           Host a table and we'll make a code for you to share. Up to {FRIEND_MAX_SEATS} players, play chips only.
+          At your table you can fill empty seats with bots.
         </p>
         <label className="flex items-center gap-3 pt-1">
           <SeatAvatar avatarId={playerAvatar} size={36} />
@@ -307,6 +311,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
   const seated = view.seats.filter(Boolean).length;
+  const bots = view.seats.filter(s => s?.bot).length;
+  const openSeat = (() => {
+    const n = view.seats.length, from = Math.max(0, view.mySeat);
+    for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (!view.seats[i]) return i; }
+    return -1;
+  })();
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
   const myPlayer = h && view.mySeat >= 0 ? h.players[view.mySeat] : null;
   const nameAt = (s) => view.seats[s]?.name || 'A player';
@@ -323,7 +333,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   } else if (h?.result) {
     status = resultText(h.result, nameAt, view.mySeat) + (nextSecs ? ` · next hand in ${nextSecs}s` : '');
   } else if (seated < 2) {
-    status = `Share code ${meta.code} so friends can join.`;
+    status = meta.isHost ? `Share code ${meta.code}, or add a bot to play now.` : `Share code ${meta.code} so friends can join.`;
   } else if (meta.isHost) {
     status = meta.running ? 'Dealing…' : 'Everyone ready? Deal when you are.';
   } else {
@@ -416,6 +426,19 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
                 style={{ background: view.canStart ? '#e03030' : '#2a2a33', borderRadius: 8 }}>
                 ♠ Deal
               </button>
+            )}
+            {meta.isHost && view.mySeat >= 0 && (openSeat >= 0 || bots > 0) && (
+              <div className="flex gap-2 justify-center w-full">
+                {openSeat >= 0 && (
+                  <button data-testid="friends-add-bot" onClick={() => send({ t: 'addBot', seat: openSeat })}
+                    className="rounded-lg px-4 py-2 text-sm font-semibold border" style={{ color: '#c7d2fe', borderColor: 'rgba(165,180,252,0.45)', background: 'rgba(99,102,241,0.12)' }}>
+                    + Add a bot
+                  </button>
+                )}
+                {bots > 0 && (
+                  <span className="self-center text-xs" style={{ color: '#6b7280' }}>Tap BOT ✕ on a seat to remove it</span>
+                )}
+              </div>
             )}
             {meta.isHost && meta.running && (
               <button data-testid="friends-pause" onClick={pause} className="rounded-lg px-4 py-2 text-sm font-semibold border"

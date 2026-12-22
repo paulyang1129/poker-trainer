@@ -5,6 +5,11 @@
  * (engine/friendTable.js), applies everyone's actions, runs the turn clock and
  * the next-hand countdown, and sends every connected player their own view.
  *
+ * The host can also fill empty seats with bots ({ t: 'addBot', seat } and
+ * { t: 'removeBot', seat } through hostDo; guests can't send these). The bots'
+ * brains and the table's reads live here, so the host's browser decides for
+ * them (engine/botBrain/friendBots.js) after a short, human-looking pause.
+ *
  * GuestSession lives in a friend's browser. It sends "sit", "act", "leave" and
  * "rebuy" requests and shows whatever view the host sends back.
  *
@@ -18,15 +23,21 @@
 import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
+  addBot, removeBot, isBot, BOT_ID_PREFIX,
 } from '../../engine/friendTable.js';
+import { createBrain, createReads } from '../../engine/botBrain/index.js';
+import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
 import { newTableCode, NetError } from '../../platform/friendNet.js';
 
 export const TURN_MS = 30_000;       // time to act before the table checks or folds for you
 export const AWAY_TURN_MS = 2_000;   // someone who lost their connection is skipped quickly
 export const NEXT_HAND_MS = 5_000;   // result stays up this long before the next deal
+// A bot "thinks" this long before it acts, so its moves read like a person's.
+export const BOT_THINK_MS = [700, 1500];
+const botThinkMs = () => BOT_THINK_MS[0] + Math.random() * (BOT_THINK_MS[1] - BOT_THINK_MS[0]);
 
 export class HostSession {
-  constructor({ transport, me, settings, onView, onError, now = () => Date.now() }) {
+  constructor({ transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, rng = Math.random }) {
     this.transport = transport;
     this.me = me;                    // { playerId, name, avatar }
     this.settings = settings;
@@ -39,6 +50,10 @@ export class HostSession {
     this.turnTimer = null; this.turnDeadline = 0; this.turnKey = '';
     this.nextTimer = null; this.nextDeadline = 0;
     this.code = null;
+    this.botDelay = typeof botDelay === 'function' ? botDelay : () => botDelay;
+    this.rng = rng;
+    this.brains = {};                // bot playerId → its brain (personality + mood)
+    this.reads = createReads();      // what the bots have seen of everyone at this table
   }
 
   async start() {
@@ -87,6 +102,8 @@ export class HostSession {
         entry.name = String(m.name || 'Player').slice(0, 16);
         entry.avatar = String(m.avatar || 'fox').slice(0, 24);
         if (entry.playerId === this.me.playerId) entry.playerId = `${entry.playerId}-guest`;
+        // Only the host makes bots: a guest can't take a bot's id and play its hand.
+        if (entry.playerId.startsWith(BOT_ID_PREFIX)) entry.playerId = `p-${entry.playerId}`;
         if (seatOf(this.state, entry.playerId) >= 0) this.update(setAway(this.state, entry.playerId, false));
         else this.sendView(entry);
         return;
@@ -109,8 +126,41 @@ export class HostSession {
 
   // The host's own buttons. Errors come back to the host's screen.
   hostDo(m) {
-    try { this.perform(this.me.playerId, m); }
-    catch (e) { if (e instanceof TableError) this.onError(e.message); else throw e; }
+    try {
+      if (m.t === 'addBot') this.addBotAt(Number(m.seat));
+      else if (m.t === 'removeBot') this.update(removeBot(this.state, Number(m.seat)));
+      else this.perform(this.me.playerId, m);
+    } catch (e) { if (e instanceof TableError) this.onError(e.message); else throw e; }
+  }
+
+  // A bot takes an empty seat: same brains as the Bots tab, each its own blend.
+  addBotAt(seat) {
+    const who = nextBotIdentity(this.state, this.rng);
+    const next = addBot(this.state, seat, who);
+    this.brains[who.playerId] = createBrain(undefined, this.rng);
+    this.update(next);
+  }
+
+  // The bot to act plays its move.
+  botMove(key) {
+    if (this.stopped || key !== this.turnKey) return;
+    const seat = this.state.hand?.toAct;
+    if (!isBot(this.state.seats[seat])) return;
+    const s = this.state.seats[seat];
+    const brain = this.brains[s.playerId] || (this.brains[s.playerId] = createBrain(undefined, this.rng));
+    let next;
+    try {
+      const action = friendBotAction(this.state, seat, brain, this.reads, this.rng);
+      if (!action) return;
+      next = applyAction(this.state, seat, action);
+    } catch (e) {
+      // Never let a bot stall the table: check if free, else fold.
+      const legal = legalActions(this.state, seat);
+      if (!legal) return;
+      next = applyAction(this.state, seat, { type: legal.canCheck ? 'check' : 'fold' });
+    }
+    this.turnKey = '';
+    this.update(next);
   }
 
   deal() {
@@ -128,7 +178,13 @@ export class HostSession {
   }
 
   update(next) {
+    const before = this.state.hand;
     this.state = next;
+    // A hand just ended: the bots remember what they saw and their moods move.
+    const h = next.hand;
+    if (h?.result && !(before && before.num === h.num && before.result)) {
+      this.brains = friendHandFinished(next, this.brains, this.reads);
+    }
     this.schedule();
     this.publish();
   }
@@ -140,7 +196,10 @@ export class HostSession {
     const key = live ? `${h.num}:${h.street}:${h.toAct}:${h.log.length}` : '';
     if (key !== this.turnKey) {
       clearTimeout(this.turnTimer); this.turnDeadline = 0; this.turnKey = key;
-      if (live && h.toAct >= 0) {
+      if (live && h.toAct >= 0 && isBot(this.state.seats[h.toAct])) {
+        // A bot's turn: no clock on screen, it acts after a short pause.
+        this.turnTimer = setTimeout(() => this.botMove(key), Math.max(0, this.botDelay()));
+      } else if (live && h.toAct >= 0) {
         const seat = this.state.seats[h.toAct];
         const ms = seat?.away ? AWAY_TURN_MS : TURN_MS;
         this.turnDeadline = this.now() + ms;
@@ -179,7 +238,7 @@ export class HostSession {
       turnMsLeft: this.turnDeadline ? Math.max(0, this.turnDeadline - this.now()) : 0,
       nextHandMsLeft: this.nextDeadline ? Math.max(0, this.nextDeadline - this.now()) : 0,
       hostSeat: seatOf(this.state, this.me.playerId),
-      connected: this.state.seats.map(s => !!s && connected.has(s.playerId)),
+      connected: this.state.seats.map(s => !!s && (!!s.bot || connected.has(s.playerId))),
     };
   }
 
