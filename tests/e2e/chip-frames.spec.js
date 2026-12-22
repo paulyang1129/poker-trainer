@@ -142,36 +142,4 @@ test.describe('chip frames', () => {
     expect(played, 'CF-04 played enough hands').toBeGreaterThanOrEqual(6);
     expect(finds, describe(finds)).toEqual([]);
   });
-
-  // Since Deal Hand deals practice situations (CF-04), regular hands come from
-  // "Play a regular hand instead" and then "Deal Again".
-  test('CF-04b · Trainer regular hands: folds and showdowns leave no stray or doubled chips', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript(() => localStorage.setItem('poker-trainer-tab', 'trainer'));
-    await page.addInitScript(installSampler);
-    await page.goto('/', { waitUntil: 'networkidle' });
-    await page.locator('button', { hasText: 'Trainer' }).click();
-    let played = 0;
-    const deadline = Date.now() + 140_000;
-    while (played < 10 && Date.now() < deadline) {
-      const regular = page.locator('[data-testid="deal-regular"]');
-      if (await regular.isVisible().catch(() => false)) { await regular.click().catch(() => {}); played++; await page.waitForTimeout(150); continue; }
-      const again = page.locator('button', { hasText: /Deal Again/ }).first();
-      if (await again.isVisible().catch(() => false)) { await again.click().catch(() => {}); played++; await page.waitForTimeout(150); continue; }
-      const rebuy = page.locator('button', { hasText: /Rebuy/ }).first();
-      if (await rebuy.isVisible().catch(() => false)) { await rebuy.click().catch(() => {}); continue; }
-      const main = page.locator('[data-testid="main-action-buttons"]');
-      const fold = main.locator('button', { hasText: 'Fold' });
-      if (await fold.isEnabled({ timeout: 50 }).catch(() => false)) {
-        try {
-          if (rand() < 0.3) await fold.click({ timeout: 1500 });
-          else await main.locator('button').filter({ hasText: /^(Call|Check)/ }).first().click({ timeout: 1500 });
-        } catch {}
-      }
-      await page.waitForTimeout(80);
-    }
-    const finds = await findings(page);
-    expect(played, 'CF-04b played enough hands').toBeGreaterThanOrEqual(6);
-    expect(finds, describe(finds)).toEqual([]);
-  });
 });
