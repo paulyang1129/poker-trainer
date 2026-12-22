@@ -14,8 +14,15 @@ const MODES = [
 
 const pctText = (v) => (v == null ? '—' : `${v}%`);
 const bbText = (v) => {
-  const n = Math.round(v * 10) / 10;
+  // One decimal for small results, whole big blinds once it's 100 or more.
+  const n = Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
   return `${n > 0 ? '+' : ''}${n.toLocaleString()} BB`;
+};
+
+// The three top tiles are narrow (about 80px): longer values step down a size so they stay on one line.
+const bigSize = (value) => {
+  const n = String(value).length;
+  return n <= 5 ? 20 : n <= 8 ? 16 : 13;
 };
 
 function Tile({ label, value, hint, color = '#fff', testId, big = false }) {
@@ -24,7 +31,10 @@ function Tile({ label, value, hint, color = '#fff', testId, big = false }) {
       style={{ background: '#111115', borderRadius: 8, padding: big ? '8px 6px' : '7px 10px', textAlign: big ? 'center' : 'left' }}>
       <div style={{ fontSize: 10, color: '#666', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{label}</div>
       <div data-testid={testId && `${testId}-value`}
-        style={{ fontSize: big ? 20 : 17, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
+        style={{
+          fontSize: big ? bigSize(value) : 17, fontWeight: 800, color,
+          fontVariantNumeric: 'tabular-nums', lineHeight: 1.1, whiteSpace: 'nowrap',
+        }}>
         {value}
       </div>
       {!big && hint && <div style={{ fontSize: 10, color: '#555', marginTop: 3, lineHeight: 1.3 }}>{hint}</div>}
