@@ -14,7 +14,8 @@ import { aimAt } from '../../ui/chipFlight';
 //
 // ── Seat + chip animation coordinate model ──────────────────────────────────
 // SEATS (BotPractice, 1-5 bots): every seat — player AND bots — sits on ONE
-// ellipse around the table, evenly spaced. The player is fixed at angle 180°
+// ellipse around the table, evenly spaced (src/ui/seatLayout.js, the source of
+// truth; on short screens the bots may close up towards the top of the table). The player is fixed at angle 180°
 // (0°=top, clockwise) — bottom-center, which is also where DealMeIn's hero seat
 // and BotPractice's pre-ellipse hero seat both already rendered, so the player's
 // own markup didn't need to move. Bots fill the other N slots evenly:

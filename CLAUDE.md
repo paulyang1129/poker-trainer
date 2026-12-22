@@ -96,7 +96,8 @@ src/
 │   ├── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
 │   └── friendNet.js        # Friends-table transports: Supabase Realtime (real) and BroadcastChannel (?net=local, tests)
 │
-├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables),
+├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables:
+│                           #   fits the screen's width and height, picks seat styles top/side/row/mini),
 │                           # botSeats.js (Bots table seat/chip styles), chipFlight.js, winMoment.js, theme.js
 │
 └── components/
@@ -105,6 +106,8 @@ src/
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), HandHistoryPanel
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
+                            # useTableFit.js: the room a table has on screen (useTableRoom) and phones held
+                            # sideways (useSideLayout: the table on the left, your seat and buttons in a column)
 
 tests/
 ├── unit/                   # Node scripts (npm run test:unit); each *.test.mjs exits non-zero on failure
@@ -133,6 +136,11 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 
 ### Styling
 - Tailwind utility classes inline in JSX
+- Tables fit the screen both ways up: Bots and Friends size the table and seats to the room left on
+  screen (fitSeatLayout + useTableRoom); short screens get a one-row hero seat and shorter action
+  buttons (index.css, max-height 780px); phones held sideways (landscape, max-height 500px) put
+  your seat and the buttons beside the table (.table-screen-side). scripts/ci/capture-layout.mjs
+  checks every table at phone sizes upright and sideways, tablet and desktop.
 - `index.css` for design tokens (CSS custom properties), keyframe animations, and custom scrollbar styles
 - Inline `style={{}}` only for dynamic values (e.g., percentage widths)
 - No CSS modules

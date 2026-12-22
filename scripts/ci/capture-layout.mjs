@@ -51,7 +51,7 @@ const browser = await chromium.launch();
 // be read from the log when artifact downloads aren't reachable.
 async function shot(page, name) {
   await page.screenshot({ path: path.join(OUT, name) });
-  if (!process.env.LOG_IMAGES) return;
+  if (process.env.NO_LOG_IMAGES) return;
   const jpg = await page.screenshot({ type: 'jpeg', quality: 50 });
   const b64 = jpg.toString('base64');
   const CH = 6000;
