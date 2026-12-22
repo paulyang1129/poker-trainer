@@ -443,8 +443,12 @@ test('FR-12 the host closes their tab: a friend runs the table and the game goes
     await expect(p.getByTestId('friends-seat-4')).toContainText('Jo');
   }
   await expect(jo.getByTestId('friends-host-open')).toHaveCount(0);
-  // The game goes on by itself (the host had dealt), without Paul.
-  await expect(jo.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2', { timeout: 20_000 });
+  // The game goes on by itself (the host had dealt), without Paul, once everyone
+  // has had a few seconds to rejoin. (The last hand's result, with its cards, can
+  // still show until then, so wait for the new hand's turn on Sam's screen.)
+  await expect(sam.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 25_000 });
+  await expect(jo.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 10_000 });
+  await expect(sam.getByTestId('friends-seat-0')).not.toContainText('(you)');
   const status = await checkDown([sam, jo]);
   expect(status).toMatch(/wins? /);
 });
