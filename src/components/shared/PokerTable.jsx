@@ -14,7 +14,8 @@ import { aimAt, rememberPotPile, startAtPotPile } from '../../ui/chipFlight';
 //
 // ── Seat + chip animation coordinate model ──────────────────────────────────
 // SEATS (BotPractice, 1-5 bots): every seat — player AND bots — sits on ONE
-// ellipse around the table, evenly spaced. The player is fixed at angle 180°
+// ellipse around the table, evenly spaced (src/ui/seatLayout.js, the source of
+// truth; on short screens the bots may close up towards the top of the table). The player is fixed at angle 180°
 // (0°=top, clockwise) — bottom-center, which is also where DealMeIn's hero seat
 // and BotPractice's pre-ellipse hero seat both already rendered, so the player's
 // own markup didn't need to move. Bots fill the other N slots evenly:
@@ -84,6 +85,7 @@ export default function PokerTable({
   oppBetAnim = null,
   potWinAnim = null,
   potTop = 118,      // the pot row's top; a taller table (Friends) moves it down to stay centred
+  playerBetX = 0,    // your bet pile's offset from the centre (the Trainer moves it left, clear of the pot)
   children,
 }) {
   return (
@@ -134,7 +136,7 @@ export default function PokerTable({
           to the static bet-chip piles — so the bet-fly reads as that same small stack
           arriving, not a differently-styled element. */}
       {playerBetAnim && (
-        <div data-testid="player-bet-anim" style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+        <div data-testid="player-bet-anim" style={{ position: 'absolute', left: `calc(50% + ${playerBetX}px)`, bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
           <div key={playerBetAnim.id}
                ref={n => aimAt(n, playerBetAnim.from ?? '[data-testid="chip-player"]', '--fx', '--fy')}
                style={{ animation: 'chip-arc-player 340ms var(--ease-out-soft) both' }}>

@@ -279,7 +279,7 @@ export default function App() {
           backdropFilter: 'blur(12px)',
         }}
       >
-        <div className="max-w-xl mx-auto px-3 py-2 flex items-center gap-2">
+        <div className="app-header-inner max-w-xl mx-auto px-3 py-2 flex items-center gap-2">
 
           {/* Left: logo mark */}
           <div

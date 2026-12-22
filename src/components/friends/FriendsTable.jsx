@@ -441,25 +441,29 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   if (!h?.result && view.mySeat < 0) status = `Pick an open seat to play. ${status}`;
   else if (me?.sittingOut && !legal && !h?.result) status = `You're sitting out. ${status}`;
 
-  const headerBtn = 'text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border';
+  const headerBtn = 'header-btn text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap';
   const won = h?.result && h.result.winners.some(w => w.seat === view.mySeat && w.amount > 0);
   const maxOppTotal = h ? Math.max(0, ...Object.entries(h.players)
     .filter(([k, q]) => Number(k) !== view.mySeat && !q.folded && (view.seats[k]?.chips ?? 0) > 0)
     .map(([k, q]) => view.seats[k].chips + q.streetBet)) : 0;
 
-  return (
-    <div data-testid="friends-table" className="space-y-2">
+  // The table's bar and street go above the table (beside it on a phone held
+  // sideways) and the action bar below it: FriendsFelt places them.
+  const top = (
+    <>
       {/* Table bar: code (tap to copy), invite link, leave — styled like the Bots header */}
-      <div className="flex items-center gap-2 px-1">
+      <div className="friends-bar flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
-          <p className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
-            {copied === 'code' ? 'Code copied' : 'Tap to copy code'}
-          </p>
-          <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em] text-white">{meta.code}</p>
-          <p data-testid="friends-table-stack" className="text-[10px] text-gray-500 whitespace-nowrap truncate">
+          <span className="flex items-baseline gap-2 min-w-0">
+            <span data-testid="friends-table-code" className="text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>
+            <span className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
+              {copied === 'code' ? 'Copied' : 'Tap to copy'}
+            </span>
+          </span>
+          <span data-testid="friends-table-stack" className="block text-[10px] leading-4 text-gray-500 whitespace-nowrap truncate">
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
             {view.nextSettings ? ` → ${fmt(view.nextSettings.smallBlind)}/${fmt(view.nextSettings.bigBlind)} next hand` : ''}
-          </p>
+          </span>
         </button>
         {meta.isHost && (
           <button data-testid="friends-host-open" onClick={() => setHostPanel(-1)} className={headerBtn}
@@ -476,24 +480,35 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
       </div>
-
       {meta.isHost && meta.offline && (
         <p data-testid="friends-offline" role="status" className="text-xs font-semibold px-3 py-2 rounded-lg"
           style={{ background: '#3b2a0d', border: '1px solid #7a5a12', color: '#fde68a' }}>
           Reconnecting… Friends can't join or see your moves until you're back online.
         </p>
       )}
-
-      {h && !h.result && (
-        <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)' }}>
-          {STREET_LABEL[h.street] || ''}
+      {/* The street, with the sit-out and pause links beside it (here and not
+          under the action buttons, so the table keeps its room on a phone). */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1" style={{ minHeight: 16 }}>
+        <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16, lineHeight: '16px' }}>
+          {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
         </p>
-      )}
-
-      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit}
-        onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined} />
-
-      {/* Bottom action bar, as on the Bots table */}
+        <div className="flex gap-3 ml-auto">
+          {me && !me.sittingOut && me.chips > 0 && (
+            <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
+              {h && !h.result && myPlayer ? 'Sit out after this hand' : 'Sit out'}
+            </button>
+          )}
+          {meta.isHost && meta.running && h && !h.result && (
+            <button data-testid="friends-pause" onClick={pause} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
+              Pause after this hand
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+  // Bottom action bar, as on the Bots table
+  const bar = (
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
         {h?.result ? (
           <div data-testid="hand-result" role="status" className="rounded-2xl border px-4 py-3" style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.08)' }}>
@@ -593,19 +608,13 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             <span className="text-xs" style={{ color: '#9ca3af' }}>You’re dealt in from the next hand after you tap I’m back.</span>
           </div>
         ))}
-        <div className="flex justify-center gap-4">
-          {me && !me.sittingOut && me.chips > 0 && (
-            <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-xs underline" style={{ color: '#9ca3af' }}>
-              {h && !h.result && myPlayer ? 'Sit out after this hand' : 'Sit out'}
-            </button>
-          )}
-          {meta.isHost && meta.running && h && !h.result && (
-            <button data-testid="friends-pause" onClick={pause} className="text-xs underline" style={{ color: '#9ca3af' }}>
-              Pause after this hand
-            </button>
-          )}
-        </div>
       </div>
+  );
+
+  return (
+    <div data-testid="friends-table">
+      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} top={top} bar={bar}
+        onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined} />
       {sitSeat >= 0 && view.mySeat < 0 && (
         <RebuyDialog
           kind="sit"

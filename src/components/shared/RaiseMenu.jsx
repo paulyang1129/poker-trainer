@@ -85,7 +85,10 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   // A sheet that sits directly above the action buttons (it used to float over
   // the table and hid the player's hole cards and the board while sizing).
   return (
-    <div className="raise-popup relative mb-2 bg-gray-950 border border-white/10 rounded-2xl shadow-2xl shadow-black/80 z-10">
+    // Opens over the table, right above the buttons (absolute, so the action bar
+    // keeps its height and the table doesn't shift); phones held sideways open it
+    // at the side of the screen instead (index.css, .table-side .raise-popup).
+    <div className="raise-popup absolute bottom-full inset-x-0 mb-2 bg-gray-950 border border-white/10 rounded-2xl shadow-2xl shadow-black/80 z-10">
       <div className="flex items-center justify-between px-4 pt-2 pb-2 border-b border-white/10">
         <span className="text-[10px] text-gray-400 uppercase tracking-widest">{isRaise ? 'Raise to' : 'Bet amount'}</span>
         <button

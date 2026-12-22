@@ -32,6 +32,7 @@ import {
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
 import { fitSeatLayout } from '../../ui/seatLayout';
+import { useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
@@ -81,27 +82,18 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const [preActionCallCost, setPreActionCallCost] = useState(0); // toCall at time of selection
   const [preActionTableBet, setPreActionTableBet] = useState(0); // tableBet at time of selection
 
-  // Seat layout: the table area's measured width decides the table width, seat
-  // style and every seat/chip position (fitSeatLayout).
-  const [tableAreaW, setTableAreaW] = useState(360);
-  const tableAreaObs = useRef(null);
-  const tableAreaRef = useCallback((node) => {
-    tableAreaObs.current?.disconnect();
-    tableAreaObs.current = null;
-    if (!node) return;
-    setTableAreaW(node.clientWidth);
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(entries => {
-        const w = entries[0]?.contentRect?.width;
-        if (w) setTableAreaW(w);
-      });
-      ro.observe(node);
-      tableAreaObs.current = ro;
-    }
-  }, []);
+  // Seat layout: the room the table has on screen (its width, and the height
+  // left once the header, the action bar and your seat are counted) decides the
+  // table width, the seat styles and every seat/chip position (fitSeatLayout).
+  // Phones held sideways put your seat and the buttons beside the table (side).
+  const side = useSideLayout();
+  const { room, areaRef: tableAreaRef, blockRef: tableBlockRef, heroRef } = useTableRoom({ side, active: phase !== 'setup' });
   const seatLayout = useMemo(
-    () => fitSeatLayout({ containerW: tableAreaW, botCount: bots.length }),
-    [tableAreaW, bots.length],
+    () => fitSeatLayout({
+      containerW: room.width, botCount: bots.length, availH: room.availH,
+      heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
+    }),
+    [room, side, bots.length],
   );
   const seatLayoutRef = useRef(seatLayout);
   seatLayoutRef.current = seatLayout;
@@ -1445,11 +1437,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     return undefined;
   };
 
-  return (
-    <div className="space-y-2">
-      {/* Street label and table level, active count + leave button. The level
-          sits under the street so the row fits a 380px phone on one line. */}
-      <div className="flex justify-between items-center px-1 gap-2" style={{ minHeight: 20 }}>
+  // Street label over the table level, then the active count, History and
+  // Stand Up. The level sits under the street so the row fits a 380px phone.
+  const topRow = (
+      <div data-testid="table-top-row" className="flex justify-between items-center px-1 gap-2" style={{ minHeight: 20 }}>
         <div className="flex flex-col leading-tight min-w-0">
           <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold whitespace-nowrap" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16 }}>
             {!isResult ? STREET_LABEL[phase] : ''}
@@ -1461,7 +1452,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {!isResult && (
-            <span className="text-[11px] text-gray-500 whitespace-nowrap">
+            <span className="active-count text-[11px] text-gray-500 whitespace-nowrap">
               {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
@@ -1487,14 +1478,17 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           </button>
         </div>
       </div>
+  );
 
+  const tableArea = (
+      <>
       {/* Oval table — every bot seat and bet-chip pile is a child of PokerTable,
           positioned from seatLayout (src/ui/seatLayout.js): seats sit around the
           rail, chips on the same ray inside the felt. The outer div is the full
           column width (measured for the fit); its padding reserves the room the
           seats need above and below the table so nothing runs into the header or
           the player's own seat. */}
-      <div ref={tableAreaRef} style={{ paddingTop: seatLayout.padTop, paddingBottom: seatLayout.padBottom }}>
+      <div ref={tableAreaRef} data-fit={`${room.width}x${room.availH} you ${room.heroH}/${room.heroHalfW}: ${seatLayout.tableW}x${seatLayout.tableH} ${seatLayout.variants.join(',')} spread ${seatLayout.spread} ${seatLayout.fitsHeight ? 'fits' : 'scrolls'}`} style={{ paddingTop: seatLayout.padTop, paddingBottom: side ? Math.max(seatLayout.padBottom, seatLayout.sideBelow) : seatLayout.padBottom }}>
       <div className="relative mx-auto" style={{ width: seatLayout.tableW, maxWidth: '100%' }}>
         <PokerTable
           // The pot empties as the winnings leave it: the pot-win chips carry it away.
@@ -1506,7 +1500,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           {bots.map((bot, i) => (
             <div key={bot.id} data-testid={`bot-seat-${bot.id}`} style={{ ...seatStyleFrom(seatLayout, i), zIndex: 5 }}>
               <PlayerSeat
-                variant={seatLayout.variant}
+                variant={seatLayout.variants[i]}
                 avatarEmoji={bot.avatar?.emoji ?? '🤖'}
                 avatarColor={bot.avatar?.color ?? '#6366f1'}
                 cards={bot.holeCards}
@@ -1586,8 +1580,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         </PokerTable>
       </div>
       </div>
+      </>
+  );
 
-      {/* Player hero seat */}
+  // Your seat: under the table (a little below the table area or, when space is
+  // short, up on the rail: heroTop < 0), or beside it when the phone is sideways.
+  const heroSeat = (
       <PlayerSeat
         variant="hero"
         avatarNode={playerAvatar ? <SeatAvatar avatarId={playerAvatar} size={HERO_AVATAR.size} /> : null}
@@ -1604,7 +1602,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         folded={heroFolding}
         position={phase !== 'setup' ? playerPositionRef.current : null}
       />
+  );
 
+  const actionBar = (
+      <>
       {/* Bottom action bar: result, play-out pill or your buttons. Sticky so the
           buttons stay under your thumb however tall the table is; the raise sheet
           opens inside it, right above the buttons. */}
@@ -1695,6 +1696,34 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           )
         )}
       </div>
+      </>
+  );
+
+  return (
+    <div>
+      {side ? (
+        <div className="table-screen-side">
+          <div ref={tableBlockRef}>{tableArea}</div>
+          <div className="table-side">
+            {topRow}
+            {heroSeat}
+            {actionBar}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {topRow}
+          <div ref={tableBlockRef}>
+            {tableArea}
+            {/* At least as tall as the seats hanging below the table beside it, so the
+                action bar never runs into them. */}
+            <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: seatLayout.heroTop - seatLayout.padBottom, minHeight: Math.max(0, seatLayout.sideBelow - seatLayout.heroTop) }}>
+              <div ref={heroRef} className="w-fit mx-auto" style={{ pointerEvents: 'auto' }}>{heroSeat}</div>
+            </div>
+          </div>
+          {actionBar}
+        </div>
+      )}
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
       {confirmLeave && (
         <LeaveConfirm
