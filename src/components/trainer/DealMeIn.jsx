@@ -126,6 +126,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       position: game?.position ?? null,
       // Situations have their own stacks: chips are conserved within one hand.
       drill: drill?.situation.id ?? null, hand: handIdRef.current,
+      handEndPhase,
     };
   });
 
@@ -198,7 +199,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setOppBetAnim(null);
     setPlayerBetAnim(null);
     setOppBetPending(false);
-    setHandEndPhase(phase);
+    // A fold ends the hand on the street it happened. A showdown uses the whole
+    // board: after an all-in run-out this closure still holds the street the
+    // chips went in on, so `phase` here would cut the review's board short.
+    setHandEndPhase(playerFolded || oppFolded ? phase : 'river');
     let outcome, finalP = pChips, finalO = oChips;
 
     if (playerFolded) {

@@ -141,6 +141,8 @@ test('TS-06 · stack depth: a 10 BB shove shows the depth, locks raising, and ca
   await expect(review).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('GTO / Optimal');
   await expect(review.locator('[data-testid="stack-badge"]')).toContainText('10 BB stacks');
+  // Both all in preflop: the board ran out and the review shows all five cards.
+  expect((await page.evaluate(() => window.__TRAINER_STATE__)).handEndPhase).toBe('river');
 });
 
 test('TS-07 · the same hand at 25 BB against a tight shove is a fold; the stack filter is kept', async ({ page }) => {
