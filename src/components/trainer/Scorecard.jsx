@@ -119,7 +119,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
       {oppHoleCards && handOutcome && (
         <div data-testid="opp-hand" className="bg-white/5 rounded-xl p-4">
           <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">
-            Opponent's hand{handOutcome === 'player-folded' ? ' · you folded' : handOutcome === 'opp-folded' ? ' · they folded' : ''}
+            Opponent's hand{handOutcome === 'player-folded' ? ' · after your fold' : handOutcome === 'opp-folded' ? ' · after their fold' : ''}
           </p>
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>

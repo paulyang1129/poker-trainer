@@ -216,7 +216,7 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   860px tall, a tap opens it) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
-  their hand ("Opponent's hand · you folded" after a fold).
+  their hand ("Opponent's hand · after your fold").
 - e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
