@@ -10,7 +10,8 @@
  *   - the game never stalls: something changes, or it's the player's turn, within 15s
  *   - short, uneven stacks so all-ins and side pots happen often
  * Trainer (DOM only): stacks + bets + pot stay at the starting total, and the game
- *   never stalls.
+ *   never stalls. Regular hands and practice situations (each situation has its
+ *   own stacks, so its total is checked within the hand).
  * Evaluator: opens and is clicked through.
  * Every console error and uncaught page error is collected.
  *
@@ -174,17 +175,19 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
   }
 }
 
-async function soakTrainer({ label, vp, hands }) {
+async function soakTrainer({ label, vp, hands, situations = false }) {
   console.log(`\n== ${label}`);
   const browser = await chromium.launch();
   const { ctx, page } = await newPage(browser, vp, {}, 1_000_000);
   try {
     await page.locator('button', { hasText: 'Trainer' }).click();
-    let played = 0, expected = null, lastChange = Date.now(), lastSig = '', prevLine = '(none)';
+    let played = 0, expected = null, expectedKey = null, lastChange = Date.now(), lastSig = '', prevLine = '(none)';
     const trail = [];
     const deadline = Date.now() + 240_000;
     while (played < hands && Date.now() < deadline) {
-      const deal = page.locator('button', { hasText: /Deal Hand|Deal Again/ }).first();
+      const deal = situations
+        ? page.locator('button', { hasText: /Deal Hand|Next Situation/ }).first()
+        : page.locator('button', { hasText: /Play a regular hand|Deal Again/ }).first();
       if (await deal.isVisible().catch(() => false)) {
         if (played === 3) await shot(page, `${label}-scorecard`);
         trail.push('click: ' + (await deal.innerText().catch(() => '?')).trim());
@@ -201,6 +204,9 @@ async function soakTrainer({ label, vp, hands }) {
         const ts = await page.evaluate(() => window.__TRAINER_STATE__ ?? null);
         if (ts) {
           const t = ts.playerChips + ts.oppChips + ts.pot;
+          // A situation's stacks are its own: start a new expectation each hand.
+          const k = ts.drill ? `drill-${ts.hand}` : 'regular';
+          if (k !== expectedKey) { expectedKey = k; expected = null; }
           const line = `${ts.phase} ${ts.position} you=${ts.playerChips}/${ts.playerSB} opp=${ts.oppChips}/${ts.oppSB} pot=${ts.pot}`;
           if (ts.playerChips < 0 || ts.oppChips < 0) note(`${label}: negative stack (${line})`);
           if (expected === null) expected = t;
@@ -269,7 +275,8 @@ await soakBots({ label: 'bots5-short-stacks', vp: desktop, bots: 5, stacks: [30_
 await soakBots({ label: 'bots3-mixed', vp: desktop, bots: 3, stacks: [250_000, 40_000, 90_000], buyIn: 300_000, hands: 120 });
 await soakBots({ label: 'bots1-hu', vp: desktop, bots: 1, stacks: [60_000], buyIn: 200_000, hands: 120 });
 await soakBots({ label: 'bots5-real-timing-phone', vp: phone, bots: 5, stacks: [200_000, 80_000, 150_000, 40_000, 300_000], buyIn: 200_000, hands: 12, fast: false, shotAt: ['flop', 'river', 'result'] });
-await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 120 });
+await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 80 });
+await soakTrainer({ label: 'trainer-situations-desktop', vp: desktop, hands: 60, situations: true });
 await soakTrainer({ label: 'trainer-phone', vp: phone, hands: 10 });
 await soakEvaluator({ label: 'evaluator-phone', vp: phone });
 

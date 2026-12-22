@@ -23,7 +23,7 @@
 import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
-  addBot, removeBot, isBot, BOT_ID_PREFIX,
+  addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout,
 } from '../../engine/friendTable.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
@@ -34,10 +34,14 @@ export const AWAY_TURN_MS = 2_000;   // someone who lost their connection is ski
 export const NEXT_HAND_MS = 5_000;   // result stays up this long before the next deal
 // A bot "thinks" this long before it acts, so its moves read like a person's.
 export const BOT_THINK_MS = [700, 1500];
+// When everyone is all-in, the next street of the board comes out this long
+// after the last one (and the showdown this long after the river), so the
+// run-out reads like a dealer dealing it rather than five cards at once.
+export const RUNOUT_STREET_MS = 1_600;
 const botThinkMs = () => BOT_THINK_MS[0] + Math.random() * (BOT_THINK_MS[1] - BOT_THINK_MS[0]);
 
 export class HostSession {
-  constructor({ transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, rng = Math.random }) {
+  constructor({ transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, runoutDelay = RUNOUT_STREET_MS, rng = Math.random }) {
     this.transport = transport;
     this.me = me;                    // { playerId, name, avatar }
     this.settings = settings;
@@ -51,6 +55,7 @@ export class HostSession {
     this.nextTimer = null; this.nextDeadline = 0;
     this.code = null;
     this.botDelay = typeof botDelay === 'function' ? botDelay : () => botDelay;
+    this.runoutDelay = runoutDelay;
     this.rng = rng;
     this.brains = {};                // bot playerId → its brain (personality + mood)
     this.reads = createReads();      // what the bots have seen of everyone at this table
@@ -69,6 +74,8 @@ export class HostSession {
     }
     if (!this.code) throw new NetError('Could not open a table. Try again.');
     this.link.onConnect((conn) => this.addConn(conn));
+    // While the host's phone is offline friends can't find the table: say so on the host's screen.
+    this.link.onStatus?.((online) => { this.offline = !online; this.publish(); });
     this.publish();
     return this.code;
   }
@@ -196,7 +203,10 @@ export class HostSession {
     const key = live ? `${h.num}:${h.street}:${h.toAct}:${h.log.length}` : '';
     if (key !== this.turnKey) {
       clearTimeout(this.turnTimer); this.turnDeadline = 0; this.turnKey = key;
-      if (live && h.toAct >= 0 && isBot(this.state.seats[h.toAct])) {
+      if (live && h.runout) {
+        // All-in: deal the next street (or go to the showdown) after a pause.
+        this.turnTimer = setTimeout(() => this.runoutStep(key), Math.max(0, this.runoutDelay));
+      } else if (live && h.toAct >= 0 && isBot(this.state.seats[h.toAct])) {
         // A bot's turn: no clock on screen, it acts after a short pause.
         this.turnTimer = setTimeout(() => this.botMove(key), Math.max(0, this.botDelay()));
       } else if (live && h.toAct >= 0) {
@@ -217,6 +227,13 @@ export class HostSession {
       this.nextTimer = setTimeout(() => { this.nextDeadline = 0; if (this.running) this.dealNow(); }, wait);
     }
     if (live) { clearTimeout(this.nextTimer); this.nextDeadline = 0; }
+  }
+
+  // The next street of an all-in run-out, for everyone at once.
+  runoutStep(key) {
+    if (this.stopped || key !== this.turnKey) return;
+    this.turnKey = '';
+    this.update(dealRunout(this.state));
   }
 
   // Out of time: check if that's free, otherwise fold.
@@ -250,7 +267,7 @@ export class HostSession {
     if (this.stopped) return;
     const meta = this.meta();
     this.conns.forEach(entry => { if (entry.playerId) this.sendView(entry, meta); });
-    this.onView(viewFor(this.state, this.me.playerId), { ...meta, isHost: true });
+    this.onView(viewFor(this.state, this.me.playerId), { ...meta, isHost: true, offline: !!this.offline });
   }
 }
 

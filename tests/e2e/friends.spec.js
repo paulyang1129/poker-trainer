@@ -204,3 +204,38 @@ test('FR-05 the host adds bots; friends and bots play hands with the same chips 
   await expect(sam.getByTestId('friends-seat-4')).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId('friends-add-bot-4')).toBeVisible();
 });
+
+test('FR-06 all-in: the board comes out one street at a time on every screen, then the showdown', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 100000);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 3);
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-status')).toContainText('Your turn');
+  const paul = page.getByTestId('friends-screen');
+  await paul.getByTestId('action-raise').click();
+  await paul.getByRole('button', { name: 'All In' }).click();
+  await sam.getByTestId('friends-screen').getByTestId('action-call').click();
+
+  const board = (p) => p.getByTestId('friends-board').locator('> *');
+  // Right after the call: only the flop, and both screens say the board is running out.
+  for (const p of [page, sam]) {
+    await expect(p.getByTestId('friends-status')).toContainText('All in · running out the board');
+    await expect(board(p)).toHaveCount(3);
+  }
+  // Then the turn, the river and the result, each after a pause.
+  const t0 = Date.now();
+  await expect(board(sam)).toHaveCount(4, { timeout: 5_000 });
+  const tTurn = Date.now();
+  await expect(board(page)).toHaveCount(4);
+  await expect(sam.getByTestId('friends-status')).toContainText('running out the board');
+  await expect(board(sam)).toHaveCount(5, { timeout: 5_000 });
+  const tRiver = Date.now();
+  await expect(sam.getByTestId('friends-status')).toContainText('running out the board');
+  await expect(sam.getByTestId('friends-status')).toContainText(/wins? [\d,]+|split|tie/i, { timeout: 5_000 });
+  const tResult = Date.now();
+  expect(tTurn - t0).toBeGreaterThan(600);
+  expect(tRiver - tTurn).toBeGreaterThan(1_000);
+  expect(tResult - tRiver).toBeGreaterThan(1_000);
+  await expect(page.getByTestId('friends-status')).toContainText(/wins? [\d,]+|split|tie/i);
+  await expect(board(page)).toHaveCount(5);
+});

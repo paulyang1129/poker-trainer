@@ -32,9 +32,10 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — full preflop→river gameplay, opponent AI, per-decision grading |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. "Play a regular hand instead" deals a fresh hand with the practice chips |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
+| Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 1,000/2,000, Regulars 2,500/5,000, Sharks 5,000/10,000, Pros 10,000/20,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level; a level opens when the bank covers it; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -49,6 +50,8 @@
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
 - Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
+- All-in run-outs: when at most one player can still bet, nobody acts and the host deals the rest of the board one street
+  every 1.6s (`RUNOUT_STREET_MS`, `dealRunout` in the engine; `hand.runout` is true meanwhile), then the showdown.
 - Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
@@ -73,6 +76,15 @@ PA-07/PA-08, HH-04/HH-07, and the project-split fix in `eb1dd29` — predate pow
 checking. Don't cite them as confirmed pre-existing flakiness; the underlying runs may have
 been on battery.
 
+## Deploys (Vercel Hobby: 100 deployments a day)
+- Only `main` deploys on its own (to production). Other branches and pull requests get **no** Vercel preview
+  (`vercel.json` → `git.deploymentEnabled`), because previews of every push used up the daily limit and blocked production.
+- Tests don't need a preview: GitHub Actions runs unit tests, the build and Playwright against a local server.
+- Need a preview to look at on a phone (e.g. a Friends table across devices)? Push the branch to a `preview/` name once:
+  `git push origin HEAD:preview/<short-name>` and delete it afterwards (`git push origin :preview/<short-name>`).
+  Each push there is one deployment, so push it when you want to look, not on every commit.
+- Squash-merge PRs so each merge is one production deployment.
+
 ## File Structure
 
 ```
@@ -86,7 +98,9 @@ src/
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
 │   ├── botTable.js         # Bots table seats (makeBot) and each bot's decider for the betting loop
+│   ├── botLevels.js        # Bots table difficulty levels: blinds, min buy-in, bot mix and trait shifts
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
+│   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
@@ -105,7 +119,7 @@ src/
 │
 └── components/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
-    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + TrainerBadges, Scorecard, StatsPanel, RangeGrid...
+    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + SituationPicker, TrainerBadges, Scorecard, StatsPanel, RangeGrid...
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), HandHistoryPanel
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
@@ -116,7 +130,7 @@ tests/
 
 scripts/
 ├── ci/                     # Used by GitHub Actions: capture-layout.mjs (screenshots), soak.mjs (random hands), chip-probe.mjs (stray chips)
-└── dev/                    # sim-bots.mjs: prints bot stats from simulated hands (not run by CI)
+└── dev/                    # sim-bots.mjs / sim-levels.mjs: bot stats and level-vs-level results from simulated hands (not run by CI)
 
 android/, ios/, capacitor.config.json   # Capacitor native shells (see docs/mobile.md)
 docs/mobile.md                          # Plan for shipping to iOS/Android
@@ -148,3 +162,13 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - Test hooks: read overrides only through `testOverrides()`; it returns `{}` in production builds.
 - All saved data goes through `src/platform/storage.js` (one file to swap for native storage).
 - Pure visual math (seat positions, colors) goes in `src/ui/`.
+
+### Practice situations (Trainer)
+- Templates live in `engine/situations.js`: each has a group, story, hero position, stack depth, the action so far
+  (`script`, in big blinds), an opponent range and variants (hero cards, board, best play, size, why).
+  Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
+- `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
+  chips add up and grading matches the written answer. Add a variant there by adding it to the template.
+- Each spot uses its own stacks; the Trainer's practice chips wait and come back on "Done with situations".
+  Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
+- e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).

@@ -129,3 +129,24 @@ export function loadTabPref(key, fallback = '') {
 export function saveTabPref(key, value) {
   try { sessionStorage.setItem(key, value); } catch {}
 }
+
+// ── Trainer practice situations ──────────────────────────────────────────────
+// Per situation: how often it was played and how often the key decision was right.
+const DRILL_KEY = 'poker-trainer-situations';
+
+export function loadDrillStats() {
+  try { return JSON.parse(localStorage.getItem(DRILL_KEY)) || {}; } catch { return {}; }
+}
+
+export function recordDrill(id, correct) {
+  const all = loadDrillStats();
+  const s = all[id] || { played: 0, correct: 0 };
+  all[id] = { played: s.played + 1, correct: s.correct + (correct ? 1 : 0) };
+  try { localStorage.setItem(DRILL_KEY, JSON.stringify(all)); } catch {}
+  return all;
+}
+
+export function resetDrillStats() {
+  try { localStorage.removeItem(DRILL_KEY); } catch {}
+  return {};
+}

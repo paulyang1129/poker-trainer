@@ -4,6 +4,7 @@ import {
   STARTING_CHIPS, BIG_BLIND, BOT_STYLES, getOppAction, getOppRaiseResponse, fmt,
 } from './constants.js';
 import { createBrain } from './botBrain/index.js';
+import { levelById, BOT_STACK_BB } from './botLevels.js';
 import { createTableDecider } from './botBrain/tableBots.js';
 import { testOverrides } from './testOverrides.js';
 
@@ -27,17 +28,21 @@ export function scriptedBotHooks(to) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-export function makeBot(i) {
+// levelId: the table's difficulty level (botLevels.js). Bots sit with 1,000 of
+// the level's big blinds (1,000,000 at Beginner, as before levels existed).
+export function makeBot(i, levelId = null) {
   const _to       = testOverrides();
   const testChips = _to.chips  ?? null;
   const testStyle = _to.botStyle ?? null;
+  const stack     = levelId ? BOT_STACK_BB * levelById(levelId).bb : STARTING_CHIPS;
   return {
     id: i, name: BOT_NAMES[i], avatar: BOT_AVATARS[i % BOT_AVATARS.length],
-    // A test can pin a bot to one pure type with botStyle; players get a blend.
-    brain: createBrain(testStyle ?? undefined),
+    // A test can pin a bot to one pure type with botStyle; players get a blend
+    // drawn for the table's level.
+    brain: createBrain(testStyle ?? undefined, undefined, testStyle ? null : levelId),
     // Only the scripted test bots read this (see scriptedBotHooks).
     style: BOT_STYLES[testStyle] ?? BOT_STYLES.gto,
-    chips: (testChips && testChips[i] !== undefined) ? testChips[i] : STARTING_CHIPS,
+    chips: (testChips && testChips[i] !== undefined) ? testChips[i] : stack,
     holeCards: [], folded: false, streetBet: 0,
     ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
   };
@@ -59,11 +64,12 @@ export function updCtx(ctx, street, act) {
 // position is stored on each bot as bot.position (assigned in dealHand).
 // respondingToPlayerRaise turns on the botFold / flopFoldMax test hooks, which
 // only ever applied to bots answering a player raise.
-export function makeBotDecider(street, board, { respondingToPlayerRaise = false, brainTable = null } = {}) {
+// bigBlind: the table's big blind (the level's; BIG_BLIND by default).
+export function makeBotDecider(street, board, { respondingToPlayerRaise = false, brainTable = null, bigBlind = BIG_BLIND } = {}) {
   const to = testOverrides();
   let flopFolded = 0;
   const scripted = scriptedBotHooks(to) || !brainTable;
-  const brainDecide = scripted ? null : createTableDecider({ street, board, bigBlind: BIG_BLIND, raiseCap: STREET_RAISE_CAP, ...brainTable });
+  const brainDecide = scripted ? null : createTableDecider({ street, board, bigBlind, raiseCap: STREET_RAISE_CAP, ...brainTable });
   return (bot, botIdx, info) => {
     const { tableBet, toCall, pot } = info;
     const pos = bot.position || null;
@@ -97,7 +103,7 @@ export function makeBotDecider(street, board, { respondingToPlayerRaise = false,
 
     // BUG D FIX: preflop with only blinds posted is an "unopened" pot — bots there
     // are opening (open-raise ranges via getOppAction), not answering a raise.
-    if (street === 'preflop' && tableBet <= BIG_BLIND) {
+    if (street === 'preflop' && tableBet <= bigBlind) {
       if (to.botCall) return { action: 'call' }; // test hook: limp to the BB
       const act = getOppAction(street, bot.holeCards, board, pot, bot.ctx, bot.style, pos);
       if (act.action === 'bet' && act.amount > tableBet) {
