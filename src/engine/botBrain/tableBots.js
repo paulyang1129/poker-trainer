@@ -130,6 +130,12 @@ export function createTrainerOpponent({ rng = defaultRng, bigBlind = 1000, style
       push('preflop', oppPos === 'BTN' ? 'player' : 'opp', 'post', oppPos === 'BTN' ? playerPosted : oppPosted);
     },
 
+    // A practice situation starts mid-hand: replace the log with the action so
+    // far ({ street, id: 'player' | 'opp', action, total }), blinds included.
+    setHistory(entries) {
+      log = entries.map(e => ({ ...e }));
+    },
+
     // The player's action; total = their street total after it.
     playerAction(street, action, total = 0) {
       push(street, 'player', action, total);
