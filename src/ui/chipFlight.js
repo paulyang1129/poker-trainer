@@ -91,3 +91,32 @@ export function collectVars(off, fallback) {
   const o = off ?? fallback ?? { dx: 0, dy: 0 };
   return { '--collect-dx': `${o.dx}px`, '--collect-dy': `${o.dy}px` };
 }
+
+// --- The pot's flight to the winner starts on the pot pile ---
+// The pot pile sits beside its amount pill, left of the table's centre, while the
+// flying pile is anchored at the centre. The pot pile is gone from the page in the
+// same frame the flight mounts, so its place is noted each time it mounts and the
+// flight starts from there (--sx/--sy) instead of jumping sideways at take-off.
+const potPiles = new WeakMap(); // table element -> pot pile's top-centre, from the table's top-left
+
+export function rememberPotPile(node) {
+  const table = node?.closest?.('[data-testid="poker-table"]');
+  if (!table) return;
+  const t = table.getBoundingClientRect();
+  const r = node.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return;
+  potPiles.set(table, { x: r.left + r.width / 2 - t.left, y: r.top - t.top });
+}
+
+// Sets xVar/yVar on the flying pile to the offset from its anchor to the pot pile
+// (tops aligned: the flying pile carries an amount label under its chips).
+export function startAtPotPile(node, xVar, yVar) {
+  const anchor = node?.parentElement;
+  const table = node?.closest?.('[data-testid="poker-table"]');
+  const p = table && potPiles.get(table);
+  if (!anchor || !p) return;
+  const t = table.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  node.style.setProperty(xVar, `${Math.round(t.left + p.x - (a.left + a.width / 2))}px`);
+  node.style.setProperty(yVar, `${Math.round(t.top + p.y - a.top)}px`);
+}
