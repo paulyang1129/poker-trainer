@@ -130,19 +130,28 @@ body {
 }
 .card-flip { animation: card-flip var(--dur-flip) ease-out both; }
 
-/* Player cards tossed onto the table on fold / hand-end: they slide flat toward
-   the middle, turning a little as they go, slow to a stop on the felt and fade.
-   No flip: the earlier version turned them over in 3D, which read as twisting
-   away rather than being thrown. --toss-x / --toss-rot vary per card (PlayerSeat). */
+/* Player cards folded on fold / hand-end: each card turns face down where it lies
+   (a quick flat turn, squeezing to an edge and opening as its back), then slides
+   flat toward the middle, turning a little as it goes, slows to a stop on the felt
+   and fades. --toss-x / --toss-rot vary per card (PlayerSeat). The faces swap at
+   the turn's midpoint (14%): .card-toss-front hides, .card-toss-back shows. */
 @keyframes card-toss {
-  0%   { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
-  65%  { transform: translate(calc(var(--toss-x, 0px) * 0.9), -158px) rotate(calc(var(--toss-rot, 0deg) * 0.9)) scale(0.8); opacity: 1; }
-  100% { transform: translate(var(--toss-x, 0px), -175px) rotate(var(--toss-rot, 0deg)) scale(0.76); opacity: 0; }
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1, 1); opacity: 1; animation-timing-function: ease-in; }
+  14%  { transform: translate(0, -4px) rotate(0deg) scale(0.02, 1.04); opacity: 1; animation-timing-function: ease-out; }
+  28%  { transform: translate(0, -6px) rotate(0deg) scale(1, 1); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0.75, 0.3, 1); }
+  75%  { transform: translate(calc(var(--toss-x, 0px) * 0.9), -158px) rotate(calc(var(--toss-rot, 0deg) * 0.9)) scale(0.8, 0.8); opacity: 1; animation-timing-function: ease-out; }
+  100% { transform: translate(var(--toss-x, 0px), -175px) rotate(var(--toss-rot, 0deg)) scale(0.76, 0.76); opacity: 0; }
 }
-.card-toss { animation: card-toss 420ms cubic-bezier(0.2, 0.75, 0.3, 1) both; }
+@keyframes card-toss-front { 0%, 13.9% { visibility: visible; } 14%, 100% { visibility: hidden; } }
+@keyframes card-toss-back  { 0%, 13.9% { visibility: hidden; }  14%, 100% { visibility: visible; } }
+.card-toss       { animation: card-toss 600ms linear both; }
+.card-toss-front { animation: card-toss-front 600ms linear both; }
+.card-toss-back  { animation: card-toss-back 600ms linear both; }
 @media (prefers-reduced-motion: reduce) {
   @keyframes card-toss-fade { to { opacity: 0; } }
   .card-toss { animation: card-toss-fade 200ms linear both; }
+  .card-toss-front, .card-toss-back { animation: none; }
+  .card-toss-back { visibility: hidden; }
 }
 
 /* ── Chip animations ──────────────────────────────────────────────────────── */

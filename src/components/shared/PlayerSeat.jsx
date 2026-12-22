@@ -122,27 +122,42 @@ export default function PlayerSeat({
           {avatar}
           <div className="flex gap-2">
             {[0, 1].map(i => (
-              // The fold toss slides and turns the card flat on the table; it no longer
-              // flips over, so there is no 3D context or back face to show.
+              // On a fold the card turns face down where it lies, then slides flat onto
+              // the table (index.css, card-toss): the back is laid over the front and
+              // the two swap at the turn's midpoint.
               <div
                 key={`${dealKey}-${seatId}-${i}`}
                 className={folded ? 'card-toss' : undefined}
                 style={{
                   display: 'inline-block',
-                  // Tossed onto the table: each card slides a little toward the
-                  // other and turns its own way, the second a beat behind.
+                  position: 'relative',
+                  // Each card slides a little toward the other and turns its own way,
+                  // the second a beat behind.
                   ...(folded ? {
                     '--toss-x': i === 0 ? '22px' : '-12px',
                     '--toss-rot': i === 0 ? '26deg' : '-17deg',
                     animationDelay: `${i * 50}ms`,
                   } : {}),
                 }}>
-                <Card
-                  card={cards[i] ?? null}
-                  faceDown={faceDown || !cards[i]}
-                  size="md"
-                  animDelay={folded ? undefined : i * 150}
-                />
+                <div
+                  className={folded ? 'card-toss-front' : undefined}
+                  style={folded ? { animationDelay: `${i * 50}ms` } : undefined}
+                >
+                  <Card
+                    card={cards[i] ?? null}
+                    faceDown={faceDown || !cards[i]}
+                    size="md"
+                    animDelay={folded ? undefined : i * 150}
+                  />
+                </div>
+                {folded && (
+                  <div
+                    className="card-toss-back"
+                    style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', animationDelay: `${i * 50}ms` }}
+                  >
+                    <Card card={null} faceDown size="md" />
+                  </div>
+                )}
               </div>
             ))}
           </div>
