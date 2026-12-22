@@ -7,6 +7,7 @@ import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import PreActionButtons from '../shared/PreActionButtons';
 import RebuyDialog from './RebuyDialog';
+import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
 import { HostSession, GuestSession } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
@@ -329,6 +330,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const [sitSeat, setSitSeat] = useState(-1);
   const onSit = (seat) => (view.myBanked != null ? send({ t: 'sit', seat }) : setSitSeat(seat));
   useEffect(() => { if (view.mySeat >= 0 || (sitSeat >= 0 && view.seats[sitSeat])) setSitSeat(-1); }, [view.mySeat, sitSeat >= 0 && !!view.seats[sitSeat]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Host controls: null when closed, else the seat to open on (-1 = none).
+  const [hostPanel, setHostPanel] = useState(null);
   const h = view.hand;
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
@@ -385,6 +388,29 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     if (r.seat !== view.mySeat) showNote?.(`${nameAt(r.seat)} added ${fmtChips(r.amount)} chips.`);
   }, [view.lastRebuy?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Tell everyone what the host changed: chips given or taken, new blinds.
+  const seenAdjust = useRef(view.lastAdjust?.seq ?? 0);
+  useEffect(() => {
+    const a = view.lastAdjust;
+    if (!a || a.seq <= seenAdjust.current) return;
+    seenAdjust.current = a.seq;
+    const mine = a.seat === view.mySeat;
+    const who = mine ? 'you' : nameAt(a.seat);
+    const amt = fmtChips(Math.abs(a.amount));
+    if (a.later) {
+      showNote?.(`${mine ? 'You' : nameAt(a.seat)} ${a.amount > 0 ? (mine ? 'get' : 'gets') : (mine ? 'lose' : 'loses')} ${amt} chips from the host when this hand ends.`);
+    } else {
+      showNote?.(a.amount > 0 ? `The host gave ${who} ${amt} chips.` : `The host took ${amt} chips from ${who}.`);
+    }
+  }, [view.lastAdjust?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seenSettings = useRef(view.lastSettings?.seq ?? 0);
+  useEffect(() => {
+    const c = view.lastSettings;
+    if (!c || c.seq <= seenSettings.current) return;
+    seenSettings.current = c.seq;
+    showNote?.(`${c.later ? 'From the next hand: blinds' : 'Blinds are now'} ${fmtChips(c.smallBlind)}/${fmtChips(c.bigBlind)}, starting stack ${fmtChips(c.startingStack)}.`);
+  }, [view.lastSettings?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+
   let status;
   if (h && !h.result && h.runout) {
     status = 'All in · running out the board';
@@ -421,8 +447,15 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em] text-white">{meta.code}</p>
           <p data-testid="friends-table-stack" className="text-[10px] text-gray-500 whitespace-nowrap truncate">
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
+            {view.nextSettings ? ` → ${fmt(view.nextSettings.smallBlind)}/${fmt(view.nextSettings.bigBlind)} next hand` : ''}
           </p>
         </button>
+        {meta.isHost && (
+          <button data-testid="friends-host-open" onClick={() => setHostPanel(-1)} className={headerBtn}
+            style={{ color: '#fde68a', borderColor: 'rgba(240,165,0,0.45)', background: 'rgba(240,165,0,0.08)', minHeight: 40 }}>
+            Host
+          </button>
+        )}
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
           {copied === 'link' ? 'Link copied' : 'Invite link'}
@@ -446,7 +479,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         </p>
       )}
 
-      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} />
+      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit}
+        onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined} />
 
       {/* Bottom action bar, as on the Bots table */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
@@ -569,6 +603,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           onAdd={(buyIn) => { const seat = sitSeat; setSitSeat(-1); send({ t: 'sit', seat, buyIn }); }}
           onLater={() => setSitSeat(-1)}
         />
+      )}
+      {hostPanel != null && meta.isHost && (
+        <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)} />
       )}
       {rebuyOpen && busted && (
         <RebuyDialog

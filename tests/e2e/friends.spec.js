@@ -320,11 +320,14 @@ test('FR-09 whoever busts picks how much to add (no automatic top-up); the other
   await page.getByTestId('friends-deal').click();
   const screens = { 0: page, 3: sam };
   for (let hand = 0; hand < 4; hand++) {
-    // Heads-up: the button (Paul) acts first preflop. Paul shoves, Sam calls.
-    await expect(page.getByTestId('friends-status')).toContainText('Your turn', { timeout: 15_000 });
-    await page.getByTestId('friends-screen').getByTestId('action-raise').click();
-    await page.getByRole('button', { name: /^All In/ }).click();
-    await sam.getByTestId('friends-screen').getByTestId('action-call').click();
+    // Heads-up: the button acts first preflop and shoves, the other calls. Paul
+    // has the button on the first hand; after a split pot it moves to Sam.
+    const turn = (p) => p.getByTestId('friends-status').filter({ hasText: 'Your turn' });
+    await expect.poll(async () => (await turn(page).count()) + (await turn(sam).count()), { timeout: 15_000 }).toBeGreaterThan(0);
+    const [first, second] = (await turn(page).count()) ? [page, sam] : [sam, page];
+    await first.getByTestId('friends-screen').getByTestId('action-raise').click();
+    await first.getByRole('button', { name: /^All In/ }).click();
+    await second.getByTestId('friends-screen').getByTestId('action-call').click();
     await expect(page.getByTestId('friends-status')).toContainText(/wins? /, { timeout: 15_000 });
     const chips = async (seat) => (await page.getByTestId(`friends-seat-${seat}`).getByTestId(seat === 0 ? 'chip-player' : `chip-bot-${seat}`).first().textContent()).replace(/\D/g, '');
     await page.waitForTimeout(2_000); // the pot lands on the winner
@@ -370,4 +373,49 @@ test('FR-10 a friend picks a buy-in up to the starting stack; leaving and coming
   await sam.getByTestId('friends-sit-5').click();
   await expect(sam.getByTestId('friends-buyin-dialog')).toHaveCount(0);
   await expect(page.getByTestId('friends-seat-5')).toContainText('40,000');
+});
+
+test('FR-11 the host gives and takes chips, changes the blinds and removes a player; friends see each change', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 10000);
+  const sam = await page.context().newPage();
+  const jo = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await joinTable(jo, code, 'Jo', 4);
+
+  // Guests have no host controls.
+  await expect(sam.getByTestId('friends-host-open')).toHaveCount(0);
+
+  // Tapping Sam's seat opens the host controls on Sam.
+  await page.getByTestId('friends-seat-2').click();
+  await expect(page.getByTestId('friends-host-player-2')).toBeVisible();
+  await page.getByTestId('friends-host-amount').fill('2500');
+  await page.getByTestId('friends-host-give').click();
+  await expect(page.getByTestId('friends-host-chips-2')).toHaveText('12,500');
+  await expect(sam.getByTestId('friends-note')).toContainText('The host gave you 2,500 chips');
+  await expect(jo.getByTestId('friends-note')).toContainText('The host gave Sam 2,500 chips');
+  await expect(jo.getByTestId('friends-seat-2')).toContainText('12,500');
+
+  await page.getByTestId('friends-host-amount').fill('500');
+  await page.getByTestId('friends-host-take').click();
+  await expect(page.getByTestId('friends-host-chips-2')).toHaveText('12,000');
+  await expect(sam.getByTestId('friends-note')).toContainText('The host took 500 chips from you');
+
+  // New blinds and starting stack, shown in everyone's table bar.
+  await page.getByTestId('friends-host-bb').fill('200');
+  await page.getByTestId('friends-host-stack').fill('20000');
+  await page.getByTestId('friends-host-save-settings').click();
+  await expect(sam.getByTestId('friends-table-stack')).toContainText('$20,000 · $100/$200');
+
+  // Remove Jo: two taps, then Jo's screen says so and Jo's seat is free.
+  await page.getByTestId('friends-host-row-4').click();
+  await page.getByTestId('friends-host-kick').click();
+  await page.getByTestId('friends-host-kick-confirm').click();
+  await expect(jo.getByTestId('friends-closed')).toContainText('The host removed you from this table.');
+  await expect(page.getByTestId('friends-host-row-4')).toHaveCount(0);
+  await page.getByTestId('friends-host-close').click();
+  await expect(sam.getByTestId('friends-seat-4')).toHaveCount(0);
+
+  // A hand plays with the new blinds.
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-pot')).toContainText('$300');
 });

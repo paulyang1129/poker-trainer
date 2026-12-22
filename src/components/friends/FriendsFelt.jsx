@@ -79,7 +79,7 @@ function BotTag({ seat, canRemove, send }) {
 const POSITION = (h, seat) => (!h ? null : h.dealer === seat ? 'BTN' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null);
 const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
 
-export default function FriendsFelt({ view, meta, stamp, send, onSit }) {
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat }) {
   const h = view.hand;
   const n = view.seats.length;
   // Your seat is at the bottom. Before you sit, the bottom is the first open seat,
@@ -298,7 +298,10 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit }) {
               const out = !away && s.sittingOut && !p;
               return (
                 <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} data-bot={s.bot ? 'true' : undefined}
-                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1 }}>
+                  // The host taps a seat to manage that player (Host controls).
+                  {...(onManageSeat ? { role: 'button', tabIndex: 0, 'aria-label': `Manage ${s.name}`, onClick: () => onManageSeat(seat),
+                    onKeyDown: (e) => { if (e.key === 'Enter') onManageSeat(seat); } } : {})}
+                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onManageSeat ? 'pointer' : undefined }}>
                   {s.bot && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variant}

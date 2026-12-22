@@ -1,0 +1,190 @@
+// Host controls at a friends table: give or take chips, sit a player out,
+// remove a player, and change the blinds and starting stack. Only the host
+// sees this; every button sends a host-only message (friendSession.js
+// hostDo), and the table tells everyone what changed.
+import { useState } from 'react';
+import { SeatAvatar } from '../shared/PlayerAvatars';
+import { botLook } from '../../ui/botLook';
+import { botAvatarStyle } from '../../ui/theme';
+import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
+
+const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
+const quiet = { color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' };
+
+function Amount({ value, setValue, testid, label, placeholder }) {
+  const digits = digitsOf(value);
+  return (
+    <input data-testid={testid} aria-label={label} inputMode="numeric" autoComplete="off"
+      value={digits ? fmtChips(Number(digits)) : ''} placeholder={placeholder}
+      onChange={e => setValue(digitsOf(e.target.value))}
+      className="w-full rounded-lg px-3 py-2 text-base font-bold tabular-nums" style={input} />
+  );
+}
+
+// One player's controls.
+function PlayerControls({ seat, s, view, isMe, inHand, send }) {
+  const [text, setText] = useState('');
+  const [confirmKick, setConfirmKick] = useState(false);
+  const n = Number(digitsOf(text));
+  const stack = view.settings.startingStack;
+  const quick = [
+    { id: 'bb', label: `${fmtChips(view.settings.bigBlind * 10)}`, amount: view.settings.bigBlind * 10 },
+    { id: 'half', label: `${fmtChips(Math.round(stack / 2))}`, amount: Math.round(stack / 2) },
+    { id: 'stack', label: `${fmtChips(stack)}`, amount: stack },
+  ];
+  const adjust = (sign) => { if (n > 0) { send({ t: 'adjustChips', seat, delta: sign * n }); setText(''); } };
+  const btn = 'rounded-lg py-2 text-xs font-bold border disabled:opacity-40';
+  return (
+    <div data-testid={`friends-host-player-${seat}`} className="space-y-2 pt-2">
+      <Amount value={text} setValue={setText} testid="friends-host-amount" label={`Chips to give or take, ${s.name}`} placeholder="Amount" />
+      <div className="grid grid-cols-3 gap-2">
+        {quick.map(q => (
+          <button key={q.id} data-testid={`friends-host-quick-${q.id}`} onClick={() => setText(String(q.amount))}
+            className="rounded-lg py-1.5 text-xs font-bold border tabular-nums"
+            style={{ ...quiet, color: n === q.amount ? '#bbf7d0' : '#d1d5db', borderColor: n === q.amount ? '#166534' : quiet.borderColor }}>
+            {q.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button data-testid="friends-host-take" disabled={!n} onClick={() => adjust(-1)} className={btn}
+          style={{ color: '#fecaca', borderColor: '#7f1d1d', background: 'rgba(127,29,29,0.25)' }}>
+          {n ? `Take ${fmtChips(n)}` : 'Take chips'}
+        </button>
+        <button data-testid="friends-host-give" disabled={!n} onClick={() => adjust(1)} className={btn}
+          style={{ color: '#fff', borderColor: '#15803d', background: '#15803d' }}>
+          {n ? `Give ${fmtChips(n)}` : 'Give chips'}
+        </button>
+      </div>
+      {inHand && (
+        <p className="text-[11px]" style={{ color: '#9ca3af' }}>{isMe ? 'You’re' : `${s.name} is`} in this hand, so the change lands when it ends.</p>
+      )}
+      {!isMe && (
+        <div className="flex gap-2">
+          {!s.bot && !s.sittingOut && (
+            <button data-testid="friends-host-sit-out" onClick={() => send({ t: 'hostSitOut', seat })} className={`${btn} flex-1`} style={quiet}>
+              {inHand ? 'Sit out after this hand' : 'Sit out'}
+            </button>
+          )}
+          {confirmKick ? (
+            <button data-testid="friends-host-kick-confirm" onClick={() => send({ t: 'kick', seat })} className={`${btn} flex-1`}
+              style={{ color: '#fff', borderColor: '#b91c1c', background: '#b91c1c' }}>
+              {s.bot ? 'Yes, remove the bot' : `Yes, remove ${s.name}`}
+            </button>
+          ) : (
+            <button data-testid="friends-host-kick" onClick={() => setConfirmKick(true)} className={`${btn} flex-1`}
+              style={{ color: '#fca5a5', borderColor: 'rgba(248,113,113,0.4)', background: 'transparent' }}>
+              {s.bot ? 'Remove bot' : 'Remove from table'}
+            </button>
+          )}
+        </div>
+      )}
+      {confirmKick && !s.bot && (
+        <p className="text-[11px]" style={{ color: '#9ca3af' }}>{s.name} leaves the table{inHand ? ' (folding this hand)' : ''} and can’t sit here again.</p>
+      )}
+    </div>
+  );
+}
+
+// Blinds and starting stack. Applies now between hands, else from the next deal.
+function TableSettings({ view, liveHand, send }) {
+  const cur = { ...view.settings, ...(view.nextSettings || {}) };
+  const [bbText, setBbText] = useState(String(cur.bigBlind));
+  const [stackText, setStackText] = useState(String(cur.startingStack));
+  const bb = Number(digitsOf(bbText));
+  const stack = Number(digitsOf(stackText));
+  const problem = !bb || bb < 2 ? 'The big blind must be at least 2.'
+    : !stack ? 'Pick a starting stack.'
+      : stack > FRIEND_MAX_STACK ? `The largest stack is ${fmtChips(FRIEND_MAX_STACK)}.`
+        : stack < FRIEND_MIN_STACK_BB * bb ? `The stack must be at least ${FRIEND_MIN_STACK_BB} big blinds (${fmtChips(FRIEND_MIN_STACK_BB * bb)}).`
+          : '';
+  const changed = bb !== cur.bigBlind || stack !== cur.startingStack;
+  return (
+    <section className="space-y-2">
+      <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Table</h3>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="block text-[11px] mb-1" style={{ color: '#9ca3af' }}>Big blind</span>
+          <Amount value={bbText} setValue={setBbText} testid="friends-host-bb" label="Big blind" placeholder={fmtChips(cur.bigBlind)} />
+        </label>
+        <label className="block">
+          <span className="block text-[11px] mb-1" style={{ color: '#9ca3af' }}>Starting stack</span>
+          <Amount value={stackText} setValue={setStackText} testid="friends-host-stack" label="Starting stack" placeholder={fmtChips(cur.startingStack)} />
+        </label>
+      </div>
+      <p data-testid="friends-host-settings-note" className="text-[11px]" style={{ color: problem ? '#fca5a5' : '#9ca3af' }}>
+        {problem || `Blinds ${fmtChips(Math.floor(bb / 2))}/${fmtChips(bb)}. The starting stack is also the most anyone can buy back in for.${liveHand ? ' Starts with the next hand.' : ''}`}
+      </p>
+      <button data-testid="friends-host-save-settings" disabled={!!problem || !changed}
+        onClick={() => send({ t: 'settings', bigBlind: bb, startingStack: stack })}
+        className="w-full rounded-lg py-2 text-xs font-bold disabled:opacity-40" style={{ color: '#fff', background: '#e03030' }}>
+        Save table settings
+      </button>
+    </section>
+  );
+}
+
+export default function HostPanel({ view, focusSeat, send, onClose }) {
+  const [open, setOpen] = useState(focusSeat ?? null);
+  const h = view.hand;
+  const liveHand = !!h && !h.result;
+  const seats = view.seats.map((s, i) => ({ s, i })).filter(x => x.s);
+  const status = (s, i) => [
+    s.bot ? 'bot' : null,
+    s.away ? 'away' : s.sittingOut ? 'sitting out' : null,
+    s.chips === 0 ? 'out of chips' : null,
+    liveHand && h.players[i] && !h.players[i].folded ? 'in hand' : null,
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <div data-testid="friends-host-panel" role="dialog" aria-modal="true" aria-label="Host controls"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}
+      onClick={onClose}>
+      <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl border p-4 space-y-4 overflow-y-auto"
+        style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)', maxHeight: '88vh' }}
+        onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-bold text-white">Host controls</p>
+          <button data-testid="friends-host-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Done</button>
+        </div>
+
+        <section className="space-y-1">
+          <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Players</h3>
+          {seats.map(({ s, i }) => {
+            const isMe = i === view.mySeat;
+            const pend = s.pendingChips || 0;
+            return (
+              <div key={i} className="rounded-xl px-3 py-2" style={{ background: open === i ? 'rgba(255,255,255,0.05)' : 'transparent' }}>
+                <button data-testid={`friends-host-row-${i}`} onClick={() => setOpen(open === i ? null : i)}
+                  className="w-full flex items-center gap-3 text-left" aria-expanded={open === i}>
+                  {s.bot
+                    ? <span style={botAvatarStyle(botLook(s.avatar).color, 28, false)}>{botLook(s.avatar).emoji}</span>
+                    : <SeatAvatar avatarId={s.avatar} size={28} />}
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-white truncate">{s.name}{isMe ? ' (you)' : ''}</span>
+                    <span className="block text-[11px]" style={{ color: '#9ca3af' }}>{status(s, i) || 'playing'}</span>
+                  </span>
+                  <span className="text-right">
+                    <span data-testid={`friends-host-chips-${i}`} className="block text-sm font-bold tabular-nums" style={{ color: '#f5c518' }}>{fmtChips(s.chips)}</span>
+                    {pend !== 0 && (
+                      <span data-testid={`friends-host-pending-${i}`} className="block text-[10px] tabular-nums" style={{ color: pend > 0 ? '#86efac' : '#fca5a5' }}>
+                        {pend > 0 ? '+' : '−'}{fmtChips(Math.abs(pend))} after hand
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {open === i && (
+                  <PlayerControls key={i} seat={i} s={s} view={view} isMe={isMe}
+                    inHand={liveHand && !!h.players[i] && !h.players[i].folded} send={send} />
+                )}
+              </div>
+            );
+          })}
+        </section>
+
+        <TableSettings view={view} liveHand={liveHand} send={send} />
+      </div>
+    </div>
+  );
+}
