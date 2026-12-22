@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
-import DecisionAdvice from '../shared/DecisionAdvice';
+import { GradeBadge, GradeAdvice } from './gradeView';
+import HandReplayer from './HandReplayer';
 import Card from '../shared/Card';
 import { loadHandHistory, clearHandHistory } from '../../platform/storage';
 import { fmt } from '../../engine/constants';
-import { getRating } from '../../engine/decisionAnalyzer';
 import { bigHandKind, netInBigBlinds, BIG_HAND_BB } from '../../engine/handHistory';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -40,12 +40,6 @@ function getBotName(record, actorId) {
   return bot?.name ?? `Bot ${actorId}`;
 }
 
-function fmtEV(evDelta) {
-  if (evDelta == null) return null;
-  if (evDelta === 0) return '±0.0bb';
-  return evDelta > 0 ? `+${evDelta.toFixed(1)}bb` : `${evDelta.toFixed(1)}bb`;
-}
-
 function actionText(entry, record) {
   const isPlayer = entry.actor === 'player';
   const name = isPlayer ? 'You' : getBotName(record, entry.actor);
@@ -80,57 +74,12 @@ function handGradeInfo(record) {
   return { color: '#10b981', label: 'Optimal' };
 }
 
-// ─── Grade badge + advice ────────────────────────────────────────────────────
-// The badge sits beside your action (rating and EV); the advice sits under it,
-// always open, in the same labelled rows as the Trainer's review. Hands saved
-// before reasons or sizing were stored show what they have.
-
-function GradeBadge({ grade }) {
-  if (!grade) return null;
-  const r = getRating(grade.evDelta ?? (grade.isCorrect ? 0 : -0.6));
-  const ev = fmtEV(grade.evDelta);
-  return (
-    <span
-      data-testid="grade-badge"
-      className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${r.colorClass}`}
-      style={{ background: 'rgba(0,0,0,0.3)', borderColor: 'rgba(255,255,255,0.1)' }}
-    >
-      {r.icon} {r.label}{ev ? ` · ${ev}` : ''}
-    </span>
-  );
-}
-
-// Was the player facing a bet? Saved with newer grades; older ones go by the action.
-function facedBet(entry) {
-  if (typeof entry.grade?.facingBet === 'boolean') return entry.grade.facingBet;
-  if (entry.action === 'check' || entry.action === 'bet') return false;
-  if (entry.action === 'call' || entry.action === 'raise') return true;
-  return entry.street === 'preflop';
-}
-
-function GradeAdvice({ entry }) {
-  const grade = entry.grade;
-  const r = getRating(grade.evDelta ?? (grade.isCorrect ? 0 : -0.6));
-  return (
-    <div data-testid="grade-why" className={`basis-full rounded-lg border px-2.5 py-2 ${r.bgClass}`}>
-      <DecisionAdvice
-        street={entry.street}
-        isCorrect={grade.isCorrect}
-        correctActions={grade.correctActions}
-        facingBet={facedBet(entry)}
-        why={grade.why || (!grade.isCorrect && !grade.correctActions?.length ? 'No explanation was saved for this hand.' : null)}
-        sizing={grade.sizing}
-      />
-    </div>
-  );
-}
-
 // ─── Detail view ──────────────────────────────────────────────────────────────
 
 const STREETS_ORDER = ['preflop', 'flop', 'turn', 'river'];
 const STREET_LABEL_MAP = { preflop: 'PREFLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER' };
 
-function DetailView({ record, onBack }) {
+function DetailView({ record, onBack, onReplay }) {
   const board = record.board || [];
   const playerFolded = record.actions?.some(a => a.actor === 'player' && a.action === 'fold');
   // A hand where everyone else folded never reached a showdown — label it "Result".
@@ -156,6 +105,18 @@ function DetailView({ record, onBack }) {
         <span className="text-white font-bold">Hand #{record.handNum}</span>
         {bigKind && <BigHandTag record={record} kind={bigKind} />}
         <span className="text-[10px] text-gray-500 ml-auto">{record.playerPosition}</span>
+      </div>
+
+      {/* Step through the hand street by street, with the advice at each decision */}
+      <div className="px-4 pt-3 shrink-0">
+        <button
+          type="button"
+          onClick={onReplay}
+          data-testid="history-replay-btn"
+          className="w-full h-11 rounded-xl text-sm font-semibold bg-amber-500 text-gray-950 hover:bg-amber-400 transition-colors"
+        >
+          ▶ Replay this hand
+        </button>
       </div>
 
       {/* Scrollable content */}
@@ -417,6 +378,7 @@ export default function HandHistoryPanel({ open, onClose }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [mistakesOnly, setMistakesOnly] = useState(false);
   const [bigOnly,      setBigOnly]      = useState(false);
+  const [replaying,    setReplaying]    = useState(false);
   const listRef = useRef(null);
 
   // Both filters can be on at once (big hands that were also mistakes).
@@ -430,16 +392,19 @@ export default function HandHistoryPanel({ open, onClose }) {
     if (!open) return;
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (detailRecord) setDetailRecord(null); else onClose();
+      if (replaying) setReplaying(false);
+      else if (detailRecord) setDetailRecord(null);
+      else onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, detailRecord]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, detailRecord, replaying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load lazily on open; reset detail/confirm on close
   useEffect(() => {
     if (!open) {
       setDetailRecord(null);
+      setReplaying(false);
       setConfirmClear(false);
       return;
     }
@@ -469,6 +434,7 @@ export default function HandHistoryPanel({ open, onClose }) {
   const handleRowClick = (rec) => {
     setScrollPos(listRef.current?.scrollTop ?? 0);
     setDetailRecord(rec);
+    setReplaying(false);
   };
 
   const handleBack = () => {
@@ -501,8 +467,10 @@ export default function HandHistoryPanel({ open, onClose }) {
         style={{ maxHeight: '85vh', animation: 'slide-up 0.22s ease-out forwards' }}
         onClick={e => e.stopPropagation()}
       >
-        {detailRecord ? (
-          <DetailView record={detailRecord} onBack={handleBack} />
+        {detailRecord && replaying ? (
+          <HandReplayer record={detailRecord} onExit={() => setReplaying(false)} />
+        ) : detailRecord ? (
+          <DetailView record={detailRecord} onBack={handleBack} onReplay={() => setReplaying(true)} />
         ) : (
           <div className="flex flex-col" style={{ maxHeight: '85vh' }}>
             {/* List header */}
