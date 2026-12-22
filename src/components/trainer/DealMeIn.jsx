@@ -37,6 +37,7 @@ import { useSideLayout } from '../shared/useTableFit';
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
 const PLAYER_BET_X = -84;
+const withDx = (o, dx) => (o ? { ...o, dx } : o);
 
 // The avatars moved to shared/PlayerAvatars.jsx. Re-exported here until the
 // friends screens switch their imports (they're being changed in another PR).
@@ -178,7 +179,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       // The pot keeps showing this until the piles land, so it grows when they reach it.
       potBefore: cur?.potBefore ?? shownPotRef.current,
       // Measured from the piles still on screen, so each ghost lands on the pot.
-      playerToPot: offsetToPot('trainer', 'bet-chip-player') ?? offsetToPotFromEdge('trainer', 'bottom', 14),
+      // No pile on screen (its bet-fly is still landing): from where it lands,
+      // PLAYER_BET_X left of centre.
+      playerToPot: offsetToPot('trainer', 'bet-chip-player') ?? withDx(offsetToPotFromEdge('trainer', 'bottom', 14), -PLAYER_BET_X),
       oppToPot:    offsetToPot('trainer', 'bet-chip-opp')    ?? offsetToPotFromEdge('trainer', 'top', 10),
     }));
     // Clear only this collect: an older timer must not cut a newer one short.
