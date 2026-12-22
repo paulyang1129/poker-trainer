@@ -78,7 +78,9 @@ test('ES-03 · players, stacks and antes change the hand', async ({ page }) => {
   await expect(page.getByTestId('spot-players')).toHaveText('2');
   await expect(page.getByTestId('spot-note')).toContainText('1 move no longer fit');
   await expect(page.getByTestId('spot-seats').locator('[data-testid^="spot-seatbox-"]')).toHaveCount(2);
-  await expect(page.getByTestId('spot-to-act')).toHaveText('BTN');               // heads-up: the button acts first
+  // Heads-up the button acts first, and you're on the button.
+  await expect(page.getByTestId('spot-seatbox-BTN')).toContainText('to act');
+  await expect(page.getByTestId('spot-hero-turn')).toBeVisible();
   await page.getByTestId('spot-per-seat').click();
   await page.getByTestId('spot-stack-BB').fill('20');
   await expect(page.getByTestId('spot-seatbox-BB')).toContainText('19 BB');      // 20 less the big blind
@@ -114,7 +116,8 @@ test('ES-04 · after the flop: scored bet sizes, Undo, and what they really held
   await pick(page, 'Ks', 'Kh');
   await expect(page.getByTestId('spot-real-equity')).toContainText('Against the cards they held you had');
   // Undo UTG's check: UTG is to act again.
-  await page.getByTestId('spot-picker-close').click().catch(() => {});
+  // Both of UTG's cards are in, so the picker has closed by itself.
+  await expect(page.getByTestId('spot-picker-close')).toHaveCount(0);
   await page.getByTestId('spot-undo').click();
   await expect(page.getByTestId('spot-to-act')).toHaveText('UTG');
 });
