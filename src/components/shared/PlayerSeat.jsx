@@ -122,33 +122,27 @@ export default function PlayerSeat({
           {avatar}
           <div className="flex gap-2">
             {[0, 1].map(i => (
-              // Perspective wrapper provides the 3D viewing context
-              <div key={`${dealKey}-${seatId}-${i}`} style={{ perspective: '600px', display: 'inline-block' }}>
-                {/* Flip container: both faces live here; animation flies + rotates the whole thing */}
-                <div style={{
-                  position: 'relative',
-                  transformStyle: 'preserve-3d',
-                  ...(folded ? { animation: `card-muck 400ms ${i * 70}ms ease-in both` } : {}),
+              // The fold toss slides and turns the card flat on the table; it no longer
+              // flips over, so there is no 3D context or back face to show.
+              <div
+                key={`${dealKey}-${seatId}-${i}`}
+                className={folded ? 'card-toss' : undefined}
+                style={{
+                  display: 'inline-block',
+                  // Tossed onto the table: each card slides a little toward the
+                  // other and turns its own way, the second a beat behind.
+                  ...(folded ? {
+                    '--toss-x': i === 0 ? '22px' : '-12px',
+                    '--toss-rot': i === 0 ? '26deg' : '-17deg',
+                    animationDelay: `${i * 50}ms`,
+                  } : {}),
                 }}>
-                  {/* Front face — hidden once rotateY passes 90° */}
-                  <div style={{ backfaceVisibility: 'hidden' }}>
-                    <Card
-                      card={cards[i] ?? null}
-                      faceDown={faceDown || !cards[i]}
-                      size="md"
-                      animDelay={folded ? undefined : i * 150}
-                    />
-                  </div>
-                  {/* Back face — pre-rotated 180° so it appears after the flip */}
-                  <div style={{
-                    position: 'absolute', top: 0, left: 0,
-                    backfaceVisibility: 'hidden',
-                    transform: 'rotateY(180deg)',
-                    pointerEvents: 'none',
-                  }}>
-                    <Card card={null} faceDown size="md" />
-                  </div>
-                </div>
+                <Card
+                  card={cards[i] ?? null}
+                  faceDown={faceDown || !cards[i]}
+                  size="md"
+                  animDelay={folded ? undefined : i * 150}
+                />
               </div>
             ))}
           </div>

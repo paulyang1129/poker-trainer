@@ -130,10 +130,19 @@ body {
 }
 .card-flip { animation: card-flip var(--dur-flip) ease-out both; }
 
-/* Player cards thrown toward center of table on fold / hand-end */
-@keyframes card-muck {
-  0%   { transform: translate3d(0,       0, 0) scale3d(1,   1,   1)   rotateY(  0deg) rotateZ(  0deg); opacity: 1; }
-  100% { transform: translate3d(0, -175px, 0) scale3d(0.1, 0.1, 0.1) rotateY(180deg) rotateZ(14deg); opacity: 0; }
+/* Player cards tossed onto the table on fold / hand-end: they slide flat toward
+   the middle, turning a little as they go, slow to a stop on the felt and fade.
+   No flip: the earlier version turned them over in 3D, which read as twisting
+   away rather than being thrown. --toss-x / --toss-rot vary per card (PlayerSeat). */
+@keyframes card-toss {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+  65%  { transform: translate(calc(var(--toss-x, 0px) * 0.9), -158px) rotate(calc(var(--toss-rot, 0deg) * 0.9)) scale(0.8); opacity: 1; }
+  100% { transform: translate(var(--toss-x, 0px), -175px) rotate(var(--toss-rot, 0deg)) scale(0.76); opacity: 0; }
+}
+.card-toss { animation: card-toss 420ms cubic-bezier(0.2, 0.75, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes card-toss-fade { to { opacity: 0; } }
+  .card-toss { animation: card-toss-fade 200ms linear both; }
 }
 
 /* ── Chip animations ──────────────────────────────────────────────────────── */
