@@ -195,20 +195,20 @@ function preflopEVDelta(action, correctActions, tier) {
   return LOSS[tier]?.[action] ?? -0.3;
 }
 
-function postflopEVDelta(action, correctActions, score, equity, pot, toCall) {
+function postflopEVDelta(action, correctActions, score, equity, pot, toCall, bigBlind = BIG_BLIND) {
   if (correctActions.includes(action)) {
     if (action === 'call'  && correctActions[0] === 'raise') return -0.15;
     if (action === 'check' && correctActions[0] === 'raise') return -0.25;
     return 0;
   }
-  const potBB = pot / BIG_BLIND;
+  const potBB = pot / bigBlind;
   if (action === 'fold') {
     if (score >= 5) return -Math.max(3.0, +((potBB * equity * 1.3).toFixed(1)));
     if (score >= 3) return -Math.max(1.5, +((potBB * equity * 0.9).toFixed(1)));
     if (score >= 2) return -Math.max(0.8, +((potBB * equity * 0.7).toFixed(1)));
     if (score >= 1 && toCall > 0) {
       const reqEq = toCall / (pot + toCall);
-      const loss   = Math.max(0, equity - reqEq) * (pot + toCall) / BIG_BLIND;
+      const loss   = Math.max(0, equity - reqEq) * (pot + toCall) / bigBlind;
       return loss > 0.1 ? -(+(loss.toFixed(1))) : -0.25;
     }
     return score >= 1 ? -0.3 : -0.1;
@@ -216,7 +216,7 @@ function postflopEVDelta(action, correctActions, score, equity, pot, toCall) {
   if (action === 'call') {
     if (toCall > 0) {
       const reqEq = toCall / (pot + toCall);
-      const loss   = Math.max(0, reqEq - equity) * (pot + toCall) / BIG_BLIND;
+      const loss   = Math.max(0, reqEq - equity) * (pot + toCall) / bigBlind;
       return loss > 0.1 ? -(+(loss.toFixed(1))) : -0.3;
     }
     return 0;
@@ -310,7 +310,7 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
 
 // ── Decision evaluation ───────────────────────────────────────────────────────
 
-// ctx: { pot, toCall } — used for pot-odds feedback on postflop streets
+// ctx: { pot, toCall, bigBlind? } — used for pot-odds feedback on postflop streets (bigBlind: the table's, for losses in big blinds and bet sizes)
 export function evaluateDecision(street, action, holeCards, board, position, ctx = {}) {
   if (street === 'preflop') return evalPreflop(action, holeCards, position, ctx);
   return evalPostflop(street, action, holeCards, board, position, ctx);
@@ -327,6 +327,7 @@ function sizingAdvice(street, action, correctActions, ctx, spot) {
     street, pot: ctx.pot ?? 0,
     tableBet: ctx.tableBet ?? ctx.toCall ?? 0,
     stack: ctx.stack ?? Infinity,
+    bigBlind: ctx.bigBlind ?? BIG_BLIND,
     ...spot,
   });
   if (!s) return null;
@@ -750,7 +751,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
     }
   }
 
-  const evDelta       = postflopEVDelta(action, correctActions, score, equity, pot, toCall);
+  const evDelta       = postflopEVDelta(action, correctActions, score, equity, pot, toCall, ctx.bigBlind ?? BIG_BLIND);
   const rating        = getRating(evDelta);
   const shortFeedback = postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handResult?.name || 'your hand');
   const sizing = sizingAdvice(street, action, correctActions, ctx, { inPosition: inPos, score, isWet, drawEq });

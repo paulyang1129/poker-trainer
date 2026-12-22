@@ -22,7 +22,7 @@ function shuffled(rng) {
 }
 
 /**
- * players: [{ style, chips?, scripted? }]. scripted(sit) → action overrides the
+ * players: [{ style, level?, chips?, scripted? }] (level: a botLevels.js id, for a blended bot at that level). scripted(sit) → action overrides the
  * brain (used for "the human" in adaptation tests).
  * Returns { problems, perPlayer, reads, handsPlayed }.
  */
@@ -30,7 +30,7 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
   const rng = seededRng(seed);
   const bots = players.map((p, i) => ({
     id: p.id ?? `p${i}`, name: p.id ?? `P${i}`, style: p.style,
-    brain: createBrain(p.style, rng), scripted: p.scripted || null,
+    level: p.level ?? null, brain: createBrain(p.style, rng, p.level ?? null), scripted: p.scripted || null,
     chips: p.chips ?? startChips, folded: false, streetBet: 0, holeCards: [],
     net: 0, rebuys: 0, tiltMax: 0,
   }));
@@ -183,7 +183,7 @@ export function styleStats(result) {
     const s = result.reads.players[b.id];
     if (!s) continue;
     rows.push({
-      id: b.id, style: b.style, hands: s.hands,
+      id: b.id, style: b.style, level: b.level ?? null, hands: s.hands,
       vpip: s.vpip / s.hands, pfr: s.pfr / s.hands,
       threeBet: s.threeBetOpp ? s.threeBet / s.threeBetOpp : 0,
       af: s.postCalls ? s.postAggr / s.postCalls : s.postAggr,

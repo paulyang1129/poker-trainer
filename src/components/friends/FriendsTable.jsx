@@ -345,7 +345,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // ── Moves picked ahead of your turn ──
   const roundKey = h && !h.result ? `${h.num}-${h.street}` : '';
   const toCallNow = myPlayer && me ? Math.max(0, Math.min(me.chips, h.tableBet - myPlayer.streetBet)) : 0;
-  const waitingInHand = !!h && !h.result && !!myPlayer && !myPlayer.folded && !legal && (me?.chips ?? 0) > 0;
+  // Not during an all-in run-out: nobody acts until the showdown.
+  const waitingInHand = !!h && !h.result && !h.runout && !!myPlayer && !myPlayer.folded && !legal && (me?.chips ?? 0) > 0;
   const myHandLive = !!h && !h.result && !!myPlayer && !myPlayer.folded;
   useEffect(() => { setPreAction(p => (p && p.key === roundKey ? p : null)); }, [roundKey]);
   useEffect(() => {
@@ -380,7 +381,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   }, [view.lastRebuy?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let status;
-  if (h && !h.result) {
+  if (h && !h.result && h.runout) {
+    status = 'All in · running out the board';
+  } else if (h && !h.result) {
     status = legal
       ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call` : ' · no bet to you'}${turnSecs ? ` · ${turnSecs}s` : ''}`
       : `Waiting for ${nameAt(h.toAct)}${turnSecs ? ` · ${turnSecs}s` : ''}`;
@@ -424,6 +427,13 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
       </div>
+
+      {meta.isHost && meta.offline && (
+        <p data-testid="friends-offline" role="status" className="text-xs font-semibold px-3 py-2 rounded-lg"
+          style={{ background: '#3b2a0d', border: '1px solid #7a5a12', color: '#fde68a' }}>
+          Reconnecting… Friends can't join or see your moves until you're back online.
+        </p>
+      )}
 
       {h && !h.result && (
         <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)' }}>
