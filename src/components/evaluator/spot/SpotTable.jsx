@@ -1,5 +1,6 @@
-// The felt for the hand builder: the board, the pot, every seat (stack left,
-// bet on this street, folded / all in / to act) and your two cards. Card
+// The felt for the hand builder: your two cards (first, so they stay above the
+// card picker on a phone), the board, the pot and every seat (stack left, bet on
+// this street, folded / all in / to act). Card
 // slots are buttons: tap an empty one to pick it, a filled one to change it.
 import Card from '../../shared/Card';
 import { BOARD_COUNT, fmtBB, postflopOrder } from '../../../engine/spotBuilder.js';
@@ -48,6 +49,15 @@ export default function SpotTable({ setup, spot, slot, onSlot }) {
           </span>
         </div>
 
+        <div className="flex items-center justify-center gap-3">
+          <span className="text-[10px] uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.85)' }}>Your hand</span>
+          <div className="flex gap-1.5">
+            {[0, 1].map(i => (
+              <PickSlot key={i} card={setup.heroCards[i]} label={`Your card ${i + 1}`} testId={`spot-hero-${i}`}
+                active={isActive('hero', i)} onClick={() => onSlot({ kind: 'hero', i })} />
+            ))}
+          </div>
+        </div>
         <div className="flex justify-center gap-1.5" aria-label="The board">
           {[0, 1, 2, 3, 4].map(i => (
             <PickSlot key={i} card={setup.board[i]} label={BOARD_LABEL[i]} testId={`spot-board-${i}`}
@@ -80,15 +90,6 @@ export default function SpotTable({ setup, spot, slot, onSlot }) {
           })}
         </div>
 
-        <div className="flex items-center justify-center gap-3">
-          <span className="text-[10px] uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.85)' }}>Your hand</span>
-          <div className="flex gap-1.5">
-            {[0, 1].map(i => (
-              <PickSlot key={i} card={setup.heroCards[i]} label={`Your card ${i + 1}`} testId={`spot-hero-${i}`}
-                active={isActive('hero', i)} onClick={() => onSlot({ kind: 'hero', i })} />
-            ))}
-          </div>
-        </div>
       </div>
     </section>
   );

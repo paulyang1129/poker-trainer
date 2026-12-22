@@ -62,15 +62,16 @@ export default function SpotBuilder() {
     const next = fn(setup);
     const kept = validMoves(next);
     const dropped = (next.actions || []).length - kept.length;
-    setNote(dropped > 0 ? `${dropped} move${dropped === 1 ? '' : 's'} no longer fit the new table and ${dropped === 1 ? 'was' : 'were'} taken off.` : null);
+    // The note stays until the next time moves are dropped or entered.
+    if (dropped > 0) setNote(`${dropped} move${dropped === 1 ? '' : 's'} no longer fit the new table and ${dropped === 1 ? 'was' : 'were'} taken off.`);
     const seats = positionsFor(next.players);
     const oppCards = Object.fromEntries(Object.entries(next.oppCards || {}).filter(([pos]) => seats.includes(pos) && pos !== next.hero));
     setSetup({ ...next, actions: kept, oppCards });
   };
 
-  const addMove = (mv) => { change(s => ({ ...s, actions: [...s.actions, mv] })); setGuess(null); };
-  const undo = () => { change(s => ({ ...s, actions: s.actions.slice(0, -1) })); setGuess(null); };
-  const clearAction = () => { change(s => ({ ...s, actions: [] })); setGuess(null); };
+  const addMove = (mv) => { setNote(null); change(s => ({ ...s, actions: [...s.actions, mv] })); setGuess(null); };
+  const undo = () => { setNote(null); change(s => ({ ...s, actions: s.actions.slice(0, -1) })); setGuess(null); };
+  const clearAction = () => { setNote(null); change(s => ({ ...s, actions: [] })); setGuess(null); };
   const newHand = () => {
     change(s => ({ ...s, actions: [], heroCards: [null, null], board: [null, null, null, null, null], oppCards: {} }));
     setGuess(null); setSlot({ kind: 'hero', i: 0 });

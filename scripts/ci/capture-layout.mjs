@@ -362,8 +362,10 @@ async function evaluatorSpots(vp) {
     await shot(page, `${label}-preflop.png`);
     await page.getByTestId('spot-chart').scrollIntoViewIfNeeded();
     await shot(page, `${label}-chart.png`);
-    await page.getByTestId('spot-play-best').click();
-    for (const id of ['spot-move-fold', 'spot-move-fold', 'spot-move-call']) await page.getByTestId(id).click();
+    await page.getByTestId('spot-retry').click();
+    await page.getByTestId('spot-guess-call').click();
+    await page.getByTestId('spot-play-mine').click();
+    for (const id of ['spot-move-fold', 'spot-move-fold']) await page.getByTestId(id).click();
     for (const c of ['Kc', '7d', '2h']) await ev.getByTestId(`pick-${c}`).click();
     await page.getByTestId('spot-move-check').click();
     await page.getByTestId('spot-show').click();

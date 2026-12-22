@@ -91,13 +91,12 @@ test('ES-03 · players, stacks and antes change the hand', async ({ page }) => {
 test('ES-04 · after the flop: scored bet sizes, Undo, and what they really held', async ({ page }) => {
   await open(page);
   await utgRaiseToButton(page, ['As', 'Kd']);
-  await page.getByTestId('spot-show').click();
+  // You call; the blinds fold: the flop.
+  await page.getByTestId('spot-guess-call').click();
   await expect(page.getByTestId('spot-best')).toBeVisible({ timeout: 20_000 });
-  await page.getByTestId('spot-play-best').click();
-  // SB and BB fold, UTG calls: the flop.
+  await page.getByTestId('spot-play-mine').click();
   await page.getByTestId('spot-move-fold').click();
   await page.getByTestId('spot-move-fold').click();
-  await page.getByTestId('spot-move-call').click();
   await expect(page.getByTestId('spot-street')).toHaveText('Flop');
   await pick(page, 'Kc', '7d', '2h');
   await expect(page.getByTestId('spot-to-act')).toHaveText('UTG');
