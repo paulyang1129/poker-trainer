@@ -3,10 +3,9 @@
 // (positions and sizes in big blinds), then what you face now.
 // Built by engine/spotHistory.js from the same script that set up the table.
 //
-// On short screens (index.css) the rows fold away behind the header until it's
-// tapped, so the table still fits; `alwaysOpen` (the review) keeps them shown.
-
-import { useState } from 'react';
+// On short screens (index.css) the box stays folded away and a small pill beside
+// the stack badge (SpotHistoryToggle) opens it, so the table and buttons still fit
+// without the box taking a line; `alwaysOpen` (the review) keeps it shown.
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const RED = { h: true, d: true };
@@ -20,17 +19,26 @@ function MiniCard({ card }) {
   );
 }
 
-export default function SpotHistory({ log, alwaysOpen = false, className = '' }) {
-  const [open, setOpen] = useState(false);
+// The pill that opens the folded box on short screens (hidden on tall ones).
+export function SpotHistoryToggle({ log, open, onToggle }) {
+  if (!log?.midHand) return null;
+  return (
+    <button type="button" onClick={onToggle} data-testid="spot-history-toggle" aria-expanded={open}
+      className="spot-history-pill items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2 py-[1px] text-[10px] font-semibold text-gray-300">
+      How it got here {open ? '▴' : '▾'}
+    </button>
+  );
+}
+
+export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = false, className = '' }) {
   if (!log?.midHand) return null;
   return (
     <div data-testid="spot-history"
       className={`spot-history ${open || alwaysOpen ? 'open' : ''} ${alwaysOpen ? 'always' : ''} rounded-lg bg-black/25 border border-white/10 px-2 py-1.5 ${className}`}>
-      <button type="button" onClick={() => setOpen(o => !o)} disabled={alwaysOpen}
-        data-testid="spot-history-toggle" aria-expanded={open || alwaysOpen}
+      <button type="button" onClick={onToggle} disabled={alwaysOpen || !onToggle} data-testid="spot-history-head"
         className="spot-history-head w-full flex items-center justify-between text-[10px] uppercase tracking-widest text-gray-400 font-semibold">
         <span>How the hand got here</span>
-        <span className="spot-history-chevron text-gray-500 normal-case tracking-normal">{open ? 'Hide ▴' : 'Show ▾'}</span>
+        <span className="spot-history-chevron text-gray-500 normal-case tracking-normal">Hide ▴</span>
       </button>
       <div className="spot-history-body mt-1 space-y-1">
         {log.streets.map(s => (

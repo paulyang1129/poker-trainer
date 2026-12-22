@@ -184,10 +184,10 @@ test('TS-09 · a mid-hand spot shows how the hand got here, street by street', a
   await open(page, 'rv-bluff-catch#0');
   await page.locator('[data-testid="deal-situation"]').click();
   const hist = page.locator('[data-testid="situation-banner"] [data-testid="spot-history"]');
+  // 1280x720 is a short screen: the box stays folded until the pill beside the stack badge is tapped.
+  await expect(hist).toBeHidden();
+  await page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]').click();
   await expect(hist).toBeVisible();
-  // 1280x720 is a short screen: the rows fold away until the header is tapped.
-  await expect(hist.locator('[data-testid="spot-history-street"]').first()).toBeHidden();
-  await hist.locator('[data-testid="spot-history-toggle"]').click();
   const streets = hist.locator('[data-testid="spot-history-street"]');
   await expect(streets).toHaveCount(4);
   await expect(streets.nth(0)).toContainText('Button opens to 2.5 BB');
@@ -227,6 +227,7 @@ test('TS-10 · no history box for an unopened spot; a tall screen shows it witho
   await page.locator('[data-testid="deal-situation"]').click();
   const hist = page.locator('[data-testid="spot-history"]');
   await expect(hist.locator('[data-testid="spot-history-street"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history-toggle"]')).toBeHidden();
   await expect(hist).toContainText('You open to 2.5 BB');
   await expect(hist).toContainText('Big blind 3-bets to 9 BB');
   await expect(hist.locator('[data-testid="spot-history-now"]')).toHaveText('Your decision: pot 11.5 BB, 6.5 BB to call');

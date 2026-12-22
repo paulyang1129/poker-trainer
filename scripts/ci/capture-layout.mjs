@@ -217,8 +217,7 @@ async function trainerHistory(vp) {
     await check(page, label, 'trainer', '[data-testid="opp-seat"]', '[data-testid^="bet-chip-"]');
     await shot(page, `${label}.png`);
     const toggle = page.locator('[data-testid="spot-history-toggle"]');
-    const body = page.locator('[data-testid="spot-history-street"]').first();
-    if (!(await body.isVisible())) {
+    if (await toggle.isVisible()) {
       await toggle.click();
       await page.waitForTimeout(200);
       await shot(page, `${label}-open.png`);

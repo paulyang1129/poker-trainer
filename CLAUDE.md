@@ -220,8 +220,8 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - A mid-hand spot (anything after the blinds in its `script`) shows "How the hand got here" (`SpotHistory.jsx`, built by
   `engine/spotHistory.js` from the same script as the table): one row per street with the board cards that came, the pot at
   the street's start and every action with positions and sizes in big blinds ("Big blind 3-bets to 9 BB", "Button bets
-  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (folded behind its header below
-  860px tall, a tap opens it) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
+  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (below 860px tall it stays folded away
+  and a "How it got here" pill beside the stack badge opens it, so it takes no line) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
   their hand ("Opponent's hand · after your fold").
