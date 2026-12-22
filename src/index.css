@@ -383,6 +383,11 @@ body {
 @media (max-width: 639px) {
   .card-picker { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
 }
+/* Odds tab: on screens too short for a sticky picker (phones held sideways)
+   the picker sits after the pot odds and scrolls with the page. */
+@media (max-height: 500px) {
+  .card-picker.picker-flow { position: static; }
+}
 
 /* Respect the phone's Reduce Motion setting: animations and transitions
    finish at once (their end events still fire, so game flow is unchanged). */

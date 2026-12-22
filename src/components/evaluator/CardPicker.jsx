@@ -11,17 +11,20 @@ const RANK_NAME   = { A: 'Ace', K: 'King', Q: 'Queen', J: 'Jack', T: '10' };
 // Ranks displayed high-to-low (A … 2)
 const RANKS_DESC = [...RANKS].reverse();
 
-export default function CardPicker({ usedCards, onCardSelect, activeSlot, prompt }) {
+// doneText: what to say when no slot is picked (the Evaluator: all seven cards are in).
+// className: extra classes (the Odds tab lets the picker scroll on short screens).
+export default function CardPicker({ usedCards, onCardSelect, activeSlot, prompt,
+  doneText = 'All seven cards are in. Tap a card on the table to change it.', className = '' }) {
   const usedSet = new Set(usedCards.filter(Boolean).map(c => `${c.rank}${c.suit}`));
 
   return (
     <div
       data-testid="card-picker"
-      className="card-picker sticky z-30 -mx-3 px-2 pt-2 rounded-t-2xl border-t border-white/10"
+      className={`card-picker sticky z-30 -mx-3 px-2 pt-2 rounded-t-2xl border-t border-white/10 ${className}`}
       style={{ background: '#121216' }}
     >
       <p className="text-center text-xs pb-2" style={{ color: activeSlot ? '#f5c518' : '#9ca3af' }} aria-live="polite">
-        {activeSlot ? prompt : 'All seven cards are in. Tap a card on the table to change it.'}
+        {activeSlot ? prompt : doneText}
       </p>
       <div className="space-y-1" role="group" aria-label="Card picker">
         {SUITS.map(suit => (
