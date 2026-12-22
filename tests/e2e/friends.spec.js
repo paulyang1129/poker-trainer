@@ -224,7 +224,7 @@ test('FR-06 while it isn\'t your turn you can queue a move, as on the Bots table
   await expect(strip).toBeVisible();
   await expect(samScreen.getByTestId('action-call')).toBeDisabled();
   await expect(page.getByTestId('friends-screen').getByTestId('pre-action-buttons')).toHaveCount(0);
-  await strip.getByRole('button', { name: /Call 500/ }).click();
+  await strip.getByRole('button', { name: /Call \$500/ }).click();
   await expect(strip).toContainText('AUTO ✓');
   // Paul calls; Sam's queued call plays by itself and the turn goes to Jo.
   await page.getByTestId('friends-screen').getByTestId('action-call').click();
