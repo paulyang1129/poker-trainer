@@ -73,6 +73,15 @@ PA-07/PA-08, HH-04/HH-07, and the project-split fix in `eb1dd29` — predate pow
 checking. Don't cite them as confirmed pre-existing flakiness; the underlying runs may have
 been on battery.
 
+## Deploys (Vercel Hobby: 100 deployments a day)
+- Only `main` deploys on its own (to production). Other branches and pull requests get **no** Vercel preview
+  (`vercel.json` → `git.deploymentEnabled`), because previews of every push used up the daily limit and blocked production.
+- Tests don't need a preview: GitHub Actions runs unit tests, the build and Playwright against a local server.
+- Need a preview to look at on a phone (e.g. a Friends table across devices)? Push the branch to a `preview/` name once:
+  `git push origin HEAD:preview/<short-name>` and delete it afterwards (`git push origin :preview/<short-name>`).
+  Each push there is one deployment, so push it when you want to look, not on every commit.
+- Squash-merge PRs so each merge is one production deployment.
+
 ## File Structure
 
 ```
