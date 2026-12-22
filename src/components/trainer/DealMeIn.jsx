@@ -287,6 +287,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [dealKey, setDealKey]                     = useState(0);
   const [playerBetAnim, setPlayerBetAnim]         = useState(null);
   const [oppBetAnim, setOppBetAnim]               = useState(null);
+  // The opponent's opening bet on a new street is in the state at once (so the
+  // buttons offer the call), but its chips fly in only after the sweep: until
+  // then its pile stays hidden, or it showed on the felt and then flew in again.
+  const [oppBetPending, setOppBetPending]         = useState(false);
   const [potWinAnim, setPotWinAnim]     = useState(null);
   const [outgoingBets, setOutgoingBets] = useState(null);
   // When player is BB, they act first on every post-flop street.
@@ -381,6 +385,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // Cancel any in-flight bet animations — fold ends the hand immediately.
     setOppBetAnim(null);
     setPlayerBetAnim(null);
+    setOppBetPending(false);
     setHandEndPhase(phase);
     let outcome, finalP = pChips, finalO = oChips;
 
@@ -538,7 +543,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         nextO   = oChips - betAmt;
         nextOSB = betAmt;
         nextPot = currentPot + betAmt;
-        setTimeout(() => triggerOppBet(betAmt), 620);
+        const handId = handIdRef.current;
+        setOppBetPending(true);
+        setTimeout(() => {
+          if (handIdRef.current !== handId) return;
+          setOppBetPending(false);
+          // The hand may have ended meanwhile (a fold): no bet may fly in after that.
+          if (finishedIdRef.current === handId) return;
+          triggerOppBet(betAmt);
+        }, 620);
       }
 
       setPlayerChips(pChips);
@@ -619,6 +632,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setChipDelta(0);
     setDecisions([]);
     setOutgoingBets(null);
+    setOppBetPending(false);
     setPlayerActedFirst(false);
     setIsOppThinking(false);
     setShowingOutcome(false);
@@ -980,7 +994,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             flight, so the static pile never coexists with either (matches BotPractice's
             guard; DealMeIn's setOppSB can already reflect the new total, via handleRaise,
             in the same render the bet-fly starts). */}
-        {oppSB > 0 && !oppBetAnim && !outgoingBets && (
+        {oppSB > 0 && !oppBetAnim && !oppBetPending && !outgoingBets && (
           // Label beside the chips: with the label underneath, a tall stack's amount
           // ended up under the community cards (top: 44) and couldn't be read.
           <div data-testid="bet-chip-opp" className="absolute left-1/2 -translate-x-1/2" style={{ top: 10 }}>
