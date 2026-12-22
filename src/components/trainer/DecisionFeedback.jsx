@@ -1,6 +1,6 @@
 // Inline per-decision rating badge + collapsible GTO range grid.
 import RangeGrid from './RangeGrid';
-import SizingTip from '../shared/SizingTip';
+import DecisionAdvice from '../shared/DecisionAdvice';
 
 const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise' };
 const STREET_LABEL = { preflop: 'Pre-Flop', flop: 'Flop', turn: 'Turn', river: 'River' };
@@ -12,7 +12,7 @@ function fmtEV(evDelta) {
 
 export default function DecisionFeedback({ decision }) {
   if (!decision) return null;
-  const { street, action, evDelta, rating, shortFeedback, holeCards, position, facingBet, board, sizing } = decision;
+  const { street, action, evDelta, rating, shortFeedback, holeCards, position, facingBet, board, sizing, isCorrect, correctActions } = decision;
   if (evDelta === undefined || !rating) return null;
 
   return (
@@ -38,10 +38,15 @@ export default function DecisionFeedback({ decision }) {
             </span>
           </div>
         </div>
-        {shortFeedback && (
-          <p className="text-[11px] text-gray-400 leading-snug">{shortFeedback}</p>
-        )}
-        <SizingTip sizing={sizing} />
+        <DecisionAdvice
+          street={street}
+          isCorrect={isCorrect}
+          correctActions={correctActions}
+          facingBet={!!facingBet}
+          why={shortFeedback}
+          sizing={sizing}
+          className="pt-1"
+        />
       </div>
 
       {/* GTO Range Grid */}

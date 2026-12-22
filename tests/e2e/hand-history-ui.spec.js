@@ -7,7 +7,7 @@
  *   UI-04: Empty state and clear-history flow
  *   UI-05: Mobile 380px layout
  *   UI-06: Live-refresh — new hand appears in open panel without close/reopen
- *   UI-07: Bet-sizing suggestion in the review, with a verdict on the player's size
+ *   UI-07: Bet-sizing suggestion in the review, open without a tap, with a verdict on the player's size
  */
 import { test, expect } from '@playwright/test';
 
@@ -481,7 +481,8 @@ test('UI-07 · review shows a bet-sizing suggestion and judges the player size',
   await expect(detail).toBeVisible({ timeout: 5_000 });
   await expect(detail).toContainText('Hand #1');
 
-  await detail.locator('[data-testid="grade-badge"]').first().click();
+  // The advice is open without a tap: best play with its size, then the size verdict.
+  await expect(detail.locator('[data-testid="advice-best"]').first()).toContainText(/Raise to \$\d|All in/);
   const tip = detail.locator('[data-testid="sizing-tip"]').first();
   await expect(tip).toBeVisible({ timeout: 3_000 });
   const tipText = await tip.textContent();
