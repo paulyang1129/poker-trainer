@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- TEMPORARY test page for PR 11 (several players in one browser). Remove before merge. -->
+<html><head><meta charset="utf-8"><title>Friends lab</title>
+<style>
+  body { background:#111; color:#eee; font:14px system-ui; margin:8px; }
+  #bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
+  #grid { display:flex; flex-wrap:wrap; gap:8px; }
+  iframe { width:380px; height:1000px; border:1px solid #444; background:#000; }
+  .wide { width:600px; }
+  button, input { font:inherit; padding:4px 8px; }
+</style></head>
+<body>
+<div id="bar">
+  Players <input id="n" value="9" size="2">
+  <button id="load">Load</button>
+  <button id="seat">Seat all guests</button>
+  <button id="play">Check/call one step</button>
+  <button id="auto">Auto play on/off</button>
+  <span id="log"></span>
+</div>
+<div id="grid"></div>
+<script>
+const grid = document.getElementById('grid'), log = (t) => document.getElementById('log').textContent = t;
+const frames = () => [...grid.querySelectorAll('iframe')];
+const doc = (f) => f.contentDocument;
+const q = (f, id) => doc(f)?.querySelector(`[data-testid="${id}"]`);
+const NAMES = ['Paul','Sam','Jo','Ana','Ben','Cy','Dee','Eli','Fay'];
+function setVal(el, v) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.getElementById('load').onclick = () => {
+  grid.innerHTML = '';
+  const n = Number(document.getElementById('n').value) || 3;
+  for (let i = 0; i < n; i++) {
+    const f = document.createElement('iframe');
+    f.src = `/?player=lab${i}`;
+    if (i === 0) f.className = 'wide';
+    grid.appendChild(f);
+  }
+};
+async function wait(fn, ms = 8000) { const t = Date.now(); while (Date.now() - t < ms) { const r = fn(); if (r) return r; await new Promise(r => setTimeout(r, 100)); } return null; }
+function friendsTab(f) { const b = [...doc(f).querySelectorAll('button')].find(b => b.textContent.trim() === 'Friends'); b?.click(); }
+document.getElementById('seat').onclick = async () => {
+  const fs = frames(); const code = q(fs[0], 'friends-table-code')?.textContent.trim();
+  if (!code) return log('Host a table in the first frame first.');
+  for (let i = 1; i < fs.length; i++) {
+    const f = fs[i];
+    friendsTab(f);
+    const name = await wait(() => q(f, 'friends-name')); if (!name) { log(`frame ${i}: no lobby`); continue; }
+    setVal(name, NAMES[i] || `P${i}`); setVal(q(f, 'friends-join-code'), code);
+    await new Promise(r => setTimeout(r, 100));
+    q(f, 'friends-join-btn').click();
+    const sit = await wait(() => doc(f).querySelector('[data-testid^="friends-sit-"]'));
+    if (!sit) { log(`frame ${i}: no seat`); continue; }
+    sit.click();
+    await wait(() => q(f, 'friends-my-cards') || doc(f).querySelector('[data-testid^="friends-seat-"] p')?.textContent.includes('(you)'), 3000);
+    log(`seated ${i}`);
+  }
+  log('all seated');
+};
+function step() {
+  for (const f of frames()) {
+    const b = q(f, 'friends-check') || q(f, 'friends-call');
+    if (b) { b.click(); return true; }
+  }
+  return false;
+}
+document.getElementById('play').onclick = () => log(step() ? 'acted' : 'nobody to act');
+let timer = null;
+document.getElementById('auto').onclick = () => { if (timer) { clearInterval(timer); timer = null; log('auto off'); } else { timer = setInterval(step, 700); log('auto on'); } };
+</script>
+</body></html>
