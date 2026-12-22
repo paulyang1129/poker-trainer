@@ -24,9 +24,10 @@ function shuffled(rng) {
 /**
  * players: [{ style, level?, chips?, scripted? }] (level: a botLevels.js id, for a blended bot at that level). scripted(sit) → action overrides the
  * brain (used for "the human" in adaptation tests).
+ * blindsFor(h) → { sb, bb } sets each hand's blinds (rising blinds for a Sit & Go); 500/1,000 by default.
  * Returns { problems, perPlayer, reads, handsPlayed }.
  */
-export function simulate({ players, hands = 500, seed = 1, iterations = 90, startChips = 100 * BB, rebuy = true, onHand } = {}) {
+export function simulate({ players, hands = 500, seed = 1, iterations = 90, startChips = 100 * BB, rebuy = true, onHand, blindsFor = null } = {}) {
   const rng = seededRng(seed);
   const bots = players.map((p, i) => ({
     id: p.id ?? `p${i}`, name: p.id ?? `P${i}`, style: p.style,
@@ -40,6 +41,7 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
   let bank = bots.reduce((s, b) => s + b.chips, 0);
 
   for (let h = 0; h < hands; h++) {
+    const { sb: SBh, bb: BBh } = blindsFor ? blindsFor(h) : { sb: SB, bb: BB };
     // Re-buy busted players so the table stays full.
     for (const b of bots) if (b.chips <= 0 && rebuy) { b.chips = startChips; b.rebuys++; bank += startChips; }
     const live = bots.map((b, i) => i).filter(i => bots[i].chips > 0);
@@ -71,7 +73,7 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
       bots[i].chips -= a; bots[i].streetBet += a; bots[i].invested += a;
       history.push({ street: 'preflop', id: bots[i].id, action: 'post', total: bots[i].streetBet });
     };
-    post(sbIdx, SB); post(bbIdx, BB);
+    post(sbIdx, SBh); post(bbIdx, BBh);
     let pot = bots.reduce((s, b) => s + b.streetBet, 0);
 
     // Seats for runBotTurns: seat 0 = an absent hero, seat k = bots[k-1].
@@ -99,9 +101,9 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
       let tableBetNow = tableBet0;
       const decide = (bot, botIdx, { tableBet, toCall, pot: potNow, raiseCount }) => {
         const sit = {
-          street, hole: bot.holeCards, board: vis, bigBlind: BB, pot: potNow,
+          street, hole: bot.holeCards, board: vis, bigBlind: BBh, pot: potNow,
           tableBet, streetBet: bot.streetBet, stack: bot.chips,
-          minRaiseTo: Math.max(BB, tableBet * 2), raiseCount,
+          minRaiseTo: Math.max(BBh, tableBet * 2), raiseCount,
           position: bot.position, numPlayers: n, selfId: bot.id,
           opponents: bots.filter((o, j) => j !== botIdx && !o.folded && (o.chips > 0 || o.streetBet > 0 || o.invested > 0))
             .map(o => ({ id: o.id, stack: o.chips, streetBet: o.streetBet, position: o.position, folded: o.folded })),
@@ -160,10 +162,10 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
       const net = b.chips - stackBefore[b.id];
       b.net += net;
       const lostAsFavorite = net < 0 && showdown.length && contenders.includes(b) && bigHand(b.holeCards, board);
-      b.brain = brainAfterHand(b.brain, { net, stackBefore: stackBefore[b.id], bigBlind: BB, lostAsFavorite });
+      b.brain = brainAfterHand(b.brain, { net, stackBefore: stackBefore[b.id], bigBlind: BBh, lostAsFavorite });
       b.tiltMax = Math.max(b.tiltMax, b.brain.mood.tilt);
     }
-    onHand?.({ h, bots, history, board, win });
+    onHand?.({ h, bots, history, board, win, stackBefore });
     dealer = (dealer + 1) % bots.length;
   }
   return { problems, bots, reads };
