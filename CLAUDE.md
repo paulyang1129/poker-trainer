@@ -32,10 +32,12 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 set-up spots: Mix / Preflop / Flop / Turn / River), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Buy-in 100 to 250 BB of the level (min 100K, 500K, 2M, 10M, 50M; max 250K, 1.25M, 5M, 25M, 125M; no max in automated browsers unless the `buyInCap` test override is set); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
+| Chip shop | Header + Chips opens the chip shop (`components/shop/ChipShop.jsx`, rules in `engine/chipShop.js`): free play-money packages, one per lower level's buy-in (100K every hour, 500K every 4 hours, 2M every day; claim times saved by `platform/storage.js`) and a chip-code box. No free refill, and the profile has no Reset progress: a busted bank waits for the next package. A valid code opens an amount box that adds any amount up to 1T. The code is checked against a salted PBKDF2 hash in `platform/chipCode.js` (the code itself is not in the repo); tests swap in their own with the `chipCode` test override. No real payments anywhere |
+| Player stats (profile) | The profile menu shows lifetime stats from every hand you play, with All / Trainer / Bots / Friends tabs: hands, hands won %, net in big blinds, plays hands (VPIP), raises preflop (PFR), aggression (bets+raises out of bets, raises and calls), sees the flop, showdowns won, biggest win, Trainer grade, and a play style word after 20 hands. Rules and per-table hand summaries in `engine/playerStats.js` (a Trainer spot's set-up action doesn't count as yours); saved by `platform/storage.js` (`recordPlayerHand`, key `poker-trainer-player-stats`) with no reset; drawn by `components/profile/ProfileStats.jsx`. Friends views carry the hand's public action log (`view.hand.log`) so every player's browser can count its own hands |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -119,6 +121,7 @@ src/
 │   ├── botLevels.js        # Bots table difficulty levels: blinds, min buy-in, bot mix and trait shifts
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
+│   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
@@ -132,15 +135,19 @@ src/
 │   ├── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
 │   └── friendNet.js        # Friends-table transports: Supabase Realtime (real) and BroadcastChannel (?net=local, tests)
 │
-├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables),
+├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables:
+│                           #   fits the screen's width and height, picks seat styles top/side/row/mini),
 │                           # botSeats.js (Bots table seat/chip styles), chipFlight.js, winMoment.js, theme.js
 │
 └── components/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
     ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + SituationPicker, TrainerBadges, Scorecard, StatsPanel, RangeGrid...
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), LevelPicker.jsx, HandHistoryPanel
+    ├── profile/            # ProfileStats.jsx (lifetime stats in the profile menu)
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
+                            # useTableFit.js: the room a table has on screen (useTableRoom) and phones held
+                            # sideways (useSideLayout: the table on the left, your seat and buttons in a column)
 
 tests/
 ├── unit/                   # Node scripts (npm run test:unit); each *.test.mjs exits non-zero on failure
@@ -169,6 +176,11 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 
 ### Styling
 - Tailwind utility classes inline in JSX
+- Tables fit the screen both ways up: Bots and Friends size the table and seats to the room left on
+  screen (fitSeatLayout + useTableRoom); short screens get a one-row hero seat and shorter action
+  buttons (index.css, max-height 780px); phones held sideways (landscape, max-height 500px) put
+  your seat and the buttons beside the table (.table-screen-side). scripts/ci/capture-layout.mjs
+  checks every table at phone sizes upright and sideways, tablet and desktop.
 - `index.css` for design tokens (CSS custom properties), keyframe animations, and custom scrollbar styles
 - Inline `style={{}}` only for dynamic values (e.g., percentage widths)
 - No CSS modules
@@ -184,6 +196,14 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 ### Practice situations (Trainer)
 - Templates live in `engine/situations.js`: each has a group, story, hero position, stack depth, the action so far
   (`script`, in big blinds), an opponent range and variants (hero cards, board, best play, size, why).
+- Stack depth is part of the spot: a template can list `otherDepths` (the same spot at 3–200 big blinds, each with its own
+  story, script, range and variants), so the same hand can have a different answer short and deep (king-seven calls a
+  10 BB shove but folds to a tight 25 BB one). Templates are normalized at load: `depths` lists every depth, `variants`
+  is one flat list with the template's own variants first (each has `depth`), `spotOf(sit, v)` gives the spot at that
+  depth. A deal picks the depth first, then a variant. `oppStackBB` lets the two stacks differ.
+- The start screen has a stack filter (Any / Short ≤ 25 BB / Deep 100+ BB, saved pref `poker-trainer-situation-stack`);
+  the banner and the review show a `StackBadge` with the depth. Raising is locked while the opponent is all in.
+- e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.

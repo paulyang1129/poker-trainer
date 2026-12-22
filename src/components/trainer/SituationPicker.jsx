@@ -1,6 +1,6 @@
 // The Trainer's choice of practice situations: Mix or one street, with how well
 // you've done in each, and the spots the chosen set deals from.
-import { SITUATION_GROUPS, situationsInGroup } from '../../engine/situations.js';
+import { SITUATION_GROUPS, STACK_FILTERS, situationsInGroup } from '../../engine/situations.js';
 
 function record(stats, group) {
   let played = 0, correct = 0;
@@ -11,8 +11,12 @@ function record(stats, group) {
   return { played, correct };
 }
 
-export default function SituationPicker({ group, onGroup, stats = {} }) {
-  const spots = situationsInGroup(group);
+const depthOk = (d, stack) => !STACK_FILTERS.find(f => f.id === stack)?.test || STACK_FILTERS.find(f => f.id === stack).test(d.effBB);
+
+export default function SituationPicker({ group, onGroup, stack = 'any', onStack, stats = {} }) {
+  const fitting = situationsInGroup(group, stack);
+  // A street with no spot at this depth (no short-stack river spots) deals its usual spots.
+  const spots = fitting.length ? fitting : situationsInGroup(group);
   return (
     <div className="space-y-2">
       <div role="group" aria-label="Situation type" className="grid grid-cols-5 gap-1.5">
@@ -37,8 +41,33 @@ export default function SituationPicker({ group, onGroup, stats = {} }) {
           );
         })}
       </div>
+      {onStack && (
+        <div role="group" aria-label="Stack depth" className="grid grid-cols-3 gap-1.5">
+          {STACK_FILTERS.map(f => {
+            const on = f.id === stack;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                data-testid={`situation-stack-${f.id}`}
+                aria-pressed={on}
+                onClick={() => onStack(f.id)}
+                className={`rounded-lg px-1 py-1 border text-[11px] font-semibold transition-colors
+                  ${on ? 'bg-sky-500/15 border-sky-400/60 text-sky-200' : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'}`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!fitting.length && (
+        <p data-testid="situation-stack-note" className="text-[11px] text-amber-300/80 px-1">
+          No {stack === 'short' ? 'short-stack' : 'deep-stack'} spots on this street yet, so these deal at their usual depth.
+        </p>
+      )}
       <p data-testid="situation-list" className="text-[11px] leading-snug text-gray-500 px-1">
-        {spots.map(s => s.title).join(' · ')}
+        {spots.map(s => `${s.title} (${s.depths.filter(d => fitting.length ? depthOk(d, stack) : true).map(d => d.effBB).sort((x, y) => x - y).join('/')} BB)`).join(' · ')}
       </p>
     </div>
   );

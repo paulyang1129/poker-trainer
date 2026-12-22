@@ -53,7 +53,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
 
   return (
     <div data-testid="main-action-buttons" className="space-y-2">
-      <p className="text-center text-[10px] text-gray-600 uppercase tracking-widest">Your action</p>
+      <p className="action-label text-center text-[10px] text-gray-600 uppercase tracking-widest">Your action</p>
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {
           const btn = BTN[id];
@@ -67,7 +67,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
               data-testid={`action-${id}`}
               onClick={() => !isDisabled && onAction(id)}
               disabled={isDisabled}
-              className={`rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
+              className={`action-btn rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
                 transition-all duration-150 active:scale-95 active:brightness-90
                 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer
                 ${btn.hoverCls}`}

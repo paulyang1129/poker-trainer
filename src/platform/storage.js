@@ -1,6 +1,8 @@
 // All saved data lives here: session stats, the chip bank, hand history and
 // small preferences. Everything goes through localStorage today. A native build
 // can swap this one file for Capacitor Preferences without touching the screens.
+import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
+
 const KEY = 'poker-trainer-v1-stats';
 
 const defaults = () => ({
@@ -80,6 +82,17 @@ export function saveBotChips(player, source = 'other') {
   } catch {}
 }
 
+// ── Chip shop: when each free package was last claimed ───────────────────────
+const SHOP_KEY = 'poker-trainer-chip-shop';
+
+export function loadShopClaims() {
+  try { return JSON.parse(localStorage.getItem(SHOP_KEY))?.claims || {}; } catch { return {}; }
+}
+
+export function saveShopClaims(claims) {
+  try { localStorage.setItem(SHOP_KEY, JSON.stringify({ claims })); } catch {}
+}
+
 // ── Hand history (Bot Practice) ──────────────────────────────────────────────
 // Records are built by src/engine/handHistory.js.
 
@@ -149,4 +162,25 @@ export function recordDrill(id, correct) {
 export function resetDrillStats() {
   try { localStorage.removeItem(DRILL_KEY); } catch {}
   return {};
+}
+
+// ── Lifetime player stats (the profile) ──────────────────────────────────────
+// Every hand you play at the Trainer, the Bots table or a Friends table adds to
+// these (rules in engine/playerStats.js). There is deliberately no reset.
+const PLAYER_STATS_KEY = 'poker-trainer-player-stats';
+
+export function loadPlayerStats() {
+  try { return normalizePlayerStats(JSON.parse(localStorage.getItem(PLAYER_STATS_KEY))); } catch { return emptyPlayerStats(); }
+}
+
+// mode: 'trainer' | 'bots' | 'friends'; summary from engine/playerStats.js;
+// graded: { decisions, good } for graded hands (Trainer).
+export function recordPlayerHand(mode, summary, graded = null) {
+  if (!summary) return loadPlayerStats();
+  const next = addHand(loadPlayerStats(), mode, summary, graded);
+  try {
+    localStorage.setItem(PLAYER_STATS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('poker-player-stats-changed'));
+  } catch {}
+  return next;
 }

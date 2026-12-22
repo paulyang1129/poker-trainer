@@ -6,8 +6,11 @@ import DealMeIn from './components/trainer/DealMeIn';
 import { PLAYER_AVATARS, SeatAvatar } from './components/shared/PlayerAvatars';
 import BotPractice from './components/botpractice/BotPractice';
 import FriendsTable from './components/friends/FriendsTable';
+import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
-import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref } from './platform/storage';
+import ProfileStats from './components/profile/ProfileStats';
+import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
+import { claimPackage } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -48,6 +51,8 @@ function fmtGC(n) {
 
 // 1,014,000 -> "1.01M", 25,500 -> "25.5K" — header balance on narrow screens.
 function compactChips(n) {
+  if (n >= 1e12)      return `${+(n / 1e12).toFixed(2)}T`;
+  if (n >= 1e9)       return `${+(n / 1e9).toFixed(2)}B`;
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(2)}M`;
   if (n >= 10_000)    return `${+(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString();
@@ -175,7 +180,6 @@ export default function App() {
   const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileStats, setProfileStats] = useState(() => loadStats());
   const profileRef = useRef(null);
 
   useEffect(() => {
@@ -186,7 +190,6 @@ export default function App() {
 
   useEffect(() => {
     if (!profileOpen) return;
-    setProfileStats(loadStats());
     const handler = (e) => {
       if (profileRef.current && !profileRef.current.contains(e.target)) {
         setProfileOpen(false);
@@ -240,24 +243,29 @@ export default function App() {
 
   const dealMeInRef = useRef(null);
 
-  const handleAddChips = () => {
-    const next = Math.max(headerChips, 1_000_000);
-    saveBotChips(next, 'header');
+  // + Chips opens the chip shop (free play-money packages and chip codes).
+  // Every change reads the saved bank first, so chips won at an open table count.
+  const [shopOpen, setShopOpen] = useState(false);
+  const [shopClaims, setShopClaims] = useState(() => loadShopClaims());
+  const setBank = (next) => {
+    saveBotChips(next, 'shop');
     setHeaderChips(next);
   };
-
-  const handleResetProgress = () => {
-    resetStats();
-    setProfileStats(loadStats());
-    saveBotChips(1_000_000, 'reset');
-    setHeaderChips(1_000_000);
-    dealMeInRef.current?.reset();
+  const handleAddChips = () => {
+    setHeaderChips(loadBotChips().player);
+    setShopClaims(loadShopClaims());
+    setShopOpen(true);
   };
+  const handleClaimPackage = (pkg) => {
+    const done = claimPackage(loadBotChips().player, pkg, loadShopClaims(), Date.now());
+    if (!done) return;
+    saveShopClaims(done.claims);
+    setShopClaims(done.claims);
+    setBank(done.bank);
+  };
+  const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
 
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
-  const accuracy = profileStats.totalDecisions > 0
-    ? Math.round((profileStats.correctDecisions / profileStats.totalDecisions) * 100)
-    : 0;
 
   return (
     <div className="min-h-screen text-white" style={{ background: '#0d0d0f' }}>
@@ -271,7 +279,7 @@ export default function App() {
           backdropFilter: 'blur(12px)',
         }}
       >
-        <div className="max-w-xl mx-auto px-3 py-2 flex items-center gap-2">
+        <div className="app-header-inner max-w-xl mx-auto px-3 py-2 flex items-center gap-2">
 
           {/* Left: logo mark */}
           <div
@@ -359,6 +367,7 @@ export default function App() {
 
             {/* Get Chips — compact label on narrow screens */}
             <button
+              data-testid="add-chips"
               onClick={handleAddChips}
               className="font-bold rounded transition-all duration-150 active:scale-95 whitespace-nowrap"
               style={{
@@ -430,7 +439,8 @@ export default function App() {
                     <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
                       Choose Avatar
                     </p>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 6 }}>
+                    {/* 8 avatars of 32px with 4px gaps fit the menu's 288px inside width (6px gaps overflowed it). */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
                       {PLAYER_AVATARS.map(av => (
                         <button
                           key={av.id}
@@ -451,21 +461,8 @@ export default function App() {
                   {/* Divider */}
                   <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
 
-                  {/* Stats row */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '12px 16px' }}>
-                    <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
-                      <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Trainer hands
-                      </div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>{profileStats.totalHands}</div>
-                    </div>
-                    <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
-                      <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Trainer accuracy
-                      </div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981' }}>{accuracy}%</div>
-                    </div>
-                  </div>
+                  {/* Lifetime stats: hands, win rate, play style (every table) */}
+                  <ProfileStats />
 
                   {/* Chip count */}
                   <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>
@@ -482,31 +479,23 @@ export default function App() {
                       </span>
                     </div>
                   </div>
-
-                  {/* Divider */}
-                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-
-                  {/* Action buttons */}
-                  <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {/* Adding chips lives in one place: the + Chips button in the top bar. */}
-                    <button
-                      onClick={handleResetProgress}
-                      style={{
-                        background: 'transparent', color: '#888',
-                        border: '1px solid #2a2a32', borderRadius: 8,
-                        padding: '10px 0', fontWeight: 600, fontSize: 13,
-                        cursor: 'pointer', width: '100%',
-                      }}
-                    >
-                      Reset Progress
-                    </button>
-                  </div>
                 </div>
               )}
             </div>
           </div>
         </div>
       </header>
+
+      {/* Outside the header: its backdrop blur would trap a fixed-position sheet. */}
+      {shopOpen && (
+        <ChipShop
+          bank={headerChips}
+          claims={shopClaims}
+          onClaim={handleClaimPackage}
+          onCodeGrant={handleCodeGrant}
+          onClose={() => setShopOpen(false)}
+        />
+      )}
 
       {/* Tab content */}
       <main className="app-main max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">

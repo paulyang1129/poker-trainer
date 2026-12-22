@@ -19,11 +19,13 @@ import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
-import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref } from '../../platform/storage';
+import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand } from '../../platform/storage';
+import { summarizeHand } from '../../engine/playerStats.js';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
-  gradeSituationDecision, bbText,
+  gradeSituationDecision, bbText, depthInfo,
 } from '../../engine/situations.js';
+import StackBadge from './StackBadge';
 import { testOverrides } from '../../engine/testOverrides.js';
 import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
@@ -32,6 +34,12 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
+import { useSideLayout } from '../shared/useTableFit';
+
+// Your bet pile sits this far left of the table's centre: centred, a tall pile
+// (a big bet, postflop) ran into the pot pill above it.
+const PLAYER_BET_X = -84;
+const withDx = (o, dx) => (o ? { ...o, dx } : o);
 
 // The avatars moved to shared/PlayerAvatars.jsx. Re-exported here until the
 // friends screens switch their imports (they're being changed in another PR).
@@ -53,6 +61,8 @@ function toOppAct(a, checkAmount = 0) {
 
 function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
+  const side = useSideLayout(); // phone held sideways: buttons beside the table
+  const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
   const [stats, setStats]           = useState(() => loadStats());
@@ -71,6 +81,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const recentSpotsRef              = useRef([]);
   const [drillGroup, setDrillGroup] = useState(() => loadPref('poker-trainer-situation-group', 'mix'));
   const [drillStats, setDrillStats] = useState(() => loadDrillStats());
+  // Stack depth filter for the situations: 'any' | 'short' | 'deep' (STACK_FILTERS).
+  const [drillStack, setDrillStack] = useState(() => loadPref('poker-trainer-situation-stack', 'any'));
   const getOpp = () => (drillRef.current
     ? drillOppRef.current
     : (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND })));
@@ -123,6 +135,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       position: game?.position ?? null,
       // Situations have their own stacks: chips are conserved within one hand.
       drill: drill?.situation.id ?? null, hand: handIdRef.current,
+      handEndPhase,
     };
   });
 
@@ -174,7 +187,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       // The pot keeps showing this until the piles land, so it grows when they reach it.
       potBefore: cur?.potBefore ?? shownPotRef.current,
       // Measured from the piles still on screen, so each ghost lands on the pot.
-      playerToPot: offsetToPot('trainer', 'bet-chip-player') ?? offsetToPotFromEdge('trainer', 'bottom', 14),
+      // No pile on screen (its bet-fly is still landing): from where it lands,
+      // PLAYER_BET_X left of centre.
+      playerToPot: offsetToPot('trainer', 'bet-chip-player') ?? withDx(offsetToPotFromEdge('trainer', 'bottom', 14), -PLAYER_BET_X),
       oppToPot:    offsetToPot('trainer', 'bet-chip-opp')    ?? offsetToPotFromEdge('trainer', 'top', 10),
     }));
     // Clear only this collect: an older timer must not cut a newer one short.
@@ -195,7 +210,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setOppBetAnim(null);
     setPlayerBetAnim(null);
     setOppBetPending(false);
-    setHandEndPhase(phase);
+    // A fold ends the hand on the street it happened. A showdown uses the whole
+    // board: after an all-in run-out this closure still holds the street the
+    // chips went in on, so `phase` here would cut the review's board short.
+    setHandEndPhase(playerFolded || oppFolded ? phase : 'river');
     let outcome, finalP = pChips, finalO = oChips;
 
     if (playerFolded) {
@@ -242,6 +260,21 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
     if (spot) setDrillStats(recordDrill(spot.situation.id, !!allDecisions[0]?.isCorrect));
+    // Lifetime profile stats. A situation's set-up action wasn't your choice, so
+    // only what you did from your first decision on counts toward your play style.
+    try {
+      const shownDown = !playerFolded && !oppFolded;
+      recordPlayerHand('trainer', summarizeHand({
+        history: getOpp().history || [],
+        me: 'player',
+        net: delta,
+        bigBlind: BIG_BLIND,
+        boardCards: shownDown ? game.board.length : getBoardAtStreet(game.board, phase).length,
+        showdown: shownDown,
+        wonShowdown: outcome === 'win' || outcome === 'split',
+        countFrom: spot?.history?.length || 0,
+      }), { decisions: allDecisions.length, good: allDecisions.filter(x => x.isCorrect).length });
+    } catch {}
 
     // The bets on the felt slide into the pot whatever ended the hand. On a fold they
     // used to vanish at once and turn up in the pot without moving.
@@ -384,10 +417,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // set up from the spot, and the hand plays on from the player's decision.
   const dealSituationHand = () => {
     if (STREETS.includes(phase)) return;
-    const ov = testOverrides().trainerSituation; // 'spot-id' or 'spot-id#variant'
-    const [ovId, ovVariant] = ov ? String(ov).split('#') : [];
-    const sit = SITUATION_BY_ID[ovId] ?? pickSituation(drillGroup, recentSpotsRef.current);
-    const d = dealSituation(sit, { variantIndex: ovVariant !== undefined ? Number(ovVariant) : undefined });
+    // Test override: 'spot-id', 'spot-id#variant' or 'spot-id@depthBB'.
+    const ov = testOverrides().trainerSituation;
+    const [ovSpot, ovVariant] = ov ? String(ov).split('#') : [];
+    const [ovId, ovDepth] = ovSpot ? ovSpot.split('@') : [];
+    const sit = SITUATION_BY_ID[ovId] ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack);
+    const d = dealSituation(sit, {
+      variantIndex: ovVariant !== undefined ? Number(ovVariant) : undefined,
+      depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
+      stack: drillStack,
+    });
     if (!d) return;
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
@@ -399,7 +438,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       oppPosted: heroBTN ? BIG_BLIND : SMALL_BLIND, playerPosted: heroBTN ? SMALL_BLIND : BIG_BLIND });
     opp.setHistory(d.history);
     drillOppRef.current = opp;
-    oppStackRef.current = d.stackStart;
+    oppStackRef.current = d.oppStackStart ?? d.stackStart;
     drillRef.current = d;
     setDrill(d);
 
@@ -445,6 +484,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
+  const chooseStack = (st) => { setDrillStack(st); savePref('poker-trainer-situation-stack', st); };
 
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
@@ -689,7 +729,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             </p>
           </div>
 
-          <SituationPicker group={drillGroup} onGroup={chooseGroup} stats={drillStats} />
+          <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack} stats={drillStats} />
 
           <button
             data-testid="deal-situation"
@@ -731,6 +771,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             title: drill.situation.title,
             group: SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label,
             story: drill.situation.story,
+            depth: depthInfo(drill),
             result: bbText(chipDelta),
           } : null}
           onDone={drill ? finishSituations : null}
@@ -754,23 +795,26 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
   shownPotRef.current = potOnTable;
 
-  return (
-    <div className="space-y-3 pt-2">
-      {/* Position badge (the street shows in the progress dots below) */}
-      <div className="flex justify-between items-start gap-3 px-1">
-        {drill ? (
-          <div data-testid="situation-banner" className="min-w-0 text-left">
-            <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
-              {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
-            </p>
-            <p className="text-[11px] leading-snug text-gray-400 mt-0.5">{drill.situation.story}</p>
-          </div>
-        ) : <span />}
-        <span className="sr-only">{STREET_LABEL[phase]}</span>
-        <div className="shrink-0"><PositionBadge position={game.position} /></div>
+  // A practice situation's name, stack depth and story, above the table (beside
+  // it on a phone held sideways). Your position shows beside your name.
+  const banner = drill ? (
+    <div data-testid="situation-banner" className="min-w-0 text-left px-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
+          {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
+        </p>
+        <StackBadge depth={depthInfo(drill)} />
       </div>
+      {/* On short screens the story keeps to one line (index.css); a tap shows it all. */}
+      <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
+        className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
+    </div>
+  ) : null;
 
+  const oppSeat = (
+    <>
       {/* Opponent seat */}
+      <div data-testid="opp-seat" className="w-fit mx-auto">
       <PlayerSeat
         variant="opp"
         avatarEmoji={OPP_AVATAR.emoji}
@@ -785,12 +829,17 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             : oppAction && <OppActionBadge key={`${oppAction.action}-${oppAction.amount ?? 0}`} oppAction={oppAction} />
         }
       />
-
+      </div>
+    </>
+  );
+  const table = (
+    <>
       {/* Oval poker table */}
       <PokerTable
         // The pot empties as the winnings leave it: the pot-win chip carries it away.
         pot={potOnTable > 0 && !potWinAnim?.length ? potOnTable : 0}
         playerBetAnim={playerBetAnim}
+        playerBetX={PLAYER_BET_X}
         oppBetAnim={oppBetAnim}
         potWinAnim={potWinAnim}
       >
@@ -846,17 +895,18 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         )}
         {outgoingBets?.playerBet > 0 && (
           <div key={`out-${outgoingBets.id}-player`}
-               className="absolute left-1/2 -translate-x-1/2"
-               style={{ bottom: 14 }}>
-            <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: 0, dy: -60 })}>
+               className="absolute -translate-x-1/2"
+               style={{ bottom: 14, left: `calc(50% + ${PLAYER_BET_X}px)` }}>
+            <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: -PLAYER_BET_X, dy: -60 })}>
               <ChipStack amount={outgoingBets.playerBet} size="sm" />
             </div>
           </div>
         )}
 
-        {/* Player bet — mirrors opponent bet at bottom: 14; same suppression guard */}
+        {/* Player bet — at bottom: 14, left of centre (PLAYER_BET_X) so a tall pile
+            never runs into the pot; same suppression guard as the opponent's */}
         {playerSB > 0 && !playerBetAnim && !outgoingBets && (
-          <div data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
+          <div data-testid="bet-chip-player" className="absolute -translate-x-1/2" style={{ bottom: 14, left: `calc(50% + ${PLAYER_BET_X}px)` }}>
             <ChipStack amount={playerSB} size="sm" />
           </div>
         )}
@@ -864,7 +914,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         {/* No grey cover at the end of a hand: the table stays as it is while the
             pot goes to the winner and the review opens. */}
       </PokerTable>
-
+    </>
+  );
+  const heroSeat = (
+    <>
       {/* Player seat */}
       <PlayerSeat
         variant="hero"
@@ -877,11 +930,19 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         name={playerName || 'You'}
         label={heroLabel}
         chipFlash={chipFlash}
+        badge={<PositionBadge position={game.position} />}
       />
-
-      {/* Street progress */}
+    </>
+  );
+  const streetRow = (
+    <>
+      {/* Street progress (and the street's name for screen readers) */}
+      <span className="sr-only">{STREET_LABEL[phase]}</span>
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
-
+    </>
+  );
+  const actionBar = (
+    <>
       {/* Action buttons — sticky bottom bar so they stay under your thumb */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
       <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
@@ -900,6 +961,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           disabled={!!handOutcome || showingOutcome || isOppThinking}
           toCall={toCall}
           chipsIn={playerSB}
+          raiseLocked={oppChips <= 0}
         />
         {isOppThinking && !showingOutcome && (
           <PreActionButtons
@@ -914,6 +976,36 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         )}
       </div>
       </div>
+    </>
+  );
+
+  // Phones held sideways: the table on the left, your seat and buttons beside it.
+  // The opponent's seat sits up against the table's top rail there.
+  if (side) {
+    return (
+      <div className="table-screen-side pt-1">
+        <div>
+          <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
+          {table}
+        </div>
+        <div className="table-side">
+          {banner}
+          {heroSeat}
+          {streetRow}
+          {actionBar}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {banner}
+      {/* Up against the table's top rail, so the table and buttons fit short screens. */}
+      <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
+      {table}
+      {heroSeat}
+      {streetRow}
+      {actionBar}
     </div>
   );
 }

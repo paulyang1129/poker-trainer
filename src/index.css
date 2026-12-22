@@ -404,3 +404,133 @@ body {
 }
 .win-banner { transform: translateX(-50%); animation: win-banner-pop 0.4s var(--ease-out-soft) both; }
 @media (prefers-reduced-motion: reduce) { .win-banner { animation: none; } }
+
+/* ── Your own seat (PlayerSeat variant="hero") ──────────────────────────────
+   Stacked: avatar and cards, then chips, name and hand name underneath. On short
+   screens held upright it becomes one ~70px row: avatar over chips, the cards,
+   name over hand name, so the table and the buttons fit without scrolling. */
+.hero-seat {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas: "avatar cards" "chips chips" "name name" "label label";
+  column-gap: 12px;
+  row-gap: 4px;
+  justify-content: center;
+  justify-items: center;
+  align-items: center;
+}
+.hero-avatar { grid-area: avatar; }
+.hero-cards  { grid-area: cards; }
+.hero-chips  { grid-area: chips; }
+.hero-name   { grid-area: name; }
+.hero-label  { grid-area: label; }
+@media (max-height: 780px) and (orientation: portrait) {
+  .hero-seat {
+    grid-template-columns: auto auto auto;
+    grid-template-areas: "avatar cards name" "chips cards label";
+    column-gap: 10px;
+    row-gap: 2px;
+  }
+  .hero-avatar, .hero-name { align-self: end; }
+  .hero-chips, .hero-label { align-self: start; }
+  .hero-name, .hero-label  { justify-self: start; }
+}
+
+/* Action buttons: shorter, without the "Your action" line, on short screens. */
+@media (max-height: 780px) {
+  .action-label { display: none; }
+  .action-btn { padding-top: 10px; padding-bottom: 10px; gap: 2px; }
+}
+
+/* ── Phones held sideways (short landscape) ─────────────────────────────────
+   The table screens go side by side: the table on the left, and on the right a
+   column with the table's buttons (History, Stand Up...), your seat and the
+   action buttons. The screen is wider than the usual column, so it breaks out
+   of it, keeping clear of the notch. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-header-inner { padding-top: 4px; padding-bottom: 4px; }
+  .app-main { margin-top: 6px; padding-bottom: 8px; }
+  .table-screen-side {
+    --side-w: min(1100px, calc(100vw - 24px - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))));
+    width: var(--side-w);
+    margin-left: calc((100% - var(--side-w)) / 2);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 252px;
+    column-gap: 12px;
+    align-items: start;
+  }
+  .table-side {
+    position: sticky;
+    top: 46px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .table-side .action-bar {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .table-side .action-btn span { letter-spacing: 0.02em; }
+  /* The raise sheet is taller than the column: it opens over the right side of the screen. */
+  .table-side .raise-popup {
+    position: fixed;
+    top: auto;
+    left: auto;
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: 8px;
+    width: 320px;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    z-index: 60;
+    margin: 0;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  /* The buttons' entrance slides them (a transform), which would pin the fixed
+     raise sheet to them; beside the table they only glow. */
+  .table-side .action-ready { animation: action-glow-pulse 1.8s ease-in-out infinite; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  /* The table's own row of buttons, in the narrow column: two lines if need be. */
+  .table-side [data-testid="table-top-row"],
+  .table-side .friends-bar { flex-wrap: wrap; row-gap: 6px; }
+  .table-side [data-testid="table-top-row"] > div { margin-left: auto; }
+  .table-side .active-count { display: none; }
+  .table-side .friends-bar > button:first-child { flex-basis: 100%; }
+  .table-side .friends-bar > button:not(:first-child) { flex: 1; justify-content: center; }
+  .table-side .raise-popup { width: 268px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .table-side .street-indicator .w-16 { width: 46px; }
+  .table-side .street-indicator > div > span { margin: 0; }
+}
+
+/* Trainer on short screens: the practice situation's story keeps to one line until
+   tapped, and the street dots go without their names. */
+@media (max-height: 780px) {
+  .situation-story:not(.open) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .street-label { display: none; }
+}
+
+/* Sideways: the table bar's three buttons share the column, so they slim down. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .table-side .header-btn { padding-left: 6px; padding-right: 6px; font-size: 11px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Your seat beside the table: one ~70px row (avatar over chips, the cards, name
+     over hand name), as on short upright screens, so the action buttons fit. */
+  .table-side .hero-seat {
+    grid-template-columns: auto auto minmax(0, auto);
+    grid-template-areas: "avatar cards name" "chips cards label";
+    column-gap: 8px;
+    row-gap: 2px;
+  }
+  .table-side .hero-avatar, .table-side .hero-name { align-self: end; }
+  .table-side .hero-chips, .table-side .hero-label { align-self: start; }
+  .table-side .hero-name, .table-side .hero-label  { justify-self: start; }
+  .table-side .hero-name { flex-wrap: wrap; row-gap: 2px; }
+  /* The street shows on the board; the column keeps the Sit out and Pause links. */
+  .table-side [data-testid="friends-street"] { display: none; }
+}

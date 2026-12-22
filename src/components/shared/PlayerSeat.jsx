@@ -6,6 +6,11 @@
 //          'opp'   — single opponent row in DealMeIn (face-down sm cards beside avatar)
 //          'top'   — bot top-row in BotPractice (stacked column, sm cards)
 //          'side'  — bot side-column in BotPractice (compact, overlapping sm cards)
+//          'row'   — short seat: avatar, name and chips beside overlapped sm cards
+//                    (for short screens, phones held sideways)
+//          'mini'  — short and narrow: small avatar beside small cards, name and chips under
+//                    (crowded tables on short screens)
+// The sizes of top/side/row/mini are in src/ui/seatLayout.js (SEAT_SIZES): keep them in step.
 import Card from './Card';
 import { fmt } from '../../engine/constants';
 import { botAvatarStyle, HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
@@ -78,7 +83,7 @@ function ActingRing({ acting, children }) {
 // name: display label (empty = hide)
 // label: secondary label below name (e.g. hand name)
 // folded: dims the seat and shows FOLD badge
-// badge: extra React node rendered below chip amount (e.g. style badge)
+// badge: extra React node: below the chip amount (opp), beside the name (hero)
 // actionBadge: React node shown inline with avatar+cards row (opp variant)
 export default function PlayerSeat({
   variant = 'hero',
@@ -102,7 +107,7 @@ export default function PlayerSeat({
   lastAction = null, // what this seat did last on this street, e.g. "Call 2,000"
   showCards = true,  // false: a seat that isn't in this hand (Friends), no card backs
 }) {
-  const avatarSizes = { hero: HERO_AVATAR.size, opp: 46, top: 32, side: 28 };
+  const avatarSizes = { hero: HERO_AVATAR.size, opp: 46, top: 32, side: 28, row: 28, mini: 24 };
   const avSize = avatarSizes[variant] ?? HERO_AVATAR.size;
 
   const avatar = avatarNode ?? (
@@ -116,70 +121,72 @@ export default function PlayerSeat({
   );
 
   // ── hero ────────────────────────────────────────────────────────────────────
+  // A grid, so index.css can lay it out two ways (.hero-seat): stacked (avatar and
+  // cards, then chips, name and hand name underneath) or, on short screens, in one
+  // row (avatar over chips, the cards, name over hand name) that is ~70px tall.
   if (variant === 'hero') {
     return (
-      <div className="flex flex-col items-center gap-1">
-        <div className="flex items-center gap-3 drop-shadow-lg">
-          {avatar}
-          <div className="flex gap-2">
-            {[0, 1].map(i => (
-              // On a fold the card turns face down where it lies, then slides flat onto
-              // the table (index.css, card-toss): the back is laid over the front and
-              // the two swap at the turn's midpoint.
+      <div className="hero-seat" data-testid="hero-seat">
+        <div className="hero-avatar drop-shadow-lg">{avatar}</div>
+        <div className="hero-cards flex gap-2 drop-shadow-lg">
+          {[0, 1].map(i => (
+            // On a fold the card turns face down where it lies, then slides flat onto
+            // the table (index.css, card-toss): the back is laid over the front and
+            // the two swap at the turn's midpoint.
+            <div
+              key={`${dealKey}-${seatId}-${i}`}
+              className={folded ? 'card-toss' : undefined}
+              style={{
+                display: 'inline-block',
+                position: 'relative',
+                // Each card slides a little toward the other and turns its own way,
+                // the second a beat behind.
+                ...(folded ? {
+                  '--toss-x': i === 0 ? '22px' : '-12px',
+                  '--toss-rot': i === 0 ? '26deg' : '-17deg',
+                  animationDelay: `${i * 50}ms`,
+                } : {}),
+              }}>
               <div
-                key={`${dealKey}-${seatId}-${i}`}
-                className={folded ? 'card-toss' : undefined}
-                style={{
-                  display: 'inline-block',
-                  position: 'relative',
-                  // Each card slides a little toward the other and turns its own way,
-                  // the second a beat behind.
-                  ...(folded ? {
-                    '--toss-x': i === 0 ? '22px' : '-12px',
-                    '--toss-rot': i === 0 ? '26deg' : '-17deg',
-                    animationDelay: `${i * 50}ms`,
-                  } : {}),
-                }}>
-                <div
-                  className={folded ? 'card-toss-front' : undefined}
-                  style={folded ? { animationDelay: `${i * 50}ms` } : undefined}
-                >
-                  <Card
-                    card={cards[i] ?? null}
-                    faceDown={faceDown || !cards[i]}
-                    size="md"
-                    animDelay={folded ? undefined : i * 150}
-                  />
-                </div>
-                {folded && (
-                  <div
-                    className="card-toss-back"
-                    style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', animationDelay: `${i * 50}ms` }}
-                  >
-                    <Card card={null} faceDown size="md" />
-                  </div>
-                )}
+                className={folded ? 'card-toss-front' : undefined}
+                style={folded ? { animationDelay: `${i * 50}ms` } : undefined}
+              >
+                <Card
+                  card={cards[i] ?? null}
+                  faceDown={faceDown || !cards[i]}
+                  size="md"
+                  animDelay={folded ? undefined : i * 150}
+                />
               </div>
-            ))}
-          </div>
+              {folded && (
+                <div
+                  className="card-toss-back"
+                  style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', animationDelay: `${i * 50}ms` }}
+                >
+                  <Card card={null} faceDown size="md" />
+                </div>
+              )}
+            </div>
+          ))}
         </div>
         <span
           key={chipFlash || 'none'}
           data-testid="chip-player"
           style={CHIP_TEXT.lg}
-          className={chipFlash === 'win' ? 'chip-flash-win' : chipFlash === 'lose' ? 'chip-flash-lose' : ''}
+          className={`hero-chips ${chipFlash === 'win' ? 'chip-flash-win' : chipFlash === 'lose' ? 'chip-flash-lose' : ''}`}
         >{fmt(chips)}</span>
-        {(name || position) && (
-          <span className="flex items-center gap-1.5">
+        {(name || position || badge) && (
+          <span className="hero-name flex items-center gap-1.5">
             {name && (
               <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
                 {name}
               </span>
             )}
             <PositionTag position={position} seatId={seatId} />
+            {badge}
           </span>
         )}
-        {label && <span className="text-xs font-semibold bg-yellow-900/30 px-2 py-0.5 rounded" style={{ color: '#f0a500' }}>{label}</span>}
+        {label && <span className="hero-label text-xs font-semibold bg-yellow-900/30 px-2 py-0.5 rounded" style={{ color: '#f0a500' }}>{label}</span>}
       </div>
     );
   }
@@ -287,5 +294,81 @@ export default function PlayerSeat({
     );
   }
 
+  // ── row (short seat: avatar, name and chips beside the cards) ───────────────
+  // 102 × 56. The last action sits on the top edge of the cards (on the bottom
+  // edge it covered the chip count beside them); FOLD on the bottom edge.
+  if (variant === 'row') {
+    return (
+      <div
+        className="flex items-start gap-1 transition-opacity duration-300"
+        style={{ width: 102, height: 56, opacity: folded ? 0.35 : 1 }}
+      >
+        <div className="flex flex-col items-center" style={{ width: 54, gap: 1 }}>
+          <ActingRing acting={acting}>{avatar}</ActingRing>
+          <span className="flex items-center gap-0.5 max-w-full" style={{ height: 14 }}>
+            {name && <span className="truncate" style={{ fontSize: 8, lineHeight: '11px', color: '#9ca3af', fontWeight: 600, maxWidth: position ? 36 : 54 }}>{name}</span>}
+            <PositionTag position={position} seatId={seatId} />
+          </span>
+          <span data-testid={`chip-bot-${seatId}`} style={{ ...CHIP_TEXT.sm, lineHeight: '12px', whiteSpace: 'nowrap' }}>{fmt(chips)}</span>
+        </div>
+        <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale: 1, offset: 9, actionAtTop: true }} />
+      </div>
+    );
+  }
+
+  // ── mini (short and narrow: small avatar beside small cards) ────────────────
+  // 60 × 68.
+  if (variant === 'mini') {
+    return (
+      <div
+        className="flex flex-col items-center transition-opacity duration-300"
+        style={{ width: 60, height: 68, opacity: folded ? 0.35 : 1, gap: 1 }}
+      >
+        <div className="flex items-center gap-0.5">
+          <ActingRing acting={acting}>{avatar}</ActingRing>
+          <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale: 0.7, offset: 13 }} />
+        </div>
+        <span className="flex items-center gap-0.5 max-w-full" style={{ height: 14 }}>
+          {name && <span className="truncate" style={{ fontSize: 8, lineHeight: '11px', color: '#9ca3af', fontWeight: 600, maxWidth: position ? 40 : 60 }}>{name}</span>}
+          <PositionTag position={position} seatId={seatId} />
+        </span>
+        <span data-testid={`chip-bot-${seatId}`} style={{ ...CHIP_TEXT.sm, lineHeight: '12px', whiteSpace: 'nowrap' }}>{fmt(chips)}</span>
+      </div>
+    );
+  }
+
   return null;
+}
+
+// Two overlapped sm cards (scaled down for 'mini'), with the seat's last action or
+// FOLD on their bottom edge (the action on the top edge with actionAtTop). A seat
+// that isn't in the hand shows no cards.
+function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale, offset, actionAtTop = false }) {
+  const w = Math.round((36 + offset) * scale), h = Math.round(52 * scale);
+  return (
+    <div style={{ position: 'relative', width: w, height: h + 4, flexShrink: 0 }}>
+      {showCards && (
+        <div style={{ position: 'absolute', left: 0, top: 0, width: 36 + offset, height: 52, transform: scale !== 1 ? `scale(${scale})` : undefined, transformOrigin: 'top left' }}>
+          {[0, 1].map(i => (
+            <div key={i} style={{ position: 'absolute', left: i * offset, top: 0 }}>
+              <Card
+                key={`${dealKey}-${seatId}-${i}-${faceDown}`}
+                card={faceDown ? null : cards[i] ?? null}
+                faceDown={faceDown || !cards[i]}
+                size="sm"
+                flipIn={!faceDown && !!cards[i]}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      {(folded || lastAction) && (
+        <span style={{ position: 'absolute', left: '50%', ...(actionAtTop && !folded ? { top: -4 } : { bottom: 0 }), transform: 'translateX(-50%)', zIndex: 1 }}>
+          {folded
+            ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 800, letterSpacing: '0.06em', background: 'rgba(0,0,0,0.6)', borderRadius: 999, padding: '0 5px', lineHeight: '13px', display: 'inline-block' }}>FOLD</span>
+            : <ActionBubble text={lastAction} seatId={seatId} />}
+        </span>
+      )}
+    </div>
+  );
 }
