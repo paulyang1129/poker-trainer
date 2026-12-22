@@ -45,7 +45,7 @@ test('TS-01 · picker shows the groups and keeps the choice', async ({ page }) =
 test('TS-02 · facing a c-bet with nothing: the spot is set up and folding is right', async ({ page }) => {
   await open(page, 'fl-face-cbet-draw#3');
   await page.locator('[data-testid="deal-situation"]').click();
-  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Facing a c-bet with a draw');
+  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Facing a small c-bet');
 
   // Flop dealt, opponent's 1,700 bet in front of them, 1,700 to call.
   await expect(page.locator('[data-testid="board-slot-empty"]')).toHaveCount(2);

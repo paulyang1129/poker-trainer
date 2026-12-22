@@ -140,7 +140,7 @@ export const SITUATIONS = [
     ],
   },
   {
-    id: 'fl-face-cbet-draw', group: 'flop', title: 'Facing a c-bet with a draw',
+    id: 'fl-face-cbet-draw', group: 'flop', title: 'Facing a small c-bet',
     story: 'The button opened to 2.5 and you called in the big blind. You check, and they bet a third of the pot.',
     heroPos: 'BB', stackBB: 100, street: 'flop',
     script: [['preflop', 'opp', 'raise', 2.5], ['preflop', 'hero', 'call', 2.5], ['flop', 'hero', 'check'], ['flop', 'opp', 'bet', 1.7]],
@@ -174,7 +174,7 @@ export const SITUATIONS = [
     ],
   },
   {
-    id: 'fl-overpair-wet', group: 'flop', title: 'Overpair on a wet board',
+    id: 'fl-overpair-wet', group: 'flop', title: 'Wet flop as the raiser',
     story: 'You opened the button, the big blind called. They check the flop to you.',
     heroPos: 'BTN', stackBB: 100, street: 'flop',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check']],
@@ -211,7 +211,7 @@ export const SITUATIONS = [
     ],
   },
   {
-    id: 'tn-face-bet', group: 'turn', title: 'Facing a turn bet with top pair',
+    id: 'tn-face-bet', group: 'turn', title: 'Facing a turn bet',
     story: 'You defended your big blind and called a small flop bet. The turn is a blank. You check and the button bets two thirds of the pot.',
     heroPos: 'BB', stackBB: 100, street: 'turn',
     script: [['preflop', 'opp', 'raise', 2.5], ['preflop', 'hero', 'call', 2.5], ['flop', 'hero', 'check'], ['flop', 'opp', 'bet', 1.7], ['flop', 'hero', 'call', 1.7], ['turn', 'hero', 'check'], ['turn', 'opp', 'bet', 5.6]],
@@ -231,7 +231,7 @@ export const SITUATIONS = [
 
   // ── River ──────────────────────────────────────────────────────────────────
   {
-    id: 'rv-thin-value', group: 'river', title: 'Thin value on the river',
+    id: 'rv-thin-value', group: 'river', title: 'Value bet or check back?',
     story: 'You opened the button and c-bet the flop; the big blind called. The turn checked through, and they check the river to you.',
     heroPos: 'BTN', stackBB: 100, street: 'river',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.7], ['flop', 'opp', 'call', 1.7],
@@ -263,8 +263,8 @@ export const SITUATIONS = [
     ],
   },
   {
-    id: 'rv-missed-draw', group: 'river', title: 'Missed draw: bluff or give up?',
-    story: 'You opened the button, c-bet the flop and got called. You checked back the turn. The river misses your draw and they check.',
+    id: 'rv-missed-draw', group: 'river', title: 'Bluff or give up?',
+    story: 'You opened the button, c-bet the flop and got called. You checked back the turn, and they check the river to you. The flush draw missed.',
     heroPos: 'BTN', stackBB: 100, street: 'river',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.7], ['flop', 'opp', 'call', 1.7],
       ['turn', 'opp', 'check'], ['turn', 'hero', 'check'], ['river', 'opp', 'check']],
@@ -275,7 +275,7 @@ export const SITUATIONS = [
         miss: { check: 'Checking guarantees a loss with jack-high.' } },
       { hero: 'A:z 8:w', board: ['Q:x', '8:x', '3:y', '4:z', '2:w'], best: ['check'], expect: 1,
         why: 'A pair of eights with an ace kicker often wins at showdown against their missed draws. Bluffing with it folds out the hands you beat.',
-        miss: { bet: 'Betting a hand with showdown value only gets called by queens.' }, cost: 0.8 },
+        miss: { bet: 'Betting a hand with showdown value mostly gets called by queens.' }, cost: 0.8 },
     ],
   },
 ];
