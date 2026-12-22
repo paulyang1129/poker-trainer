@@ -522,6 +522,9 @@ test('11 · river showdown: 5 community cards dealt, winner declared', async ({ 
 });
 
 test('12 · all streets check: all 5 community cards dealt', async ({ page }) => {
+  // Keep the result up: the next hand used to deal itself while this test was still
+  // calling, so it ran on into a new hand and never saw this one's result.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { nextHandDelay: 60_000 }; });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });

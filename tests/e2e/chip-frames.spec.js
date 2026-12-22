@@ -125,7 +125,7 @@ test.describe('chip frames', () => {
     let played = 0;
     const deadline = Date.now() + 140_000;
     while (played < 10 && Date.now() < deadline) {
-      const deal = page.locator('button', { hasText: /Deal Hand|Deal Again/ }).first();
+      const deal = page.locator('button', { hasText: /Deal Hand|Deal Again|Next Situation/ }).first();
       if (await deal.isVisible().catch(() => false)) { await deal.click().catch(() => {}); played++; await page.waitForTimeout(150); continue; }
       const rebuy = page.locator('button', { hasText: /Rebuy/ }).first();
       if (await rebuy.isVisible().catch(() => false)) { await rebuy.click().catch(() => {}); continue; }
