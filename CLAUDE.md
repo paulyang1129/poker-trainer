@@ -35,7 +35,7 @@
 | Scenario Trainer | Done — full preflop→river gameplay, opponent AI, per-decision grading |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
-| Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 500/1,000 like Bots, drawn with the Bots table's components (FriendsFelt.jsx), play chips only |
+| Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only |
 
 ### Play with friends (how it works)
 - The host's browser runs the table: `engine/friendTable.js` (pure rules) inside `HostSession` (`components/friends/friendSession.js`).

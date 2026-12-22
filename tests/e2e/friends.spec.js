@@ -76,7 +76,7 @@ test('FR-01 host opens a table; friends join by link, sit and play a hand to sho
 });
 
 test('FR-02 a raise, a fold and a call move the chips the same on every screen', async ({ page }) => {
-  const code = await hostTable(page, 'Paul', 10000);
+  const code = await hostTable(page, 'Paul', 100000);
   const sam = await page.context().newPage();
   await joinTable(sam, code, 'Sam', 3);
   await page.getByTestId('friends-deal').click();
@@ -92,10 +92,10 @@ test('FR-02 a raise, a fold and a call move the chips the same on every screen',
   await expect(page.getByTestId('friends-status')).toContainText('You win 3,000');
   await expect(sam.getByTestId('friends-status')).toContainText('Paul wins 3,000');
   // Same chip counts on both screens once the pot has landed.
-  await expect(page.getByTestId('friends-seat-0')).toContainText('11,000');
-  await expect(page.getByTestId('friends-seat-3')).toContainText('9,000');
-  await expect(sam.getByTestId('friends-seat-0')).toContainText('11,000');
-  await expect(sam.getByTestId('friends-seat-3')).toContainText('9,000');
+  await expect(page.getByTestId('friends-seat-0')).toContainText('101,000');
+  await expect(page.getByTestId('friends-seat-3')).toContainText('99,000');
+  await expect(sam.getByTestId('friends-seat-0')).toContainText('101,000');
+  await expect(sam.getByTestId('friends-seat-3')).toContainText('99,000');
 });
 
 test('FR-03 a wrong code says so; leaving the table frees the seat', async ({ page }) => {
@@ -127,11 +127,14 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await expect(page.getByTestId('friends-stack-note')).toContainText('The smallest stack is 10,000');
   await page.getByTestId('friends-stack').fill('250000');
   await expect(page.getByTestId('friends-stack')).toHaveValue('250,000');
+  await expect(page.getByTestId('friends-stack-note')).toContainText('Blinds 1,250/2,500');
   await page.getByTestId('friends-name').fill('Paul');
   await page.getByTestId('friends-host-btn').click();
   const code = (await page.getByTestId('friends-table-code').textContent()).trim();
   await expect(page.getByTestId('friends-seat-0')).toContainText('250,000');
   await expect(page.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
+  // Blinds follow the buy-in: 100 big blinds.
+  await expect(page.getByTestId('friends-table-stack')).toContainText('$1,250/$2,500');
   await expect(page.getByTestId('friends-status')).toContainText(`Share code ${code}`);
 
   // A friend sees the host's stack, nine seats (eight open) and gets the same stack.

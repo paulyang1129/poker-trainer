@@ -9,9 +9,9 @@ import FriendsFelt from './FriendsFelt';
 import { HostSession, GuestSession } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
 import {
-  fmtChips, cleanStartingStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
+  fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
 } from '../../engine/friendTable';
-import { BIG_BLIND, SMALL_BLIND, fmt } from '../../engine/constants';
+import { BIG_BLIND, fmt } from '../../engine/constants';
 import { loadPref, savePref, loadTabPref, saveTabPref } from '../../platform/storage';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
@@ -92,7 +92,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     setPhase('connecting');
     const s = new HostSession({
       transport: pickTransport(), me: me(), onView, onError: showError,
-      settings: { bigBlind: BIG_BLIND, smallBlind: SMALL_BLIND, startingStack: cleanStartingStack(stackText, BIG_BLIND) },
+      settings: (() => { const startingStack = cleanStartingStack(stackText, BIG_BLIND); return { ...blindsForStack(startingStack), startingStack }; })(),
     });
     sessionRef.current = s;
     try {
@@ -284,7 +284,7 @@ function StackField({ stackText, setStackText, input }) {
   const note = !digits ? `Empty: everyone starts with ${fmtChips(FRIEND_DEFAULT_STACK)}.`
     : n < MIN_STACK ? `The smallest stack is ${fmtChips(MIN_STACK)}, so everyone starts with that.`
       : n > FRIEND_MAX_STACK ? `The largest stack is ${fmtChips(FRIEND_MAX_STACK)}.`
-        : `Everyone at the table starts with ${fmtChips(stack)}. Blinds ${fmtChips(SMALL_BLIND)}/${fmtChips(BIG_BLIND)}.`;
+        : `Everyone at the table starts with ${fmtChips(stack)}. Blinds ${fmtChips(blindsForStack(stack).smallBlind)}/${fmtChips(blindsForStack(stack).bigBlind)}.`;
   return (
     <label className="block">
       <span className="block text-xs mb-1.5" style={{ color: '#9ca3af' }}>Starting stack for every player</span>
@@ -391,6 +391,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
                 playerChips={me?.chips ?? 0}
                 maxOppTotal={maxOppTotal}
                 minRaiseTotal={legal.minTarget}
+                bigBlind={view.settings.bigBlind}
                 onRaise={(total) => { setRaising(false); send({ t: 'act', action: { type: 'raise', amount: Math.min(total, legal.maxTarget) } }); }}
                 onCancel={() => setRaising(false)}
               />

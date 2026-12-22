@@ -44,6 +44,17 @@ export function cleanStartingStack(raw, bigBlind = 100) {
   return Math.min(FRIEND_MAX_STACK, Math.max(FRIEND_MIN_STACK_BB * bigBlind, n));
 }
 
+// Blinds for a buy-in: a normal buy-in is 100 big blinds, so the big blind is a
+// hundredth of the starting stack, rounded to two significant figures to stay a
+// tidy number (100,000 → 500/1,000; 250,000 → 1,250/2,500; 123,456 → 600/1,200).
+export function blindsForStack(stack) {
+  const raw = Math.max(2, Number(stack) / 100 || 0);
+  const mag = Math.max(1, 10 ** (Math.floor(Math.log10(raw)) - 1));
+  let bigBlind = Math.max(2, Math.round(raw / mag) * mag);
+  if (bigBlind % 2) bigBlind += 1; // keep the small blind a whole number
+  return { bigBlind, smallBlind: bigBlind / 2 };
+}
+
 export function createFriendTable({ bigBlind = 100, smallBlind, startingStack = FRIEND_DEFAULT_STACK, maxSeats = FRIEND_MAX_SEATS } = {}) {
   return {
     settings: { bigBlind, smallBlind: smallBlind ?? Math.floor(bigBlind / 2), startingStack: cleanStartingStack(startingStack, bigBlind), maxSeats },
