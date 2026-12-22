@@ -84,7 +84,7 @@ test('FR-02 a raise, a fold and a call move the chips the same on every screen',
   await expect(page.getByTestId('friends-status')).toContainText('Your turn');
   const paul = page.getByTestId('friends-screen');
   await paul.getByTestId('action-raise').click();
-  await expect(paul.getByTestId('raise-confirm')).toHaveText('Raise to 2,000');
+  await expect(paul.getByTestId('raise-confirm')).toHaveText('Raise to $2,000');
   await paul.getByTestId('raise-confirm').click();
   const samScreen = sam.getByTestId('friends-screen');
   await expect(samScreen.getByTestId('action-call')).toContainText('1,000');
