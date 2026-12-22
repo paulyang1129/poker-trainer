@@ -19,7 +19,13 @@ import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
-import { loadStats, recordHand } from '../../platform/storage';
+import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref } from '../../platform/storage';
+import {
+  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
+  gradeSituationDecision, bbText,
+} from '../../engine/situations.js';
+import { testOverrides } from '../../engine/testOverrides.js';
+import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
@@ -55,7 +61,19 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // opponent sits down after a rebuy.
   const oppRef      = useRef(null);
   const oppStackRef = useRef(0);   // opponent's stack at the start of the hand
-  const getOpp = () => (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND }));
+  // Practice situations: the dealt spot (null for a regular hand). Each spot has
+  // its own stacks and its own opponent; the regular practice chips wait in
+  // savedChipsRef and come back when you finish practising.
+  const [drill, setDrill]           = useState(null);
+  const drillRef                    = useRef(null);
+  const drillOppRef                 = useRef(null);
+  const savedChipsRef               = useRef(null);
+  const recentSpotsRef              = useRef([]);
+  const [drillGroup, setDrillGroup] = useState(() => loadPref('poker-trainer-situation-group', 'mix'));
+  const [drillStats, setDrillStats] = useState(() => loadDrillStats());
+  const getOpp = () => (drillRef.current
+    ? drillOppRef.current
+    : (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND })));
 
   const [playerChips, setPlayerChips] = useState(STARTING_CHIPS);
   const [oppChips, setOppChips]       = useState(STARTING_CHIPS);
@@ -103,6 +121,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       phase, playerChips, oppChips, pot, playerSB, oppSB,
       isOppThinking, showingOutcome, handOutcome: handOutcome ? true : null,
       position: game?.position ?? null,
+      // Situations have their own stacks: chips are conserved within one hand.
+      drill: drill?.situation.id ?? null, hand: handIdRef.current,
     };
   });
 
@@ -114,6 +134,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   useImperativeHandle(ref, () => ({
     reset() {
       handIdRef.current += 1; // drop any timers from the hand on the table
+      drillRef.current = null;
+      savedChipsRef.current = null;
+      setDrill(null);
       setPlayerChips(STARTING_CHIPS);
       setOppChips(STARTING_CHIPS);
       setPot(0);
@@ -198,7 +221,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       });
     } catch {}
 
-    const delta    = finalP - pChips;
+    const spot     = drillRef.current;
+    // A situation's result counts from the start of the hand (its own stacks).
+    const delta    = spot ? finalP - spot.stackStart : finalP - pChips;
     const toPlayer = outcome === 'win' || outcome === 'opp-folded';
     const showWinAnim = currentPot > 0;
 
@@ -212,6 +237,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setHandOutcome(outcome);
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
+    if (spot) setDrillStats(recordDrill(spot.situation.id, !!allDecisions[0]?.isCorrect));
 
     // The bets on the felt slide into the pot whatever ended the hand. On a fold they
     // used to vanish at once and turn up in the pot without moving.
@@ -350,6 +376,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const dealHand = () => {
     // The Deal button can be pressed again before the first deal re-renders.
     if (STREETS.includes(phase)) return;
+    if (drillRef.current || savedChipsRef.current) return; // finish the situations first (handleDealAgain)
     handIdRef.current += 1;
     const deck       = createDeck();
     const playerHole = [deck[0], deck[1]];
@@ -433,6 +460,72 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     if (oppAct?.action === 'bet') triggerOppBet(oppAct.amount);
   };
 
+  // Deals a practice situation: the cards, pot, stacks and the action so far are
+  // set up from the spot, and the hand plays on from the player's decision.
+  const dealSituationHand = () => {
+    if (STREETS.includes(phase)) return;
+    const ov = testOverrides().trainerSituation; // 'spot-id' or 'spot-id#variant'
+    const [ovId, ovVariant] = ov ? String(ov).split('#') : [];
+    const sit = SITUATION_BY_ID[ovId] ?? pickSituation(drillGroup, recentSpotsRef.current);
+    const d = dealSituation(sit, { variantIndex: ovVariant !== undefined ? Number(ovVariant) : undefined });
+    if (!d) return;
+    handIdRef.current += 1;
+    recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
+    if (!savedChipsRef.current) savedChipsRef.current = { p: playerChips, o: oppChips };
+
+    const opp = createTrainerOpponent({ bigBlind: BIG_BLIND });
+    const heroBTN = d.position === 'BTN';
+    opp.newHand({ oppPos: heroBTN ? 'BB' : 'BTN', hole: d.oppHoleCards,
+      oppPosted: heroBTN ? BIG_BLIND : SMALL_BLIND, playerPosted: heroBTN ? SMALL_BLIND : BIG_BLIND });
+    opp.setHistory(d.history);
+    drillOppRef.current = opp;
+    oppStackRef.current = d.stackStart;
+    drillRef.current = d;
+    setDrill(d);
+
+    setPlayerChips(d.playerChips);
+    setOppChips(d.oppChips);
+    setPot(d.pot);
+    setPlayerSB(d.playerStreetBet);
+    setOppSB(d.oppStreetBet);
+    setOppAction(d.oppAction);
+    setShowRaiseMenu(false);
+    setHandOutcome(null);
+    setChipDelta(0);
+    setDecisions([]);
+    setOutgoingBets(null);
+    setPlayerActedFirst(d.heroActsFirst);
+    setIsOppThinking(false);
+    setShowingOutcome(false);
+    setHandEndPhase(null);
+    setChipFlash(null);
+    setWinBanner(null);
+    setIsAllInRunout(false);
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionOppSB(0);
+    isResolvingRef.current = false;
+    setDealKey(k => k + 1);
+    setGame({ holeCards: d.holeCards, board: d.board, position: d.position, oppHoleCards: d.oppHoleCards });
+    setPhase(d.street);
+  };
+
+  // Back to the Trainer's start screen from a situation: the regular practice
+  // chips come back.
+  const finishSituations = () => {
+    handIdRef.current += 1;
+    const saved = savedChipsRef.current;
+    savedChipsRef.current = null;
+    drillRef.current = null;
+    drillOppRef.current = null;
+    setDrill(null);
+    if (saved) { setPlayerChips(saved.p); setOppChips(saved.o); }
+    setPot(0);
+    handleDealAgain();
+  };
+
+  const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
+
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
     if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
@@ -455,7 +548,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
     getOpp().playerAction(phase, action === 'call' && toCall === 0 ? 'check' : action, newPSB);
 
-    const result   = evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall, tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB });
+    // In a practice situation the first decision is the one the spot is about:
+    // it's graded against the spot's own answer.
+    const result   = drillRef.current && decisions.length === 0
+      ? gradeSituationDecision(drillRef.current, action)
+      : evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall, tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB });
     const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
     const newDec   = [...decisions, decision];
     setDecisions(newDec);
@@ -549,7 +646,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     }
 
     const facedCall = Math.max(0, oppSB - playerSB);
-    const result    = evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
+    const result    = drillRef.current && decisions.length === 0
+      ? gradeSituationDecision(drillRef.current, 'raise', raiseTotal)
+      : evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
     const newDec    = [...decisions, decision];
     setDecisions(newDec);
@@ -614,6 +713,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   const handleRebuy = () => {
     handIdRef.current += 1;
+    drillRef.current = null;
+    savedChipsRef.current = null;
+    setDrill(null);
     oppRef.current = null; // a new opponent sits down
     setPlayerChips(STARTING_CHIPS);
     setOppChips(STARTING_CHIPS);
@@ -664,14 +766,17 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         {/* Deal first: the screen opens on the thing you came to do. */}
         <div className="text-center space-y-3 pt-2">
           <div>
-            <h2 className="text-xl font-bold text-white">Deal Me In</h2>
+            <h2 className="text-xl font-bold text-white">Practice Situations</h2>
             <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">
-              Play through the full hand, then get a complete review of every decision.
+              Get dealt into a set-up spot, play it out, then see how you handled it.
             </p>
           </div>
 
+          <SituationPicker group={drillGroup} onGroup={chooseGroup} stats={drillStats} />
+
           <button
-            onClick={dealHand}
+            data-testid="deal-situation"
+            onClick={dealSituationHand}
             className="w-full text-white font-bold py-4 text-base tracking-widest
               transition-all duration-150 active:scale-95 uppercase"
             style={{
@@ -682,6 +787,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             }}
           >
             ♠ Deal Hand
+          </button>
+          <button
+            type="button"
+            data-testid="deal-regular"
+            onClick={dealHand}
+            className="text-xs text-gray-400 hover:text-white underline underline-offset-2"
+          >
+            Play a regular hand instead
           </button>
         </div>
 
@@ -696,7 +809,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
               <ChipStack amount={oppChips} size="lg" />
             </div>
           </div>
-          <p className="text-[10px] text-gray-500 mt-2">Practice chips for the Trainer — separate from your bank.</p>
+          <p className="text-[10px] text-gray-500 mt-2">Practice chips for regular Trainer hands, separate from your bank. Situations use their own stacks.</p>
         </div>
 
         <StatsPanel stats={stats} onReset={setStats} />
@@ -707,7 +820,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // ── Showdown / hand review ────────────────────────────────────────────────────
 
   if (phase === 'showdown') {
-    const gameOver    = playerChips <= 0 || oppChips <= 0;
+    const gameOver    = !drill && (playerChips <= 0 || oppChips <= 0);
     if (gameOver) return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     return (
       <div className="space-y-6">
@@ -718,7 +831,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           oppHoleCards={handOutcome === 'win' || handOutcome === 'lose' || handOutcome === 'split' ? game.oppHoleCards : null}
           handOutcome={handOutcome}
           chipDelta={chipDelta}
-          onDealAgain={handleDealAgain}
+          onDealAgain={drill ? dealSituationHand : handleDealAgain}
+          spot={drill ? {
+            title: drill.situation.title,
+            group: SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label,
+            story: drill.situation.story,
+            result: bbText(chipDelta),
+          } : null}
+          onDone={drill ? finishSituations : null}
         />
         <StatsPanel stats={stats} onReset={setStats} />
       </div>
@@ -742,9 +862,17 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   return (
     <div className="space-y-3 pt-2">
       {/* Position badge (the street shows in the progress dots below) */}
-      <div className="flex justify-end items-center px-1">
+      <div className="flex justify-between items-start gap-3 px-1">
+        {drill ? (
+          <div data-testid="situation-banner" className="min-w-0 text-left">
+            <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
+              {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
+            </p>
+            <p className="text-[11px] leading-snug text-gray-400 mt-0.5">{drill.situation.story}</p>
+          </div>
+        ) : <span />}
         <span className="sr-only">{STREET_LABEL[phase]}</span>
-        <PositionBadge position={game.position} />
+        <div className="shrink-0"><PositionBadge position={game.position} /></div>
       </div>
 
       {/* Opponent seat */}
