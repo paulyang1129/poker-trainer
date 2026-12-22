@@ -1,8 +1,9 @@
 // The Bots table's level picker: one row per level, each with a casino chip in
 // the level's color showing its buy-in, its blinds and how tough the bots are.
-// Rows sit on a "ladder" line so the stakes read as steps; a locked level shows
+// The right column is the buy-in range (100 to 250 big blinds). Rows sit on
+// a "ladder" line so the stakes read as steps; a locked level shows
 // how much of its buy-in the bank already holds.
-import { BOT_LEVELS, levelUnlocked, minBuyIn } from '../../engine/botLevels.js';
+import { BOT_LEVELS, levelUnlocked, minBuyIn, maxBuyIn } from '../../engine/botLevels.js';
 import { shortChips } from './buyIn';
 
 // A casino chip with the level's buy-in printed in the middle.
@@ -84,7 +85,7 @@ export default function LevelPicker({ levelId, bank, onPick }) {
                 </span>
                 <span className="text-right shrink-0 tabular-nums">
                   <span className="block text-base font-extrabold" style={{ color: open ? '#f0a500' : '#6b7280' }}>{shortChips(need)}</span>
-                  <span className="block text-[10px]" style={{ color: open ? '#6b7280' : '#9ca3af' }}>{open ? 'min' : '🔒 locked'}</span>
+                  <span className="block text-[10px]" style={{ color: '#9ca3af' }}>{open ? `to ${shortChips(maxBuyIn(L))}` : '🔒 locked'}</span>
                 </span>
               </span>
               {!open && (
