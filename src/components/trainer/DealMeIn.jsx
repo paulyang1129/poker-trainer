@@ -69,6 +69,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [dealKey, setDealKey]                     = useState(0);
   const [playerBetAnim, setPlayerBetAnim]         = useState(null);
   const [oppBetAnim, setOppBetAnim]               = useState(null);
+  // The opponent's opening bet on a new street is in the state at once (so the
+  // buttons offer the call), but its chips fly in only after the sweep: until
+  // then its pile stays hidden, or it showed on the felt and then flew in again.
+  const [oppBetPending, setOppBetPending]         = useState(false);
   const [potWinAnim, setPotWinAnim]     = useState(null);
   const [outgoingBets, setOutgoingBets] = useState(null);
   // When player is BB, they act first on every post-flop street.
@@ -132,7 +136,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // The pot amount on the table right now (see potOnTable below).
   const shownPotRef = useRef(0);
   const captureOutgoingBets = (pSB, oSB) => {
-    if (pSB <= 0 && oSB <= 0) return;
+    if (pSB <= 0 && oSB <= 0) return false;
     // Cancel any in-flight bet-fly animation: when a call/raise both forms a bet AND
     // immediately ends the betting round, the bet-fly and the collect ghost would
     // otherwise render as two separate, overlapping chip elements at the same spot.
@@ -149,6 +153,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     }));
     // Clear only this collect: an older timer must not cut a newer one short.
     setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), COLLECT_CLEAR_MS);
+    return true;
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
@@ -162,6 +167,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     // Cancel any in-flight bet animations — fold ends the hand immediately.
     setOppBetAnim(null);
     setPlayerBetAnim(null);
+    setOppBetPending(false);
     setHandEndPhase(phase);
     let outcome, finalP = pChips, finalO = oChips;
 
@@ -194,7 +200,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
     const delta    = finalP - pChips;
     const toPlayer = outcome === 'win' || outcome === 'opp-folded';
-    const showWinAnim = currentPot > 0 && outcome !== 'tie';
+    const showWinAnim = currentPot > 0;
 
     setPot(currentPot);
     setPlayerSB(0);
@@ -207,15 +213,12 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
 
-    // Skip the collect animation when the player folds — there's no showdown,
-    // so chips don't need to visibly gather before the result is shown.
-    if (!playerFolded) {
-      captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
-    }
+    // The bets on the felt slide into the pot whatever ended the hand. On a fold they
+    // used to vanish at once and turn up in the pot without moving.
+    const collecting = captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
 
     if (showWinAnim) {
-      // On fold: skip the 480ms collect wait and go straight to the pot-win arc.
-      // On showdown: wait for bets to finish collecting first.
+      // Wait for the bets to finish sliding into the pot first.
       // A showdown win gets a moment: the cards stay up with the pot in the middle,
       // a banner names the hand, then the pot travels more slowly to the player.
       const bigWin = outcome === 'win' && slowWinMoment();
@@ -225,26 +228,26 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       }
       // Start the winnings only once the last bets have landed in the pot (see
       // COLLECT_LANDED_MS): at 480ms they could still be sliding in.
-      const collectDelay = (playerFolded ? 0 : COLLECT_LANDED_MS) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
+      const collectDelay = (collecting ? COLLECT_LANDED_MS : 0) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
       setTimeout(() => {
         if (!live()) return;
         // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
         // a single object here previously threw "potWinAnim?.map is not a function"
         // and crashed the table on every win.
-        setPotWinAnim([{
-          id: Date.now(),
-          animClass: toPlayer ? (bigWin ? 'chip-fly-pot-player chip-fly-slow' : 'chip-fly-pot-player') : 'chip-fly-pot-opp',
-          seatId: toPlayer ? 'player' : 'opp',
-          to: toPlayer ? '[data-testid="chip-player"]' : '[data-testid="chip-opp"]',
-          amount: currentPot,
-        }]);
+        // A split pot goes half to each player.
+        const toPlayerAnim = { animClass: bigWin ? 'chip-fly-pot-player chip-fly-slow' : 'chip-fly-pot-player', seatId: 'player', to: '[data-testid="chip-player"]' };
+        const toOppAnim    = { animClass: 'chip-fly-pot-opp', seatId: 'opp', to: '[data-testid="chip-opp"]' };
+        const flightId = Date.now() * 10;
+        setPotWinAnim(outcome === 'tie'
+          ? [{ ...toPlayerAnim, id: flightId, amount: finalP - pChips }, { ...toOppAnim, id: flightId + 1, amount: finalO - oChips }]
+          : [{ ...(toPlayer ? toPlayerAnim : toOppAnim), id: flightId, amount: currentPot }]);
 
         setTimeout(() => {
           if (!live()) return;
           // Arc has landed — pay the winner and flash their stack
           setPlayerChips(finalP);
           setOppChips(finalO);
-          setChipFlash(toPlayer ? 'win' : 'lose');
+          setChipFlash(outcome === 'tie' ? null : toPlayer ? 'win' : 'lose');
 
           setTimeout(() => {
             if (!live()) return;
@@ -322,7 +325,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         nextO   = oChips - betAmt;
         nextOSB = betAmt;
         nextPot = currentPot + betAmt;
-        setTimeout(() => triggerOppBet(betAmt), 620);
+        const handId = handIdRef.current;
+        setOppBetPending(true);
+        setTimeout(() => {
+          if (handIdRef.current !== handId) return;
+          setOppBetPending(false);
+          // The hand may have ended meanwhile (a fold): no bet may fly in after that.
+          if (finishedIdRef.current === handId) return;
+          triggerOppBet(betAmt);
+        }, 620);
       }
 
       setPlayerChips(pChips);
@@ -403,6 +414,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setChipDelta(0);
     setDecisions([]);
     setOutgoingBets(null);
+    setOppBetPending(false);
     setPlayerActedFirst(false);
     setIsOppThinking(false);
     setShowingOutcome(false);
@@ -764,7 +776,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             flight, so the static pile never coexists with either (matches BotPractice's
             guard; DealMeIn's setOppSB can already reflect the new total, via handleRaise,
             in the same render the bet-fly starts). */}
-        {oppSB > 0 && !oppBetAnim && !outgoingBets && (
+        {oppSB > 0 && !oppBetAnim && !oppBetPending && !outgoingBets && (
           // Label beside the chips: with the label underneath, a tall stack's amount
           // ended up under the community cards (top: 44) and couldn't be read.
           <div data-testid="bet-chip-opp" className="absolute left-1/2 -translate-x-1/2" style={{ top: 10 }}>
