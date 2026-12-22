@@ -335,8 +335,8 @@ test('a busted player picks how much to add, up to the starting stack, and sits 
   t = startHand(t, seeded(21));
   assert.equal(t.hand.players[1], undefined, 'no chips, not dealt in');
   // They can add chips while the others play, since they aren't in this hand.
-  assert.throws(() => rebuy(t, 'p1', 10_001), /most you can add is 10,000/);
-  assert.throws(() => rebuy(t, 'p1', 99), /least you can add is 100/);
+  assert.throws(() => rebuy(t, 'p1', 10_001), /most you can bring is 10,000/);
+  assert.throws(() => rebuy(t, 'p1', 99), /least you can bring is 100/);
   assert.throws(() => rebuy(t, 'p1', 'lots'), /Pick an amount/);
   t = rebuy(t, 'p1', 2_500.7);
   assert.equal(t.seats[1].chips, 2_500);
@@ -414,6 +414,19 @@ test('a person who leaves and comes back gets the same stack, busted or not; bot
   t = addBot(t, 8, { playerId: 'bot-x', name: 'X' });
   t = removeBot(t, 8);
   assert.equal('bot-x' in t.banked, false);
+});
+
+test('a newcomer picks a buy-in from one big blind to the starting stack; someone coming back gets their old stack', () => {
+  let t = table(1);
+  assert.throws(() => sitDown(t, 1, { playerId: 'a', buyIn: 10_001 }), /most you can bring is 10,000/);
+  assert.throws(() => sitDown(t, 1, { playerId: 'a', buyIn: 50 }), /least you can bring is 100/);
+  t = sitDown(t, 1, { playerId: 'a', buyIn: 3_000 });
+  assert.equal(t.seats[1].chips, 3_000);
+  assert.equal(viewFor(t, 'a').myBanked, null);
+  t = standUp(t, 'a');
+  assert.equal(viewFor(t, 'a').myBanked, 3_000);
+  t = sitDown(t, 2, { playerId: 'a', buyIn: 10_000 });
+  assert.equal(t.seats[2].chips, 3_000, 'the old stack, not a new buy-in');
 });
 
 test('5,000 random hands: chips conserved, every hand ends, turns are always legal', () => {

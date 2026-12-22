@@ -115,18 +115,22 @@ export function fmtChips(n) { return Number(n || 0).toLocaleString('en-US'); }
 
 // ── Seating ───────────────────────────────────────────────────────────────────
 
-export function sitDown(state, seatIdx, { playerId, name, avatar }) {
+// buyIn: how many chips a newcomer brings, from one big blind up to the
+// starting stack (none means the whole starting stack). Someone coming back
+// gets the stack they left with instead, whatever they ask for.
+export function sitDown(state, seatIdx, { playerId, name, avatar, buyIn }) {
   if (!playerId) throw new TableError('Missing player.');
   if (seatIdx < 0 || seatIdx >= state.seats.length) throw new TableError('No such seat.');
   if (state.seats[seatIdx]) throw new TableError('That seat is taken.');
   if (seatOf(state, playerId) >= 0) throw new TableError('You already have a seat.');
+  const banked = state.banked?.[playerId];
+  const chips = banked ?? checkBuyIn(state, buyIn);
   const next = clone(state);
-  // Back at the table: the chips they left with, else a starting stack.
-  const banked = next.banked?.[playerId];
+  // Back at the table: the chips they left with, else what they bought in for.
   if (next.banked) delete next.banked[playerId];
   next.seats[seatIdx] = {
     playerId, name: (name || 'Player').slice(0, 16), avatar: avatar || 'fox',
-    chips: banked ?? state.settings.startingStack, away: false, sittingOut: false, leaving: false,
+    chips, away: false, sittingOut: false, leaving: false,
   };
   return next;
 }
@@ -216,16 +220,22 @@ export function rebuyRange(state) {
   return { min: Math.min(max, state.settings.bigBlind), max };
 }
 
+// A buy-in or rebuy amount, checked: whole chips, one big blind to the starting stack.
+function checkBuyIn(state, amount) {
+  const { min, max } = rebuyRange(state);
+  const n = amount == null ? max : Math.floor(Number(amount));
+  if (!Number.isFinite(n)) throw new TableError('Pick an amount.');
+  if (n > max) throw new TableError(`The most you can bring is ${fmtChips(max)}.`);
+  if (n < min) throw new TableError(`The least you can bring is ${fmtChips(min)}.`);
+  return n;
+}
+
 export function rebuy(state, playerId, amount) {
   const seat = seatOf(state, playerId);
   if (seat < 0) throw new TableError('You are not seated.');
   if (handInProgress(state) && state.hand.players[seat]) throw new TableError('Wait for this hand to finish.');
   if (state.seats[seat].chips > 0) throw new TableError('You still have chips.');
-  const { min, max } = rebuyRange(state);
-  const n = amount == null ? max : Math.floor(Number(amount));
-  if (!Number.isFinite(n)) throw new TableError('Pick an amount.');
-  if (n > max) throw new TableError(`The most you can add is ${fmtChips(max)}.`);
-  if (n < min) throw new TableError(`The least you can add is ${fmtChips(min)}.`);
+  const n = checkBuyIn(state, amount);
   const next = clone(state);
   next.seats[seat].chips = n;
   next.lastRebuy = { seq: (state.lastRebuy?.seq || 0) + 1, seat, amount: n };
@@ -530,6 +540,8 @@ export function viewFor(state, playerId) {
     mySeat,
     canStart: canStartHand(state),
     lastRebuy: state.lastRebuy || null,
+    // Chips this viewer left the table with, if any: they come back on sitting down.
+    myBanked: playerId && state.banked && playerId in state.banked ? state.banked[playerId] : null,
     hand: null,
     legal: null,
   };

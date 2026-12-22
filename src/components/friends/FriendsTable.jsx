@@ -324,6 +324,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // betting round it was picked in.
   const [preAction, setPreAction] = useState(null); // { id, callCost, key }
   const [rebuyOpen, setRebuyOpen] = useState(false);
+  // The open seat you tapped: pick your buy-in before you sit. Someone coming
+  // back to the table sits straight down with the stack they left with.
+  const [sitSeat, setSitSeat] = useState(-1);
+  const onSit = (seat) => (view.myBanked != null ? send({ t: 'sit', seat }) : setSitSeat(seat));
+  useEffect(() => { if (view.mySeat >= 0 || (sitSeat >= 0 && view.seats[sitSeat])) setSitSeat(-1); }, [view.mySeat, sitSeat >= 0 && !!view.seats[sitSeat]]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = view.hand;
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
@@ -441,7 +446,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         </p>
       )}
 
-      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} />
+      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} />
 
       {/* Bottom action bar, as on the Bots table */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
@@ -556,6 +561,15 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           )}
         </div>
       </div>
+      {sitSeat >= 0 && view.mySeat < 0 && (
+        <RebuyDialog
+          kind="sit"
+          startingStack={view.settings.startingStack}
+          bigBlind={view.settings.bigBlind}
+          onAdd={(buyIn) => { const seat = sitSeat; setSitSeat(-1); send({ t: 'sit', seat, buyIn }); }}
+          onLater={() => setSitSeat(-1)}
+        />
+      )}
       {rebuyOpen && busted && (
         <RebuyDialog
           startingStack={view.settings.startingStack}

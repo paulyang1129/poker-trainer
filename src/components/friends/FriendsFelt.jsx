@@ -79,7 +79,7 @@ function BotTag({ seat, canRemove, send }) {
 const POSITION = (h, seat) => (!h ? null : h.dealer === seat ? 'BTN' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null);
 const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
 
-export default function FriendsFelt({ view, meta, stamp, send }) {
+export default function FriendsFelt({ view, meta, stamp, send, onSit }) {
   const h = view.hand;
   const n = view.seats.length;
   // Your seat is at the bottom. Before you sit, the bottom is the first open seat,
@@ -194,7 +194,7 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
   const resultPot = h?.result ? h.result.winners.reduce((t, w) => t + w.amount, 0) : 0;
   const pot = !h ? 0 : ghosts ? ghosts.potBefore : h.result ? (paying ? 0 : resultPot) : h.pot;
   const sitBtn = (seat, size) => (
-    <button data-testid={`friends-sit-${seat}`} onClick={() => send({ t: 'sit', seat })}
+    <button data-testid={`friends-sit-${seat}`} onClick={() => (onSit ? onSit(seat) : send({ t: 'sit', seat }))}
       className="rounded-full text-[10px] font-bold leading-tight"
       style={{ width: size, height: size, background: 'rgba(224,48,48,0.9)', border: '2px solid #fca5a5', color: '#fff' }}>
       Sit here

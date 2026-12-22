@@ -14,13 +14,16 @@ async function hostTable(page, name = 'Paul', stack = null) {
   return code;
 }
 
-async function joinTable(page, code, name, seat) {
+// Taking a seat asks for a buy-in (the whole starting stack unless buyIn is given).
+async function joinTable(page, code, name, seat, buyIn = null) {
   await page.goto(`/?net=local&table=${code}`);
   await expect(page.getByTestId('friends-lobby')).toContainText(`You're invited to table ${code}`);
   await page.getByTestId('friends-name').fill(name);
   await page.getByTestId('friends-join-btn').click();
   await expect(page.getByTestId('friends-table-code')).toHaveText(code);
   await page.getByTestId(`friends-sit-${seat}`).click();
+  if (buyIn !== null) await page.getByTestId('friends-buyin-amount').fill(String(buyIn));
+  await page.getByTestId('friends-buyin').click();
   await expect(page.getByTestId(`friends-seat-${seat}`)).toContainText(`${name} (you)`);
 }
 
@@ -147,6 +150,7 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
   await expect(sam.locator('[data-testid^="friends-sit-"]')).toHaveCount(8);
   await sam.getByTestId('friends-sit-8').click();
+  await sam.getByTestId('friends-buyin').click();
   await expect(sam.getByTestId('friends-seat-8')).toContainText('250,000');
   await expect(page.getByTestId('friends-seat-8')).toContainText('Sam');
 });
@@ -335,4 +339,28 @@ test('FR-09 whoever busts picks how much to add (no automatic top-up); the other
     return;
   }
   throw new Error('nobody went broke in four all-in hands');
+});
+
+test('FR-10 a friend picks a buy-in up to the starting stack; leaving and coming back keeps the stack', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 100000);
+  const sam = await page.context().newPage();
+  await sam.goto(`/?net=local&table=${code}`);
+  await sam.getByTestId('friends-name').fill('Sam');
+  await sam.getByTestId('friends-join-btn').click();
+  await sam.getByTestId('friends-sit-3').click();
+  await sam.getByTestId('friends-buyin-amount').fill('150000');
+  await expect(sam.getByTestId('friends-buyin-note')).toContainText('The most you can bring is 100,000');
+  await expect(sam.getByTestId('friends-buyin')).toBeDisabled();
+  await sam.getByTestId('friends-buyin-amount').fill('40000');
+  await sam.getByTestId('friends-buyin').click();
+  await expect(page.getByTestId('friends-seat-3')).toContainText('40,000');
+  // Leave, rejoin: straight back in with the same 40,000, no buy-in asked.
+  await sam.getByTestId('friends-leave').click();
+  await expect(page.getByTestId('friends-seat-3')).toHaveCount(0);
+  await sam.goto(`/?net=local&table=${code}`);
+  await sam.getByTestId('friends-name').fill('Sam');
+  await sam.getByTestId('friends-join-btn').click();
+  await sam.getByTestId('friends-sit-5').click();
+  await expect(sam.getByTestId('friends-buyin-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('friends-seat-5')).toContainText('40,000');
 });

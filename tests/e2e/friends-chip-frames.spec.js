@@ -25,6 +25,7 @@ test('CF-05 · Friends table: folds and showdowns leave no stray or doubled chip
     await g.getByTestId('friends-name').fill(name);
     await g.getByTestId('friends-join-btn').click();
     await g.getByTestId(`friends-sit-${seat}`).click();
+    await g.getByTestId('friends-buyin').click();
     await expect(g.getByTestId(`friends-seat-${seat}`)).toContainText(`${name} (you)`);
     guests.push(g);
   }

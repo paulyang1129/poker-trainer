@@ -54,6 +54,8 @@
   even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
 - A person keeps their stack when they leave: a refresh or dropped connection keeps the seat (sitting out); tapping Leave frees
   the seat and banks the chips (`state.banked[playerId]`), which come back when they sit down again. Lives as long as the host's tab.
+- Taking a seat asks for a buy-in: any amount from one big blind up to the starting stack (`sitDown`'s `buyIn`; the host sits
+  with the full stack). Someone with banked chips sits straight down with those instead (`view.myBanked`).
 - Busted people are never topped up: they sit out and get a pop-up (RebuyDialog.jsx) to add any amount from one big blind up to
   the starting stack; everyone else gets a note saying who added how much (`lastRebuy`). Busted bots still take a fresh stack.
 - While it isn't your turn the Bots table's "queue next action" strip (PreActionButtons) shows; the queued move plays when your turn

@@ -15,7 +15,7 @@
  *
  * Messages (all plain JSON):
  *   guest → host  { t: 'hello', playerId, name, avatar }
- *                 { t: 'sit', seat } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
+ *                 { t: 'sit', seat, buyIn? } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
  *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed' }
  * meta: { code, running, turnMsLeft, nextHandMsLeft, connected: [seat...] }
  */
@@ -128,7 +128,7 @@ export class HostSession {
 
   // An action from any player, the host included.
   perform(playerId, m, who = this.me) {
-    if (m.t === 'sit') this.update(sitDown(this.state, Number(m.seat), { playerId, name: who.name, avatar: who.avatar }));
+    if (m.t === 'sit') this.update(sitDown(this.state, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, buyIn: m.buyIn }));
     else if (m.t === 'act') this.update(act(this.state, playerId, m.action || {}));
     else if (m.t === 'leave') this.update(standUp(this.state, playerId));
     else if (m.t === 'back') this.update(comeBack(this.state, playerId));
