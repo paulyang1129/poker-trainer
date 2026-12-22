@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import {
   createFriendTable, sitDown, startHand, act, applyAction, viewFor, legalActions, totalChips,
-  canStartHand, addBot, removeBot, standUp, TableError,
+  canStartHand, addBot, removeBot, standUp, TableError, dealRunout,
 } from '../../src/engine/friendTable.js';
 import {
   friendBotAction, friendBotSituation, friendHandFinished, nextBotIdentity, tablePositions, handHistory,
@@ -68,7 +68,7 @@ await test('removing a bot mid-hand folds it and frees the seat after the hand',
   assert.equal(t.seats[4].leaving, true);
   assert.throws(() => removeBot(t, 0), TableError, 'a person is not a bot');
   // Finish the hand by folding whoever is to act.
-  while (t.hand && !t.hand.result) t = applyAction(t, t.hand.toAct, { type: 'fold' });
+  while (t.hand && !t.hand.result) t = t.hand.runout ? dealRunout(t) : applyAction(t, t.hand.toAct, { type: 'fold' });
   t = startHand(t, seededRng(2));
   assert.equal(t.seats[4], null, 'seat freed at the next deal');
 });
@@ -135,6 +135,7 @@ await test('2,000 hands of people and bots: every bot move is legal, chips are c
       let guard = 0;
       while (!t.hand.result) {
         assert.ok(guard++ < 400, 'hand ends');
+        if (t.hand.runout) { t = dealRunout(t); assert.equal(totalChips(t), before, 'chips conserved in the run-out'); continue; }
         const seat = t.hand.toAct;
         const s = t.seats[seat];
         if (s.bot) {
@@ -193,7 +194,7 @@ await test('session: the host adds bots, guests can\'t; bots play and every scre
   const seen = { host: [], a: [] };
   const host = new HostSession({
     transport: net, me: { playerId: 'H', name: 'Host', avatar: 'fox' },
-    settings: { bigBlind: 100, startingStack: 10_000 }, botDelay: 1, rng: seededRng(21),
+    settings: { bigBlind: 100, startingStack: 10_000 }, botDelay: 1, runoutDelay: 1, rng: seededRng(21),
     onView: (v, m) => seen.host.push({ v, m }), onError: (msg) => seen.host.push({ error: msg }),
   });
   const code = await host.start();

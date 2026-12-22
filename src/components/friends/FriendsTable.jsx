@@ -326,7 +326,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   useEffect(() => { setRaising(false); }, [turnKey]);
 
   let status;
-  if (h && !h.result) {
+  if (h && !h.result && h.runout) {
+    status = 'All in · running out the board';
+  } else if (h && !h.result) {
     status = legal
       ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call` : ' · no bet to you'}${turnSecs ? ` · ${turnSecs}s` : ''}`
       : `Waiting for ${nameAt(h.toAct)}${turnSecs ? ` · ${turnSecs}s` : ''}`;
