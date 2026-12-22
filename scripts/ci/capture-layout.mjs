@@ -237,6 +237,33 @@ async function trainerHistory(vp) {
   await ctx.close();
 }
 
+// A six-handed multiway spot (a bet and a call on the flop): every seat, the bet
+// piles, the stacks strip and the history above the table must fit with the
+// buttons; then the review with everyone's hands.
+async function trainerMultiway(vp) {
+  const label = `${vp.name}-trainer-multiway`;
+  const { ctx, page } = await freshPage(vp);
+  try {
+    await page.evaluate(() => { window.__POKER_TEST_OVERRIDES__ = { ...(window.__POKER_TEST_OVERRIDES__ || {}), trainerSituation: 'mw-draw-bet-call#0', fastMultiway: true }; });
+    await openTab(page, 'Trainer');
+    await page.locator('button', { hasText: 'Deal Hand' }).click();
+    await page.locator('[data-mode="trainer"] [data-testid="main-action-buttons"]').waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await check(page, label, 'trainer', '[data-testid="poker-table"] [data-testid^="friends-seat-"]', '[data-testid^="friends-bet-"]');
+    await shot(page, `${label}.png`);
+    await page.locator('[data-mode="trainer"] [data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+    await page.locator('[data-testid="others-hands"]').waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForTimeout(800);
+    await shot(page, `${label}-review.png`);
+    await page.locator('[data-testid="others-hands"]').scrollIntoViewIfNeeded();
+    await shot(page, `${label}-review-hands.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+
 async function trainer(vp) {
   const label = `${vp.name}-trainer`;
   const { ctx, page } = await freshPage(vp);
@@ -307,6 +334,7 @@ for (const vp of VIEWPORTS) {
   if (ONLY && !ONLY.test(vp.name)) continue;
   if (MODES.includes('trainer')) await trainer(vp);
   if (MODES.includes('trainer')) await trainerHistory(vp);
+  if (MODES.includes('trainer')) await trainerMultiway(vp);
   if (MODES.includes('bots')) for (const n of (vp.name === 'desktop' || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
   if (MODES.includes('friends')) await friends(vp);
 }

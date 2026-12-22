@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import StackBadge from './StackBadge';
 import SpotHistory from './SpotHistory';
+import SpotStacks from './SpotStacks';
 import DecisionAdvice from '../shared/DecisionAdvice';
 import Card from '../shared/Card';
 import { evaluateBestHand } from '../../engine/handEvaluator';
@@ -36,9 +37,18 @@ function fmtEV(evDelta) {
   return evDelta > 0 ? `+${evDelta.toFixed(1)}bb` : `${evDelta.toFixed(1)}bb`;
 }
 
-// spot: for a practice situation, { title, group, story, history?, result, leak? }; its first decision
+// spot: for a practice situation, { title, group, story, history?, stacks? (multiway), result, leak? }; its first decision
 // (the key one) shows in "The spot" card at the top. onDone: back to the start screen.
-export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain, spot = null, onDone = null }) {
+// A multiway spot has no single opponent: others lists everyone else at the table
+// ([{ seat, pos, stackBB, cards, folded, won }]) and their cards show in
+// "Everyone's hands" instead of "Opponent's hand".
+const MULTI_OUTCOME = {
+  lose:         { text: 'Pot Goes Elsewhere' },
+  'opp-folded': { text: 'Everyone Folds!' },
+  split:        { text: 'You Win Part of the Pot' },
+};
+
+export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain, spot = null, onDone = null, others = null }) {
   const [oppRevealed, setOppRevealed] = useState(false);
 
   useEffect(() => {
@@ -53,7 +63,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
   const totalEV     = decisions.reduce((s, d) => s + (d.evDelta ?? 0), 0);
   const { letter, color: gradeColor, bg: gradeBg, desc: gradeDesc } = letterGrade(correct, total, totalEV);
   const pct         = total > 0 ? Math.round((correct / total) * 100) : 0;
-  const oc          = handOutcome ? OUTCOME[handOutcome] : null;
+  const oc          = handOutcome ? { ...OUTCOME[handOutcome], ...(others ? MULTI_OUTCOME[handOutcome] : null) } : null;
   const key         = spot && decisions[0]?.keySpot ? decisions[0] : null;
   const later       = key ? decisions.slice(1) : decisions;
   const keyRating   = key ? (key.rating ?? getRating(key.evDelta ?? 0)) : null;
@@ -67,6 +77,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">{spot.group} · The spot</p>
             <p className="text-white font-bold text-lg leading-tight mt-0.5">{spot.title}</p>
             {spot.depth && <StackBadge depth={spot.depth} className="mt-1" />}
+            {spot.stacks && <SpotStacks seats={spot.stacks} className="mt-1.5" />}
             <p className="text-xs text-gray-400 mt-1 leading-snug">{spot.story}</p>
             {spot.history && <SpotHistory log={spot.history} alwaysOpen className="mt-2" />}
           </div>
@@ -144,6 +155,41 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
               {fullBoard.map((c, i) => <Card key={`b${i}`} card={c} size="sm" />)}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Multiway: every other player's cards once the hand is over, folded hands too. */}
+      {others && handOutcome && (
+        <div data-testid="others-hands" className="bg-white/5 rounded-xl p-4 space-y-2.5">
+          <p className="text-xs text-gray-500 uppercase tracking-widest">Everyone’s hands</p>
+          {others.map(o => {
+            const best = fullBoard.length >= 3 ? evaluateBestHand([...o.cards, ...fullBoard]) : null;
+            return (
+              <div key={o.seat} data-testid="others-hand" data-pos={o.pos} data-folded={o.folded ? 'true' : undefined}
+                className={`flex items-center gap-3 ${o.folded ? 'opacity-60' : ''}`}>
+                <div className="w-14 shrink-0">
+                  <p className="text-xs font-bold text-white">{o.pos}</p>
+                  <p className="text-[10px] text-gray-500 tabular-nums">{o.stackBB} BB</p>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {o.cards.map((c, i) => (
+                    <Card key={`m${o.seat}-${i}-${oppRevealed}`} card={oppRevealed ? c : null} faceDown={!oppRevealed} size="sm"
+                      animDelay={oppRevealed ? i * 120 : undefined} />
+                  ))}
+                </div>
+                <p className="min-w-0 text-xs leading-snug">
+                  {o.won && <span className="text-emerald-300 font-bold">Won · </span>}
+                  <span className={o.folded ? 'text-gray-500' : 'text-gray-300'}>{o.folded ? 'Folded' : best ? best.name : 'In to the end'}</span>
+                </p>
+              </div>
+            );
+          })}
+          {fullBoard.length > 0 && (
+            <div className="flex gap-1 items-center pt-1">
+              <span className="text-[10px] uppercase tracking-widest text-gray-600 mr-1">Board</span>
+              {fullBoard.map((c, i) => <Card key={`mb${i}`} card={c} size="sm" />)}
+            </div>
+          )}
         </div>
       )}
 

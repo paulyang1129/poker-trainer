@@ -25,13 +25,19 @@ import { findLeaks, spotGradeEntry, pickLeakSpot } from '../../engine/leakFinder
 import LeakFinder from './LeakFinder';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
-  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
-  gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack,
+  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation,
+  gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers,
 } from '../../engine/situations.js';
+import {
+  dealSpot, multiwayActionLog, multiwayDepthInfo, multiwayResult, multiwaySummary,
+} from '../../engine/multiwaySpots.js';
+import MultiwaySpot from './MultiwaySpot';
+import SpotStacks from './SpotStacks';
 import StackBadge from './StackBadge';
 import SpotHistory from './SpotHistory';
 import { spotActionLog } from '../../engine/spotHistory.js';
 import { testOverrides } from '../../engine/testOverrides.js';
+import { isAutomatedBrowser } from '../../ui/automation';
 import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
@@ -81,7 +87,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // savedChipsRef and come back when you finish practising.
   const [drill, setDrill]           = useState(null);
   // The action that led to the dealt spot (preflop and earlier streets), for the banner and review.
-  const spotLog = useMemo(() => (drill ? spotActionLog(drill) : null), [drill]);
+  const spotLog = useMemo(() => (!drill ? null : drill.multiway ? multiwayActionLog(drill) : spotActionLog(drill)), [drill]);
+  // A finished multiway spot: everyone else's cards for the review.
+  const [mwResult, setMwResult] = useState(null);
   const drillRef                    = useRef(null);
   const drillOppRef                 = useRef(null);
   const savedChipsRef               = useRef(null);
@@ -90,6 +98,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [drillStats, setDrillStats] = useState(() => loadDrillStats());
   // Stack depth filter for the situations: 'any' | 'short' | 'deep' (STACK_FILTERS).
   const [drillStack, setDrillStack] = useState(() => knownStack(loadPref('poker-trainer-situation-stack', 'any')));
+  // Table size filter: 'any' | 'hu' (heads-up) | 'multi' (three or more players).
+  // Automated browsers start on heads-up spots (the older end-to-end tests were
+  // written for them) unless a test sets the trainerPlayers override or saves a choice.
+  const [drillPlayers, setDrillPlayers] = useState(() => knownPlayers(loadPref('poker-trainer-situation-players', null)
+    ?? testOverrides().trainerPlayers ?? (isAutomatedBrowser() ? 'hu' : 'any')));
   // Leak finder: what you did in each graded spot, and the leak being practised
   // (Deal Hand then deals that leak's spots) with its score so far.
   const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
@@ -161,12 +174,12 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       // Situations have their own stacks: chips are conserved within one hand.
       drill: drill?.situation.id ?? null, hand: handIdRef.current,
       drillVariant: drill?.variantIndex ?? null, leakFocus: leakFocus?.id ?? null,
-      handEndPhase,
+      handEndPhase, multiway: !!drill?.multiway,
     };
   });
 
   // Tell App while a hand is being played, so switching tabs asks first.
-  const handLive = ['preflop', 'flop', 'turn', 'river'].includes(phase) && !handOutcome && !showingOutcome;
+  const handLive = (['preflop', 'flop', 'turn', 'river'].includes(phase) && !handOutcome && !showingOutcome) || phase === 'multiway';
   useEffect(() => { onHandActiveChange?.(handLive); }, [handLive]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onHandActiveChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -452,7 +465,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // Deals a practice situation: the cards, pot, stacks and the action so far are
   // set up from the spot, and the hand plays on from the player's decision.
   const dealSituationHand = () => {
-    if (STREETS.includes(phase)) return;
+    if (STREETS.includes(phase) || phase === 'multiway') return;
     // Test override: 'spot-id', 'spot-id#variant' or 'spot-id@depthBB'.
     const ov = testOverrides().trainerSituation;
     const [ovSpot, ovVariant] = ov ? String(ov).split('#') : [];
@@ -461,8 +474,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const focus = leakFocusRef.current;
     const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
-      ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack);
-    const dealt = dealSituation(sit, {
+      ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack, drillPlayers);
+    const dealt = dealSpot(sit, {
       variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
       stack: drillStack,
@@ -473,6 +486,23 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
     if (!savedChipsRef.current) savedChipsRef.current = { p: playerChips, o: oppChips };
+
+    if (d.multiway) {
+      // Three or more players: the hand plays on its own table (MultiwaySpot).
+      drillOppRef.current = null;
+      drillRef.current = d;
+      setDrill(d);
+      setMwResult(null);
+      setDecisions([]);
+      setHandOutcome(null);
+      setChipDelta(0);
+      setHandEndPhase(null);
+      setShowingOutcome(false);
+      setStoryOpen(false);
+      setGame({ holeCards: d.holeCards, board: d.board, position: d.position, oppHoleCards: null });
+      setPhase('multiway');
+      return;
+    }
 
     const opp = createTrainerOpponent({ bigBlind: BIG_BLIND });
     const heroBTN = d.position === 'BTN';
@@ -525,6 +555,31 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     handleDealAgain();
   };
 
+  // A multiway spot is over: record it like a heads-up spot and open the review.
+  const finishMultiway = ({ table, decisions: decs }) => {
+    const spot = drillRef.current;
+    if (!spot?.multiway) return;
+    const res = multiwayResult(table, spot);
+    setDecisions(decs);
+    setHandOutcome(res.outcome);
+    setChipDelta(res.delta);
+    setHandEndPhase(res.endStreet);
+    setMwResult(res);
+    setStats(recordHand(decs));
+    setDrillStats(recordDrill(spot.situation.id, !!decs[0]?.isCorrect));
+    if (decs[0]) {
+      const right = !!decs[0].isCorrect;
+      try { setSpotGrades(recordSpotGrade(spotGradeEntry(spot, decs[0].action, right))); } catch {}
+      if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
+        setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
+      }
+    }
+    try {
+      recordPlayerHand('trainer', multiwaySummary(table, spot), { decisions: decs.length, good: decs.filter(x => x.isCorrect).length });
+    } catch {}
+    setPhase('showdown');
+  };
+
   const practiceLeak = (leak) => {
     leakFocusRef.current = leak;
     recentLeakSpotsRef.current = [];
@@ -538,6 +593,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
   const chooseStack = (st) => { setDrillStack(st); savePref('poker-trainer-situation-stack', st); };
+  const choosePlayers = (pl) => { setDrillPlayers(pl); savePref('poker-trainer-situation-players', pl); };
 
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
@@ -825,7 +881,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
           {leakFocus
             ? <LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} />
-            : <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack} stats={drillStats} />}
+            : <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack}
+                players={drillPlayers} onPlayers={choosePlayers} stats={drillStats} />}
 
           <button
             data-testid="deal-situation"
@@ -861,7 +918,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           decisions={decisions}
           holeCards={game.holeCards}
           fullBoard={handEndPhase ? getBoardAtStreet(game.board, handEndPhase) : game.board}
-          oppHoleCards={handOutcome ? game.oppHoleCards : null}
+          oppHoleCards={handOutcome && !drill?.multiway ? game.oppHoleCards : null}
+          others={drill?.multiway ? mwResult?.others ?? null : null}
           handOutcome={handOutcome}
           chipDelta={chipDelta}
           onDealAgain={drill ? dealSituationHand : handleDealAgain}
@@ -870,7 +928,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             group: SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label,
             story: drill.situation.story,
             history: spotLog,
-            depth: depthInfo(drill),
+            depth: drill.multiway ? multiwayDepthInfo(drill) : depthInfo(drill),
+            stacks: drill.multiway ? drill.seats : null,
             result: bbText(chipDelta),
             leak: drill.leakId && leakFocus?.id === drill.leakId ? { title: drill.leakTitle, ...focusScore } : null,
           } : null}
@@ -903,8 +962,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
           {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
         </p>
-        <StackBadge depth={depthInfo(drill)} />
+        <StackBadge depth={drill.multiway ? multiwayDepthInfo(drill) : depthInfo(drill)} />
       </div>
+      {/* Multiway: everyone's stack, so the different depths are plain to see. */}
+      {drill.multiway && (
+        <SpotStacks seats={drill.seats} className="mt-1"
+          folded={drill.seats.map((_, i) => i).filter(i => drill.table.hand.players[i]?.folded)} />
+      )}
       {drill.leakTitle && (
         <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>
       )}
@@ -915,6 +979,12 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       <SpotHistory key={handIdRef.current} log={spotLog} className="mt-1.5" />
     </div>
   ) : null;
+
+  if (phase === 'multiway' && drill?.multiway) {
+    return (
+      <MultiwaySpot key={handIdRef.current} deal={drill} banner={banner} playerAvatar={playerAvatar} onFinished={finishMultiway} />
+    );
+  }
 
   const oppSeat = (
     <>

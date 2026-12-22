@@ -1,0 +1,224 @@
+// A multiway practice situation being played: three to six players, each with
+// their own stack, on the same table the Friends tab draws (FriendsFelt), run by
+// the friends table's rules (engine/friendTable.js) right here in the browser.
+// The other players are bots (engine/botBrain/friendBots.js).
+//
+// The deal (engine/multiwaySpots.js dealMultiway) arrives with the set-up action
+// already played and the player to act. Your first decision is graded against
+// the spot's written answer with the multiway price (gradeMultiwayDecision);
+// later ones by the usual decision grading. When the hand is over every card
+// turns face up for a moment, then onFinished({ table, decisions }) hands the
+// result to the Trainer for the review.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import FriendsFelt from '../friends/FriendsFelt';
+import ActionButtons from '../shared/ActionButtons';
+import RaiseMenu from '../shared/RaiseMenu';
+import { applyAction, dealRunout, totalChips } from '../../engine/friendTable.js';
+import { friendBotAction } from '../../engine/botBrain/friendBots.js';
+import { createBrain, createReads } from '../../engine/botBrain/index.js';
+import {
+  heroView, heroLegal, decisionPoint, gradeMultiwayDecision, posName,
+} from '../../engine/multiwaySpots.js';
+import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { BIG_BLIND, fmt } from '../../engine/constants';
+import { testOverrides } from '../../engine/testOverrides.js';
+
+const STREET_LABEL = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+// How long a bot takes, how fast an all-in board comes out, and how long the
+// finished hand (every card face up) stays before the review. Faster once you've
+// folded: you're only watching.
+const BOT_MS = [650, 1150];
+const BOT_MS_FOLDED = [220, 380];
+const RUNOUT_MS = 1200;
+const HOLD_MS = 2600;
+
+export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFinished }) {
+  const heroSeat = deal.heroSeat;
+  const [table, setTable] = useState(() => {
+    // Your seat shows your avatar and your position ("BTN (you)").
+    const t = { ...deal.table, seats: deal.table.seats.map((s, i) => (i === heroSeat ? { ...s, name: deal.seats[i].pos, avatar: playerAvatar } : s)) };
+    return t;
+  });
+  const [stamp, setStamp] = useState(0);
+  const [raising, setRaising] = useState(false);
+  const decisionsRef = useRef([]);
+  const doneRef = useRef(false);
+  const tableRef = useRef(table);
+  tableRef.current = table;
+  const to = testOverrides();
+  const fast = !!to.fastMultiway;
+
+  // One brain per bot, and table reads they share (as at a friends table).
+  const bots = useMemo(() => {
+    const brains = {};
+    deal.table.seats.forEach(s => { if (s.bot) brains[s.playerId] = createBrain(); });
+    return { brains, reads: createReads() };
+  }, [deal]);
+
+  const update = (t) => { setTable(t); setStamp(x => x + 1); };
+
+  // Bots act, the board runs out, and a finished hand goes to the review.
+  useEffect(() => {
+    const h = table.hand;
+    if (!h) return undefined;
+    if (h.result) {
+      if (doneRef.current) return undefined;
+      const timer = setTimeout(() => {
+        if (doneRef.current) return;
+        doneRef.current = true;
+        onFinished?.({ table: tableRef.current, decisions: decisionsRef.current });
+      }, fast ? 300 : HOLD_MS);
+      return () => clearTimeout(timer);
+    }
+    if (h.runout) {
+      const timer = setTimeout(() => update(dealRunout(tableRef.current)), fast ? 120 : RUNOUT_MS);
+      return () => clearTimeout(timer);
+    }
+    const seat = h.toAct;
+    if (seat < 0 || seat === heroSeat || !table.seats[seat]?.bot) return undefined;
+    const folded = h.players[heroSeat]?.folded;
+    const [lo, hi] = fast ? [60, 90] : folded ? BOT_MS_FOLDED : BOT_MS;
+    const timer = setTimeout(() => {
+      const t = tableRef.current;
+      if (t.hand !== h) return;
+      const id = t.seats[seat].playerId;
+      let a = friendBotAction(t, seat, bots.brains[id], bots.reads);
+      // e2e hook: every bot just checks or calls, so a test can play a spot out.
+      if (to.multiwayBotsCall && a) a = { type: heroLegalFor(t, seat)?.canCheck ? 'check' : 'call' };
+      try { update(applyAction(t, seat, a ?? { type: 'fold' })); } catch { update(applyAction(t, seat, { type: 'fold' })); }
+    }, lo + Math.random() * (hi - lo));
+    return () => clearTimeout(timer);
+  }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dev-only test state (like the heads-up __TRAINER_STATE__), for the soak test.
+  const startTotal = useMemo(() => totalChips(deal.table), [deal]);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    window.__MULTIWAY_STATE__ = {
+      total: totalChips(table), start: startTotal, street: table.hand.street, toAct: table.hand.toAct,
+      heroSeat, over: !!table.hand.result, players: table.seats.length,
+    };
+  });
+
+  const view = useMemo(() => heroView(table), [table]);
+  const h = view.hand;
+  const legal = heroLegal(table, heroSeat);
+  const me = table.seats[heroSeat];
+  const mine = table.hand.players[heroSeat];
+
+  // Your move: graded, then played on the table.
+  const act = (type, amount = 0) => {
+    const t = tableRef.current;
+    const l = heroLegal(t, heroSeat);
+    if (!l || doneRef.current) return;
+    const p = t.hand.players[heroSeat];
+    const toCall = l.toCall;
+    const graded = type === 'fold' && toCall === 0 ? 'fold' : type;
+    const raiseTo = type === 'raise' ? Math.min(amount, l.maxTarget) : 0;
+    const board = t.hand.board.slice(0, t.hand.shown);
+    const point = decisionPoint(t, heroSeat, deal.seats);
+    let result;
+    if (decisionsRef.current.length === 0) {
+      result = gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo);
+    } else {
+      // Later decisions: the usual grading, in position when you act last.
+      // After the flop the small blind (seat 1) acts first and the button (seat 0) last.
+      const n = t.seats.length;
+      const order = s => (s - 1 + n) % n;
+      const live = Object.keys(t.hand.players).map(Number).filter(s => !t.hand.players[s].folded);
+      const inPos = live.every(s => order(s) <= order(heroSeat));
+      result = evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
+        pot: point.pot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
+      });
+    }
+    decisionsRef.current = [...decisionsRef.current, {
+      street: t.hand.street, action: graded, board, holeCards: [...p.hole], position: deal.seats[heroSeat].pos,
+      facingBet: toCall > 0, ...result,
+    }];
+    setRaising(false);
+    const action = type === 'raise' ? { type: 'raise', amount: raiseTo }
+      : type === 'call' && toCall === 0 ? { type: 'check' } : { type };
+    try { update(applyAction(t, heroSeat, action)); } catch { /* not your turn any more */ }
+  };
+
+  // What the line above the buttons says.
+  let status;
+  if (h.result) status = resultLine(h.result, table, heroSeat);
+  else if (legal) status = legal.toCall > 0 ? `Your turn · ${fmt(legal.toCall)} to call` : 'Your turn';
+  else if (h.runout) status = 'All in: the board runs out';
+  else if (mine.folded) status = 'You folded · the hand plays out';
+  else status = `${posName(deal.seats[h.toAct]?.pos ?? '')} is thinking…`;
+
+  const maxOppTotal = Math.max(0, ...Object.entries(table.hand.players)
+    .filter(([k, q]) => Number(k) !== heroSeat && !q.folded && table.seats[k].chips > 0)
+    .map(([k, q]) => table.seats[k].chips + q.streetBet));
+
+  const top = (
+    <>
+      {banner}
+      <p data-testid="multiway-street" className="flex justify-between text-[10px] uppercase tracking-widest text-gray-500 px-1 mt-1">
+        <span>{h.result ? 'Hand over' : STREET_LABEL[h.street]}</span>
+        <span className="normal-case tracking-normal">{livePlayers(table)} players in</span>
+      </p>
+    </>
+  );
+
+  const bar = (
+    <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
+      <p data-testid="turn-status" className="flex justify-between text-xs px-1" aria-live="polite">
+        <span data-testid="multiway-status" style={{ color: legal ? '#f5c518' : '#9ca3af', fontWeight: 700 }}>{status}</span>
+        <span data-testid="multiway-pot" style={{ color: '#d1d5db', fontVariantNumeric: 'tabular-nums' }}>Pot {fmt(h.potTotal)}</span>
+      </p>
+      {!h.result && !mine.folded && (
+        <div className="relative">
+          {legal && raising && legal.canRaise && (
+            <RaiseMenu
+              pot={h.potTotal}
+              playerSB={mine.streetBet}
+              oppSB={table.hand.tableBet}
+              playerChips={me.chips}
+              maxOppTotal={maxOppTotal}
+              minRaiseTotal={legal.minTarget}
+              bigBlind={BIG_BLIND}
+              onRaise={(total) => act('raise', total)}
+              onCancel={() => setRaising(false)}
+            />
+          )}
+          <ActionButtons
+            onAction={(a) => (a === 'raise' ? setRaising(true) : act(a))}
+            disabled={!legal}
+            toCall={legal ? legal.toCall : 0}
+            raiseLocked={legal ? !legal.canRaise : false}
+            chipsIn={mine.streetBet}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div data-testid="multiway-spot" data-street={h.street} data-over={h.result ? 'true' : undefined}>
+      <FriendsFelt
+        view={view}
+        meta={{ hostSeat: heroSeat, isHost: false, connected: {} }}
+        stamp={stamp}
+        send={() => {}}
+        top={top}
+        bar={bar}
+        mode="trainer"
+      />
+    </div>
+  );
+}
+
+const heroLegalFor = (t, seat) => heroLegal(t, seat);
+const livePlayers = t => Object.values(t.hand.players).filter(p => !p.folded).length;
+
+function resultLine(result, t, heroSeat) {
+  const won = result.winners.filter(w => w.amount > 0);
+  if (!won.length) return 'Hand over';
+  return won.map(w => {
+    const who = w.seat === heroSeat ? 'You win' : `${t.seats[w.seat].name} wins`;
+    return `${who} ${fmt(w.amount)}${w.handName && result.showdown ? ` with ${w.handName}` : ''}`;
+  }).join(', ');
+}

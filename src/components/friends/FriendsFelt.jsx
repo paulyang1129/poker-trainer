@@ -93,7 +93,10 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // bar. Upright they go above and below the table; on a phone held sideways (side)
 // they go in a column beside it, with your seat. onManageSeat (host only) opens
 // the host panel for a seat.
-export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null }) {
+// mode: the data-mode of the tab it's drawn in (the Trainer's multiway spots use it too),
+// so your chips fly to and from your own seat.
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null, mode = 'friends' }) {
+  const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
   // Your seat is at the bottom. Before you sit, the bottom is the first open seat,
@@ -189,7 +192,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
         setPaying(true);
         setPotWin(wins.map((w, i) => ({
           id: id * 10 + i, amount: w.amount, seatId: w.seat, animClass: 'chip-fly-pot-target',
-          to: w.seat === view.mySeat ? '[data-mode="friends"] [data-testid="chip-player"]' : `[data-testid="friends-seat-${w.seat}"]`,
+          to: w.seat === view.mySeat ? myChipSel : `[data-testid="friends-seat-${w.seat}"]`,
         })));
         later(() => {
           setPotWin(null); setPending({}); setBanner(null);
@@ -283,7 +286,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
             pot={pot}
             potWinAnim={potWin}
             playerBetAnim={heroInHand && flights[view.mySeat]
-              ? { id: flights[view.mySeat].id, amount: flights[view.mySeat].amount, from: '[data-mode="friends"] [data-testid="chip-player"]' }
+              ? { id: flights[view.mySeat].id, amount: flights[view.mySeat].amount, from: myChipSel }
               : null}
           >
             {/* Everyone else, around the rail */}

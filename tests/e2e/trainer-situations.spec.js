@@ -18,15 +18,19 @@
  * TS-09 a mid-hand spot shows how the hand got here: every street's action, sizes in BB and the board; the review repeats it
  * TS-10 an unopened spot has no history box; a tall screen shows the history without a tap
  * TS-11 once the hand is over the opponent's cards show, after a fold too (on the table and in the review)
+ * TS-12 multiway: a six-handed squeeze spot seats everyone at their own stack, tells the story by position,
+ *       and the review grades the fold with the multiway price and shows every player's cards
+ * TS-13 the table-size filter: Multiway lists and deals only multiway spots, and the choice is kept
+ * TS-14 multiway river spot played to a showdown: calling two pair is right and the hand ends with everyone's hands
  */
 import { test, expect } from '@playwright/test';
 
-async function open(page, spot) {
-  await page.addInitScript((s) => {
+async function open(page, spot, extra = {}) {
+  await page.addInitScript(([s, x]) => {
     localStorage.removeItem('poker-trainer-situations');
     localStorage.removeItem('poker-trainer-situation-group');
-    if (s) window.__POKER_TEST_OVERRIDES__ = { trainerSituation: s };
-  }, spot ?? null);
+    if (s) window.__POKER_TEST_OVERRIDES__ = { trainerSituation: s, ...x };
+  }, [spot ?? null, extra]);
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.locator('button', { hasText: 'Trainer' }).click();
 }
@@ -243,4 +247,86 @@ test('TS-11 · after a fold the opponent\'s cards show, on the table and in the 
   await expect(oppHand).toContainText('you folded');
   // Their two cards, face up, then the flop that was out when you folded.
   await expect(oppHand.locator('[data-face-up="true"]')).toHaveCount(5);
+});
+
+const trainer = (page) => page.locator('[data-mode="trainer"]');
+
+test('TS-12 · multiway: six players at their own stacks, graded with the multiway price', async ({ page }) => {
+  await open(page, 'mw-squeeze#3', { fastMultiway: true }); // king-jack: fold to a raise and a call
+  await page.locator('[data-testid="deal-situation"]').click();
+  const spot = trainer(page).locator('[data-testid="multiway-spot"]');
+  await expect(spot).toBeVisible();
+  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Squeeze or call');
+  await expect(page.locator('[data-testid="stack-badge"]')).toContainText('100 BB effective');
+  // Every player's stack: six of them, not all the same, yours at 100.
+  const stacks = page.locator('[data-testid="spot-stack"]');
+  await expect(stacks).toHaveCount(6);
+  await expect(page.locator('[data-testid="spot-stack"][data-hero="true"]')).toContainText('You BTN');
+  await expect(page.locator('[data-testid="spot-stack"][data-hero="true"]')).toContainText('100 BB');
+  await expect(page.locator('[data-testid="spot-stack"][data-pos="SB"]')).toContainText('35 BB');
+  const amounts = new Set((await stacks.allTextContents()).map(t => t.match(/(\d+) BB/)[1]));
+  expect(amounts.size).toBeGreaterThanOrEqual(3);
+  // Six seats: you at the bottom and five around the table.
+  await expect(spot.locator('[data-testid="poker-table"] [data-testid^="friends-seat-"]')).toHaveCount(5);
+  // How it got here, by position.
+  const hist = page.locator('[data-testid="spot-history"]');
+  await expect(hist).toContainText('UTG opens to 2.5 BB');
+  await expect(hist).toContainText('MP folds');
+  await expect(hist).toContainText('CO calls 2.5 BB');
+  await expect(hist.locator('[data-testid="spot-history-now"]')).toHaveText('Your decision: 5 players in, pot 6.5 BB, 2.5 BB to call');
+  await expect(main(page).locator('button', { hasText: 'Call' })).toContainText('2,500');
+  const st = await page.evaluate(() => window.__TRAINER_STATE__);
+  expect(st.phase).toBe('multiway');
+  expect(st.multiway).toBe(true);
+
+  await main(page).locator('button', { hasText: 'Fold' }).click();
+  const review = page.locator('[data-testid="spot-review"]');
+  await expect(review).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('GTO / Optimal');
+  await expect(review.locator('[data-testid="advice-why"]')).toContainText('Pot odds: call 2.5 BB to win 6.5 BB, so you need 28% to call.');
+  await expect(review.locator('[data-testid="spot-stack"]')).toHaveCount(6);
+  await expect(page.locator('[data-testid="spot-result"]')).toContainText('Hand result 0 BB');
+  // Everyone else's cards, folded hands too.
+  const others = page.locator('[data-testid="others-hand"]');
+  await expect(others).toHaveCount(5);
+  await expect(page.locator('[data-testid="others-hand"][data-pos="MP"]')).toHaveAttribute('data-folded', 'true');
+  for (let i = 0; i < 5; i++) await expect(others.nth(i).locator('[data-face-up="true"]')).toHaveCount(2);
+  await expect(page.locator('[data-testid="opp-hand"]')).toHaveCount(0);
+});
+
+test('TS-13 · the table-size filter deals multiway spots and is kept', async ({ page }) => {
+  await open(page, null, { fastMultiway: true });
+  // An automated browser starts on heads-up spots (people start on Any table).
+  await expect(page.locator('[data-testid="situation-players-hu"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-testid="situation-players-multi"]').click();
+  const list = page.locator('[data-testid="situation-list"]');
+  await expect(list).toContainText('players');
+  await expect(list).not.toContainText('Open from the button');
+  expect(await page.evaluate(() => localStorage.getItem('poker-trainer-situation-players'))).toBe('multi');
+  await page.locator('[data-testid="deal-situation"]').click();
+  await expect(trainer(page).locator('[data-testid="multiway-spot"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-stack"]').first()).toBeVisible();
+  // Heads-up only: no multiway spots listed.
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('button', { hasText: 'Trainer' }).click();
+  await expect(page.locator('[data-testid="situation-players-multi"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-testid="situation-players-hu"]').click();
+  await expect(list).not.toContainText('players');
+});
+
+test('TS-14 · multiway river: call two pair, play to a showdown, see everyone\'s hands', async ({ page }) => {
+  await open(page, 'mw-river-overcall#1', { fastMultiway: true, multiwayBotsCall: true });
+  await page.locator('[data-testid="deal-situation"]').click();
+  await expect(trainer(page).locator('[data-testid="multiway-spot"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history-now"]')).toHaveText('Your decision: 3 players in, pot 36.5 BB, 9 BB to call');
+  await expect(trainer(page).locator('[data-testid="friends-board"] > *')).toHaveCount(5);
+  await main(page).locator('button', { hasText: 'Call' }).click();
+  const review = page.locator('[data-testid="spot-review"]');
+  await expect(review).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('GTO / Optimal');
+  await expect(review.locator('[data-testid="advice-why"]')).toContainText('you need 20% to call');
+  await expect(page.locator('[data-testid="others-hand"]')).toHaveCount(3);
+  await expect(page.locator('[data-testid="others-hand"][data-pos="SB"]')).toHaveAttribute('data-folded', 'true');
+  await expect(page.locator('[data-testid="others-hands"]')).toContainText('Board');
+  await expect(page.locator('button', { hasText: 'Next Situation' })).toBeVisible();
 });
