@@ -80,6 +80,17 @@ export function saveBotChips(player, source = 'other') {
   } catch {}
 }
 
+// ── Chip shop: when each free package was last claimed ───────────────────────
+const SHOP_KEY = 'poker-trainer-chip-shop';
+
+export function loadShopClaims() {
+  try { return JSON.parse(localStorage.getItem(SHOP_KEY))?.claims || {}; } catch { return {}; }
+}
+
+export function saveShopClaims(claims) {
+  try { localStorage.setItem(SHOP_KEY, JSON.stringify({ claims })); } catch {}
+}
+
 // ── Hand history (Bot Practice) ──────────────────────────────────────────────
 // Records are built by src/engine/handHistory.js.
 
