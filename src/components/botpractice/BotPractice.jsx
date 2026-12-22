@@ -19,7 +19,7 @@ import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
-import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand } from '../../platform/storage';
+import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult } from '../../platform/storage';
 import { botsHandSummary } from '../../engine/playerStats.js';
 import { isAutomatedBrowser } from '../../ui/automation';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
@@ -39,6 +39,12 @@ import LeaveConfirm from '../shared/LeaveConfirm';
 import { tableMin, tableMax, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from './buyIn';
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
+import TableModeSwitch from './TableModeSwitch';
+import SitAndGoSetup from './SitAndGoSetup';
+import SitAndGoResult from './SitAndGoResult';
+import {
+  SNG_START_STACK, DEFAULT_SNG_SPEED, blindsAt, sngEntry, createSitAndGo, afterHand, leaveSitAndGo, ordinal, speedById,
+} from '../../engine/sitAndGo.js';
 
 const RESULT_HOLD_MS = 1500; // how long a hand's result shows before the next hand deals itself
 
@@ -156,8 +162,22 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // buy-in and how tough the bots are. Picked at the setup screen.
   const [levelId, setLevelId] = useState(() => defaultLevelId(loadBotChips().player));
   const level      = levelById(levelId);
-  const bigBlind   = level.bb;
-  const smallBlind = level.sb;
+  // Cash table or Sit & Go (engine/sitAndGo.js). In a Sit & Go the blinds come
+  // from its schedule and rise between hands; the stacks are tournament chips,
+  // not bank chips (the entry was paid from the bank at the start).
+  const [tableMode, setTableMode] = useState(() => (loadPref('poker-trainer-botMode', 'cash') === 'sng' ? 'sng' : 'cash'));
+  const [sngSpeed, setSngSpeed]   = useState(() => speedById(loadPref('poker-trainer-sngSpeed', DEFAULT_SNG_SPEED)).id);
+  const [sng, setSng]             = useState(null);
+  const sngRef = useRef(null);
+  sngRef.current = sng;
+  const [sngNote, setSngNote]     = useState(null); // knock-outs / blinds going up, shown with a hand's result
+  const [sngResults, setSngResults] = useState(() => loadSngResults());
+  // Settles the Sit & Go for a hand whose end is still animating (Stand Up then counts it first).
+  const pendingSngSettleRef = useRef(null);
+  const sngBlinds  = sng ? blindsAt(sng.handsPlayed, sng.speedId) : null;
+  const bigBlind   = sngBlinds ? sngBlinds.bb : level.bb;
+  const smallBlind = sngBlinds ? sngBlinds.sb : level.sb;
+  const bigBlindNow = bigBlind, smallBlindNow = smallBlind; // for dealHand, whose own blinds shadow these
   const TABLE_MIN  = tableMin(bigBlind);
   const TABLE_MAX  = tableMax(bigBlind);   // 250 BB (no cap in automated test browsers)
   const levelRef   = useRef(level);
@@ -291,7 +311,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // header balance follows the table and a reload mid-hand counts as a fold
   // rather than undoing the hand.
   useEffect(() => {
-    if (phase === 'setup') return;
+    if (phase === 'setup' || sngRef.current) return; // Sit & Go stacks are tournament chips
     saveBotChips(reserveChipsRef.current + playerChips, 'table');
   }, [playerChips, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -313,7 +333,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         chooseLevel(playableLevelId(levelRef.current.id, newTotal), newTotal);
         return;
       }
-      reserveChipsRef.current = Math.max(0, newTotal - playerChipsRef.current);
+      // At a Sit & Go the whole bank is in reserve (the stack is tournament chips).
+      reserveChipsRef.current = sngRef.current ? newTotal : Math.max(0, newTotal - playerChipsRef.current);
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
@@ -329,6 +350,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const goNextHand = () => {
     if (phaseRef.current !== 'result') return;
     const alive = bots.filter(b => b.chips > 0);
+    const t = sngRef.current;
+    if (t) {
+      // A Sit & Go deals on at its next blind level until you're out or have won.
+      if (t.finish || playerChips <= 0 || alive.length === 0) setPhase('gameover');
+      else dealHand(alive, playerChips, blindsAt(t.handsPlayed, t.speedId));
+      return;
+    }
     if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
     else dealHand(alive, playerChips);
   };
@@ -397,7 +425,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // player or the round closes (src/engine/bettingRound.js). Records each bot action
   // in the hand history in the order it happened.
   const walkBots = ({ street, board, bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, pot: potNow, heroCanAct, respondingToPlayerRaise = false,
-                     lastRaise = roundRef.current.lastRaise, callOnly = roundRef.current.callOnly }) => {
+                     lastRaise = roundRef.current.lastRaise, callOnly = roundRef.current.callOnly, bb = bigBlind }) => {
     const brainTable = {
       bots: walkFrom,
       player: {
@@ -409,7 +437,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const r = runBotTurns({
       bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, raiseCap: STREET_RAISE_CAP,
       heroCanAct, pot: potNow, lastRaise, callOnly,
-      decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable, bigBlind }),
+      decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable, bigBlind: bb }),
     });
     roundRef.current = { pending: r.pending, raiseCount: r.raiseCount, lastRaise: r.lastRaise, callOnly: r.callOnly };
     setStreetLastRaise(r.lastRaise);
@@ -519,7 +547,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   // ── dealHand ──────────────────────────────────────────────────────────────────
 
-  const dealHand = (botsForHand, currentPlayerChips) => {
+  // blinds: { sb, bb } for this hand (a Sit & Go's next level); the table's own otherwise.
+  const dealHand = (botsForHand, currentPlayerChips, blinds = null) => {
+    const smallBlind = blinds?.sb ?? smallBlindNow;
+    const bigBlind   = blinds?.bb ?? bigBlindNow;
     const deck = createDeck();
     let idx    = 0;
     const pCards = [deck[idx++], deck[idx++]];
@@ -620,7 +651,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       startSeat: firstToActSeat('preflop', dealerIdx, numSeats),
       pending: openingPending(newPlayerChips, false, freshBots),
       tableBet: actualMaxBlind, raiseCount: 0, pot: startPot, heroCanAct: newPlayerChips > 0,
-      lastRaise: bigBlind, callOnly: new Set(),
+      lastRaise: bigBlind, callOnly: new Set(), bb: bigBlind,
     });
     const { bots: finalBots, tableBet: tBet, potAdded } = preflop;
     const activePre = finalBots.filter(b => !b.folded);
@@ -808,10 +839,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
 
     endingChipsRef.current = newPlayerChips;
+    pendingSngSettleRef.current = sngRef.current ? () => settleSngHand(newPlayerChips, startChips, updatedBots) : null;
     const commitResult = () => {
       if (gen !== handGenRef.current) return;
       endingChipsRef.current = null;
-      saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
+      pendingSngSettleRef.current = null;
+      if (sngRef.current) settleSngHand(newPlayerChips, startChips, updatedBots);
+      else saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -888,6 +922,64 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     }
   };
 
+  // ── Sit & Go ──────────────────────────────────────────────────────────────────
+
+  // After each hand: count it, knock out busted players, note rising blinds, and
+  // pay your prize from the pool once you're out or have won.
+  const settleSngHand = (heroChips, heroStart, finishedBots) => {
+    const before = sngRef.current;
+    if (!before || before.finish) return;
+    const next = afterHand(before, {
+      hero: { startChips: heroStart, chips: heroChips },
+      bots: finishedBots.map(b => ({ id: b.id, name: b.name, startChips: b.handStartChips ?? b.chips, chips: b.chips })),
+    });
+    sngRef.current = next;
+    setSng(next);
+    const notes = next.out.slice(before.out.length).map(o => `${o.name} is out in ${ordinal(o.place)}`);
+    if (!next.finish) {
+      const was = blindsAt(before.handsPlayed, before.speedId);
+      const now = blindsAt(next.handsPlayed, next.speedId);
+      if (now.level > was.level) notes.push(`Blinds up to ${now.sb.toLocaleString()}/${now.bb.toLocaleString()}`);
+    }
+    setSngNote(notes.length ? notes.join(' · ') : null);
+    if (next.finish) payOutSng(next);
+  };
+
+  const payOutSng = (t) => {
+    const bank = reserveChipsRef.current + t.finish.prize;
+    reserveChipsRef.current = bank;
+    saveBotChips(bank, 'table');
+    try { recordSngResult({ levelId: t.levelId, players: t.players, place: t.finish.place, entry: t.entry, prize: t.finish.prize }); } catch {}
+    setSngResults(loadSngResults());
+  };
+
+  // Pay the entry from the bank and deal the first hand: everyone on the same
+  // tournament stack at the first blind level.
+  const startSng = () => {
+    const bank = loadBotChips().player;
+    const entry = sngEntry(level.id);
+    if (bank < entry) return;
+    const t = createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 });
+    reserveChipsRef.current = bank - entry;
+    saveBotChips(bank - entry, 'table');
+    sngRef.current = t;
+    setSng(t);
+    setSngNote(null);
+    sessionRef.current = null;
+    setLastSession(null);
+    const stack = testOverrides().sngStack ?? SNG_START_STACK;
+    const initialBots = Array.from({ length: botCount }, (_, i) => ({ ...makeBot(i, level.id), chips: stack }));
+    readsRef.current = createReads();
+    setBots(initialBots);
+    dealHand(initialBots, stack, blindsAt(0, t.speedId));
+  };
+
+  const exitSng = () => {
+    sngRef.current = null;
+    setSng(null);
+    setSngNote(null);
+  };
+
   // ── Navigation helpers ────────────────────────────────────────────────────────
 
   const returnToSetup = () => {
@@ -921,10 +1013,24 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setWatching(false);
     setHeroFolding(false);
     setHandEnding(false);
+    setSngNote(null);
     setPhase('setup');
   };
 
   const handleLeave = () => {
+    if (sngRef.current) {
+      // Leaving a Sit & Go: a hand still settling counts first; then you finish
+      // in the worst place still open (and collect it if it pays).
+      if (handEnding) pendingSngSettleRef.current?.();
+      pendingSngSettleRef.current = null;
+      endingChipsRef.current = null;
+      let t = sngRef.current;
+      if (!t.finish) { t = leaveSitAndGo(t); sngRef.current = t; payOutSng(t); }
+      returnToSetup();
+      setSng(t);
+      setPhase('gameover');
+      return;
+    }
     // Leaving while a finished hand's pot is still moving: bank what the hand paid out.
     const tableChips = handEnding && endingChipsRef.current != null ? endingChipsRef.current : playerChips;
     endingChipsRef.current = null;
@@ -1189,6 +1295,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       heroFolding,
       watching,
       handEnding,
+      bigBlind,
+      sng: sng ? { handsPlayed: sng.handsPlayed, remaining: sng.remaining, finish: sng.finish, entry: sng.entry, prizes: sng.prizes } : null,
     };
     window.__POKER_STATE__ = snap;
     if (Array.isArray(window.__PHASE_LOG__)) {
@@ -1201,6 +1309,28 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   });
 
   // ── Render: Setup ─────────────────────────────────────────────────────────────
+
+  const pickMode = (m) => { setTableMode(m); savePref('poker-trainer-botMode', m); };
+
+  if (phase === 'setup' && tableMode === 'sng') {
+    return (
+      <div className="space-y-4 py-4">
+        <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
+        <TableModeSwitch mode={tableMode} onChange={pickMode} />
+        <SitAndGoSetup
+          bank={playerChips}
+          levelId={level.id}
+          onPickLevel={(id) => { chooseLevel(id, playerChips); savePref('poker-trainer-botLevel', id); }}
+          botCount={botCount}
+          onBotCount={(n) => { setBotCount(n); savePref('poker-trainer-botCount', String(n)); }}
+          speedId={sngSpeed}
+          onSpeed={(id) => { setSngSpeed(id); savePref('poker-trainer-sngSpeed', id); }}
+          results={sngResults}
+          onStart={startSng}
+        />
+      </div>
+    );
+  }
 
   if (phase === 'setup') {
     const savedChips   = playerChips;
@@ -1257,6 +1387,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           </div>
         )}
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
+        <TableModeSwitch mode={tableMode} onChange={pickMode} />
         <div className="text-center">
           <h2 className="text-xl font-bold text-white">Bot Practice</h2>
           <p className="text-sm text-gray-500 mt-1">Casual play — no coaching, just poker.</p>
@@ -1458,6 +1589,17 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   // ── Render: Game Over ─────────────────────────────────────────────────────────
 
+  if (phase === 'gameover' && sng?.finish) {
+    return (
+      <SitAndGoResult
+        sng={sng}
+        canPlayAgain={loadBotChips().player >= sng.entry && level.id === sng.levelId}
+        onAgain={() => { returnToSetup(); exitSng(); startSng(); }}
+        onDone={() => { exitSng(); returnToSetup(); }}
+      />
+    );
+  }
+
   if (phase === 'gameover') {
     const playerWon = playerChips > 0;
     return (
@@ -1511,11 +1653,22 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           </span>
           <span className="text-[10px] text-gray-500 whitespace-nowrap flex items-center gap-1">
             <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 7, height: 7, background: level.chip.rim, boxShadow: `0 0 0 1px ${level.chip.ins}` }} />
-            <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
+            {sng ? (
+              // Sit & Go: this level's blinds and how many hands until they go up.
+              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level}`}>
+                Blinds {smallBlind.toLocaleString()}/{bigBlind.toLocaleString()} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
+              </span>
+            ) : (
+              <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
+            )}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {!isResult && (
+          {sng ? (
+            <span data-testid="sng-left" className="active-count text-[11px] text-gray-500 whitespace-nowrap">
+              {sng.remaining} of {sng.players} left
+            </span>
+          ) : !isResult && (
             <span className="active-count text-[11px] text-gray-500 whitespace-nowrap">
               {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
@@ -1532,13 +1685,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           </button>
           <button
             data-testid="stand-up-btn"
-            onClick={() => (handLive ? setConfirmLeave(true) : handleLeave())}
+            onClick={() => (handLive || (sng && !sng.finish) ? setConfirmLeave(true) : handleLeave())}
             className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap"
             style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}
           >
-            ↩ Stand Up
+            {sng ? '↩ Leave' : '↩ Stand Up'}
           </button>
         </div>
       </div>
@@ -1687,6 +1840,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                 {result.message}
               </p>
               {result.sub && <p className="text-xs text-gray-400">{result.sub}</p>}
+              {sng && sngNote && <p data-testid="sng-note" className="text-xs font-semibold mt-0.5" style={{ color: '#f0a500' }}>{sngNote}</p>}
             </div>
           </div>
         )}
@@ -1792,13 +1946,18 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
       {confirmLeave && (
         <LeaveConfirm
-          title="Stand up mid-hand?"
-          body={(() => {
+          title={sng ? 'Leave the Sit & Go?' : 'Stand up mid-hand?'}
+          body={sng ? (() => {
+            const place = sng.remaining;
+            const prize = sng.prizes[place - 1] ?? 0;
+            return `${handLive ? "You'll fold this hand and" : "You'll"} finish ${ordinal(place)} of ${sng.players}${prize > 0 ? ` and win ${fmt(prize)}` : ', with no prize'}.`;
+          })() : (() => {
             const inPot = Math.max(0, (handStartChipsRef.current ?? playerChips) - playerChips);
             return inPot > 0
               ? `You'll fold this hand, and the ${fmt(inPot)} you've put in stays in the pot.`
               : "You'll fold this hand.";
           })()}
+          confirmLabel={sng ? 'Leave the tournament' : undefined}
           onCancel={() => setConfirmLeave(false)}
           onConfirm={() => { setConfirmLeave(false); handleLeave(); }}
         />
