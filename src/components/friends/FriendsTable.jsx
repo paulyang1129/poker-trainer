@@ -376,7 +376,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     const r = view.lastRebuy;
     if (!r || r.seq <= seenRebuy.current) return;
     seenRebuy.current = r.seq;
-    if (r.seat !== view.mySeat) showNote?.(`${nameAt(r.seat)} added ${fmt(r.amount)} chips.`);
+    if (r.seat !== view.mySeat) showNote?.(`${nameAt(r.seat)} added ${fmtChips(r.amount)} chips.`);
   }, [view.lastRebuy?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let status;
