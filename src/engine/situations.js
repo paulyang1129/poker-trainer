@@ -9,6 +9,10 @@
 //   id, group ('preflop' | 'flop' | 'turn' | 'river'), title, story
 //   heroPos   'BTN' | 'BB' (heads-up: the button is the small blind)
 //   stackBB   both players' stacks at the start of the hand, in big blinds
+//   oppStackBB  (optional) the opponent's stack when it differs from the player's
+//   otherDepths (optional) the same spot at other stack depths, so the right play
+//             can change with the stacks: [{ stackBB, oppStackBB?, story, script?,
+//             oppRange?, variants }]. Fields left out come from the template.
 //   street    the street the player is dropped into
 //   script    the action so far, after the blinds: [street, who, act, toBB]
 //             who 'hero' | 'opp'; act 'bet' | 'raise' | 'call' | 'check';
@@ -68,6 +72,21 @@ export const SITUATIONS = [
       { hero: '[78]2o', best: ['fold'], ok: ['raise'], why: 'Unconnected offsuit trash like this is one of the few hands that loses money even from the button. Opening it now and then is fine; folding is the safer default.',
         miss: { call: 'Limping a hand this weak just invites the big blind to raise you off it.' }, cost: 0.6 },
     ],
+    otherDepths: [
+      {
+        stackBB: 25, story: 'Heads-up, only 25 big blinds each. You have the button and act first.',
+        variants: [
+          { hero: '[KQ]7o', best: ['raise'], size: { bb: 2 }, sizeWhy: 'At 25 big blinds a min-raise to 2 is plenty: it risks less, takes the blinds just as often, and leaves you room to fold if they shove.',
+            why: 'Still an easy open at 25 big blinds: a king or queen is ahead of a random hand. Open small, because the big blind can re-shove.',
+            miss: { fold: 'Folding gives away the blinds with a hand that’s ahead.', call: 'Limping lets the big blind see a free flop or shove on you.' } },
+          { hero: 'A[2-5]o', best: ['raise'], size: { bb: 2 }, sizeWhy: 'At 25 big blinds a min-raise to 2 is plenty: it risks less and keeps the shove-or-fold decision theirs.',
+            why: 'Any ace opens at 25 big blinds. Min-raise: you’re happy to call a re-shove with most aces at this depth.',
+            miss: { fold: 'An ace is far too strong to fold heads-up.' } },
+          { hero: '[78]2o', best: ['fold'], ok: ['raise'], why: 'With 25 big blinds a raise that gets re-shoved costs you a big share of your stack, and this hand can’t call. Fold the very worst hands.',
+            miss: { call: 'Limping trash this short just invites a shove.' }, cost: 0.6 },
+        ],
+      },
+    ],
   },
   {
     id: 'pf-bb-defend', group: 'preflop', title: 'Defend your big blind',
@@ -85,6 +104,22 @@ export const SITUATIONS = [
       { hero: 'A5s', best: ['raise', 'call'], size: { bb: 9 }, why: 'Ace-five suited works either way: a re-raise has blockers to the button’s best hands and makes straights and flushes when called; a call is fine too.' },
       { hero: '[78]3o', best: ['fold'], ok: ['call'], why: 'Even with a good price, unconnected low offsuit cards miss too often and win too little when they hit. Let this one go.',
         miss: { raise: 'Re-raising trash out of position burns chips.' }, cost: 0.6 },
+    ],
+    otherDepths: [
+      {
+        stackBB: 15, story: 'Heads-up, only 15 big blinds each. The button min-raises to 2 big blinds. You need 1 more.',
+        script: [['preflop', 'opp', 'raise', 2]],
+        variants: [
+          { hero: 'A[QJ]o', best: ['raise'], size: { allIn: true }, why: 'At 15 big blinds a re-raise is an all-in. Ace-queen and ace-jack crush a wide button range, and shoving wins the 3 big blinds in the middle often.',
+            miss: { call: 'Calling out of position this short wastes your hand: shove and make them decide.', fold: 'Folding a strong ace this short is a big mistake.' } },
+          { hero: '55', best: ['raise'], ok: ['call'], size: { allIn: true }, why: 'A small pair is a re-shove at 15 big blinds: it’s ahead of most of a min-raising range, and folds win a pot that’s a fifth of your stack.',
+            miss: { fold: 'A pocket pair this short is too strong to fold to a min-raise.' } },
+          { hero: 'T4s', best: ['call'], ok: ['fold'], why: 'You pay 1 to win 4, so you need only 20%. A suited hand gets there, but it’s too weak to shove.',
+            miss: { raise: 'Shoving ten-four gets called by every hand that beats it.' } },
+          { hero: '[78]3o', best: ['fold'], ok: ['call'], why: 'Even at a good price, unconnected low offsuit cards miss too often. Short-stacked, every chip you waste matters more.',
+            miss: { raise: 'A shove with trash gets called by better hands.' }, cost: 0.6 },
+        ],
+      },
     ],
   },
   {
@@ -105,6 +140,37 @@ export const SITUATIONS = [
       { hero: '[KQ][43]o', best: ['fold'], why: 'King or queen with a low kicker was a fine open but it’s dominated by a 3-betting range. Fold and move on.',
         miss: { call: 'Calling with a dominated hand bleeds chips when you hit top pair and they have a better kicker.', raise: 'A 4-bet bluff here has no blockers and no playability.' } },
     ],
+    otherDepths: [
+      {
+        stackBB: 25, story: 'Heads-up, only 25 big blinds. You opened the button to 2 and the big blind re-raised to 7. You need 5 more.',
+        script: [['preflop', 'hero', 'raise', 2], ['preflop', 'opp', 'raise', 7]],
+        oppRange: BB_3BET,
+        variants: [
+          { hero: '99', best: ['raise'], size: { allIn: true }, why: 'At 25 big blinds nines are a shove against a 3-bet: you’re ahead of their bluffs and flip with their overcards. Calling leaves you an awkward stack on a scary flop.',
+            miss: { call: 'Calling puts over a quarter of your stack in and you still face a bet on most flops. At this depth, shove.', fold: 'Nines are too strong to fold to a 3-bet this short.' } },
+          { hero: '[QK][QK]', best: ['raise'], size: { allIn: true }, why: 'With 25 big blinds there’s no room for a small 4-bet. Just get it all in with your premium pair.',
+            miss: { call: 'Calling only lets them see a cheap flop. Shove.', fold: 'Folding a premium pair is a big mistake.' } },
+          { hero: '[76]5s', best: ['fold'], ok: ['call'], why: 'Suited connectors need deep stacks to pay off when they hit. At 25 big blinds you can’t win enough later to justify calling a 3-bet.',
+            miss: { raise: 'A shove with a suited connector gets called by every pair and big ace.' } },
+          { hero: '[KQ][43]o', best: ['fold'], why: 'A weak king or queen is dominated by a 3-betting range at any depth. Fold.',
+            miss: { call: 'Calling with a dominated hand bleeds chips.', raise: 'A shove here gets called only by better.' } },
+        ],
+      },
+      {
+        stackBB: 200, story: 'Heads-up, 200 big blinds deep. You opened the button to 2.5 and the big blind re-raised to 9. You need 6.5 more.',
+        variants: [
+          { hero: '[2-5][2-5]', best: ['call'], why: 'At 200 big blinds a small pair is a set-mining call: you flop a set about one time in eight, and when you do their overpairs can pay off a huge pot.',
+            miss: { fold: 'This deep, the money you win when you flop a set makes the call profitable.', raise: '4-betting a small pair turns it into a bluff.' } },
+          { hero: '[76]5s', best: ['call'], why: 'Deep stacks are where suited connectors shine: you’re in position and the payoff when you hit is big.',
+            miss: { fold: 'In position and this deep, a suited connector is a clear call.' } },
+          { hero: '[QK][QK]', best: ['raise'], ok: ['call'], size: { bb: 25 }, sizeWhy: 'Deeper stacks need a slightly bigger 4-bet: about 25 big blinds.',
+            why: 'Queens or kings still 4-bet at 200 deep. Go a bit bigger, to about 25 big blinds, since the stacks behind are huge.',
+            miss: { fold: 'Folding a premium pair to a 3-bet is a big mistake.' } },
+          { hero: '[KQ][43]o', best: ['fold'], why: 'Deep stacks make dominated hands worse, not better: top pair with a weak kicker can lose a huge pot. Fold.',
+            miss: { call: 'Calling with a dominated hand this deep risks stacking off with the second-best hand.' } },
+        ],
+      },
+    ],
   },
   {
     id: 'pf-short-shove', group: 'preflop', title: 'Short stack: shove or fold',
@@ -121,12 +187,58 @@ export const SITUATIONS = [
       { hero: '[97]2o', best: ['fold'], why: 'Even short-stacked, the very worst offsuit hands fold. When called you’re a big underdog.',
         miss: { raise: 'Shoving trash gets called by everything that beats it.', call: 'Limping trash just loses the small blind slowly.' }, cost: 0.6 },
     ],
+    otherDepths: [
+      {
+        stackBB: 3, story: 'Heads-up, only 3 big blinds each. You have the button and act first.',
+        variants: [
+          { hero: '[97]2o', best: ['raise'], ok: ['fold'], size: { allIn: true }, why: 'At 3 big blinds the blinds are a third of your stack, and even the worst hand has about a third of the equity when called. Shove any two cards.',
+            miss: { fold: 'Waiting for a better hand this short lets the blinds eat you.', call: 'Limping lets the big blind shove you off the pot.' }, cost: 0.6 },
+          { hero: 'Q[2-5]o', best: ['raise'], size: { allIn: true }, why: 'A queen at 3 big blinds is an easy shove: you’re ahead of half their hands and the blinds are a big prize.',
+            miss: { fold: 'Far too tight at 3 big blinds.' } },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'pf-call-shove', group: 'preflop', title: 'Facing an all-in',
+    story: 'Heads-up, 10 big blinds each. The button shoves all in. You’re in the big blind and need 9 more to call.',
+    heroPos: 'BB', stackBB: 10, street: 'preflop',
+    script: [['preflop', 'opp', 'raise', 10]],
+    oppRange: ['AA', 'KK', 'QQ', 'TT', '88', '66', '44', '22', 'AKo', 'AJs', 'A9o', 'A6s', 'A3o', 'KQo', 'KJs', 'KTo', 'K8s', 'K6o', 'K3s',
+      'QJo', 'QTs', 'Q8o', 'Q6s', 'JTo', 'J9s', 'J7o', 'T9o', 'T8s', 'T7o', '98s', '97o', '87s', '86o', '76s', '65s', '54s'],
+    variants: [
+      { hero: 'K[87]o', best: ['call'], why: 'A wide 10-big-blind shove includes lots of hands you beat. You risk 9 to win 11, so you need about 45%, and king-seven has about half.',
+        miss: { fold: 'Too tight: against a wide short-stack shove this king is well worth a call.' } },
+      { hero: 'A[2-4]o', best: ['call'], why: 'Any ace is a call against a 10-big-blind shove: you’re ahead of their kings, queens and small cards.',
+        miss: { fold: 'Folding an ace to a short shove gives up a profitable call.' } },
+      { hero: '99', best: ['call'], why: 'A middle pair is ahead of most of a wide shoving range. Call.',
+        miss: { fold: 'Nines are well ahead of a 10-big-blind shoving range.' } },
+      { hero: '[73]2o', best: ['fold'], why: 'Even getting a decent price, the worst hands are too far behind a shoving range. Fold and wait.',
+        miss: { call: 'Calling with trash loses even against a wide range.' } },
+    ],
+    otherDepths: [
+      {
+        stackBB: 25, story: 'Heads-up, 25 big blinds each, against a tight player. The button shoves all in. You’re in the big blind and need 24 more to call.',
+        script: [['preflop', 'opp', 'raise', 25]],
+        oppRange: ['AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', 'AKs', 'AKo', 'AQs', 'AQo', 'AJs', 'KQs'],
+        variants: [
+          { hero: 'K[87]o', best: ['fold'], why: 'A deep shove from a tight player is big pairs and big aces. King-seven is crushed: you need about 48% and have under 30%.',
+            miss: { call: 'The same king that calls a 10-big-blind shove is a fold here: this range is much stronger.' } },
+          { hero: 'A[2-4]o', best: ['fold'], why: 'A small ace is dominated by every big ace in their range and behind all their pairs. Fold.',
+            miss: { call: 'Calling 24 big blinds with a dominated ace loses a lot.' } },
+          { hero: '99', best: ['fold'], why: 'Against tens and better plus big aces, nines win only about 42%. You need about 48%, so fold, though it hurts.',
+            miss: { call: 'Close, but nines are slightly behind this range. At 10 big blinds it would be a call.' }, cost: 0.6 },
+          { hero: 'JJ', best: ['call'], why: 'Jacks beat their smaller pairs and are a slight favorite against big aces: about 53% overall. That’s enough to call.',
+            miss: { fold: 'Jacks are ahead of enough of this range to call even a tight shove.' } },
+        ],
+      },
+    ],
   },
 
   // ── Flop ───────────────────────────────────────────────────────────────────
   {
     id: 'fl-cbet-dry', group: 'flop', title: 'C-bet a dry ace-high flop',
-    story: 'You opened the button to 2.5, the big blind called. They check the flop to you.',
+    story: '100 big blinds deep. You opened the button to 2.5, the big blind called. They check the flop to you.',
     heroPos: 'BTN', stackBB: 100, street: 'flop',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check']],
     oppRange: BB_DEFEND,
@@ -141,7 +253,7 @@ export const SITUATIONS = [
   },
   {
     id: 'fl-face-cbet-draw', group: 'flop', title: 'Facing a small c-bet',
-    story: 'The button opened to 2.5 and you called in the big blind. You check, and they bet a third of the pot.',
+    story: '100 big blinds deep. The button opened to 2.5 and you called in the big blind. You check, and they bet a third of the pot.',
     heroPos: 'BB', stackBB: 100, street: 'flop',
     script: [['preflop', 'opp', 'raise', 2.5], ['preflop', 'hero', 'call', 2.5], ['flop', 'hero', 'check'], ['flop', 'opp', 'bet', 1.7]],
     oppRange: BTN_OPEN,
@@ -156,10 +268,30 @@ export const SITUATIONS = [
         why: 'No pair and no draw. Even at a good price you rarely win this pot, and a raise bluff doesn’t fold their better hands.',
         miss: { call: 'Calling with nothing just delays the fold to a turn bet.' } },
     ],
+    otherDepths: [
+      {
+        stackBB: 20, story: 'Heads-up, only 20 big blinds. The button min-raised to 2 and you called in the big blind. You check, and they bet a third of the pot.',
+        script: [['preflop', 'opp', 'raise', 2], ['preflop', 'hero', 'call', 2], ['flop', 'hero', 'check'], ['flop', 'opp', 'bet', 1.3]],
+        variants: [
+          { hero: 'A:x 5:x', board: ['K:x', '8:x', '3:y', '*:?', '*:?'], best: ['raise'], ok: ['call'], size: { allIn: true }, expect: 0,
+            why: 'With 18 big blinds behind and 5 in the pot, a nut flush draw is a check-raise all in: they fold often, and when called you still have around 40% or more.',
+            miss: { call: 'Calling is fine, but at this depth shoving wins the pot right away much of the time.', fold: 'Folding the nut flush draw is a big mistake.' } },
+          { hero: '9:x 7:x', board: ['K:x', '8:x', '3:y', '*:?', '*:?'], best: ['raise', 'call'], size: { allIn: true }, expect: 0,
+            why: 'A flush draw with 18 big blinds behind can shove: fold equity plus about 35% when called. Calling and seeing the turn is fine too.',
+            miss: { fold: 'A flush draw is too strong to fold to a small bet.' } },
+          { hero: 'T:z 8:w', board: ['K:x', '8:x', '3:y', '*:?', '*:?'], best: ['call'], ok: ['raise'], expect: 1,
+            why: 'Middle pair calls a small bet. Short-stacked you can call down more often, because their bluffs have less room to push you off.',
+            miss: { fold: 'Too good to fold to a small bet.' } },
+          { hero: '6:z 2:w', board: ['K:x', '9:x', '4:y', '*:?', '*:?'], best: ['fold'], expect: 0,
+            why: 'No pair and no draw. A shove here only gets called by better hands.',
+            miss: { call: 'Calling with nothing just delays the fold.', raise: 'Shoving air into a king-high board rarely works.' } },
+        ],
+      },
+    ],
   },
   {
     id: 'fl-face-xr', group: 'flop', title: 'Facing a check-raise',
-    story: 'You opened the button, the big blind called. You bet a third of the pot on the flop and they check-raised to 6 big blinds.',
+    story: '100 big blinds deep. You opened the button, the big blind called. You bet a third of the pot on the flop and they check-raised to 6 big blinds.',
     heroPos: 'BTN', stackBB: 100, street: 'flop',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.7], ['flop', 'opp', 'raise', 6]],
     oppRange: ['88', '44', 'J8s', 'T9s', '97s', 'Q9s', 'KJo', 'J4s', '76s', 'A5s', 'K8s'],
@@ -172,10 +304,27 @@ export const SITUATIONS = [
         why: 'Your c-bet didn’t work. With no pair and no draw you can’t continue against a check-raise.',
         miss: { call: 'Calling with king-high hoping to hit is too expensive here.', raise: 'Re-bluffing a check-raise with no equity is a big risk for little gain.' } },
     ],
+    otherDepths: [
+      {
+        stackBB: 25, story: 'Heads-up, only 25 big blinds. You min-raised the button and the big blind called. You bet a third of the pot on the flop and they check-raised to 4.5 big blinds.',
+        script: [['preflop', 'hero', 'raise', 2], ['preflop', 'opp', 'call', 2], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.3], ['flop', 'opp', 'raise', 4.5]],
+        variants: [
+          { hero: 'J:z T:w', board: ['J:x', '8:x', '4:y', '*:?', '*:?'], best: ['raise'], ok: ['call'], size: { allIn: true }, expect: 1,
+            why: 'At 25 big blinds top pair is a hand to get all in with: the pot is already almost half your stack, so shove and stop their draws seeing more cards.',
+            miss: { call: 'Calling is close, but it leaves you facing a turn shove with a pot this big. Shove first.', fold: 'Folding top pair this short gives up far too much.' } },
+          { hero: 'Q:x T:x', board: ['J:x', '8:x', '4:y', '*:?', '*:?'], best: ['raise'], ok: ['call'], size: { allIn: true }, expect: 0,
+            why: 'A flush draw with a straight draw is often a favorite even against top pair. At this depth just get it in.',
+            miss: { fold: 'Folding a huge draw this short is a big mistake.' } },
+          { hero: 'K:z 6:w', board: ['J:x', '8:x', '4:y', '*:?', '*:?'], best: ['fold'], expect: 0,
+            why: 'Your c-bet didn’t work and you have nothing. Fold.',
+            miss: { call: 'Calling with king-high is too expensive.', raise: 'A shove with no equity gets called by every hand that check-raised.' } },
+        ],
+      },
+    ],
   },
   {
     id: 'fl-overpair-wet', group: 'flop', title: 'Wet flop as the raiser',
-    story: 'You opened the button, the big blind called. They check the flop to you.',
+    story: '100 big blinds deep. You opened the button, the big blind called. They check the flop to you.',
     heroPos: 'BTN', stackBB: 100, street: 'flop',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check']],
     oppRange: BB_DEFEND,
@@ -194,7 +343,7 @@ export const SITUATIONS = [
   // ── Turn ───────────────────────────────────────────────────────────────────
   {
     id: 'tn-barrel', group: 'turn', title: 'Second barrel on the turn',
-    story: 'You opened the button and bet a third of the pot on the flop. The big blind called. The turn is an ace and they check.',
+    story: '100 big blinds deep. You opened the button and bet a third of the pot on the flop. The big blind called. The turn is an ace and they check.',
     heroPos: 'BTN', stackBB: 100, street: 'turn',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.7], ['flop', 'opp', 'call', 1.7], ['turn', 'opp', 'check']],
     oppRange: ['K8s', 'QJo', 'T7s', 'JTs', '98s', '76o', '88', '66', '33', 'Q7s', 'A2o', 'A7s'],
@@ -212,7 +361,7 @@ export const SITUATIONS = [
   },
   {
     id: 'tn-face-bet', group: 'turn', title: 'Facing a turn bet',
-    story: 'You defended your big blind and called a small flop bet. The turn is a blank. You check and the button bets two thirds of the pot.',
+    story: '100 big blinds deep. You defended your big blind and called a small flop bet. The turn is a blank. You check and the button bets two thirds of the pot.',
     heroPos: 'BB', stackBB: 100, street: 'turn',
     script: [['preflop', 'opp', 'raise', 2.5], ['preflop', 'hero', 'call', 2.5], ['flop', 'hero', 'check'], ['flop', 'opp', 'bet', 1.7], ['flop', 'hero', 'call', 1.7], ['turn', 'hero', 'check'], ['turn', 'opp', 'bet', 5.6]],
     oppRange: ['AQo', 'KQs', 'QJs', 'AA', '99', 'JTs', 'T9s', 'A5s', 'K4s', '76s', 'Q9o', '88'],
@@ -232,7 +381,7 @@ export const SITUATIONS = [
   // ── River ──────────────────────────────────────────────────────────────────
   {
     id: 'rv-thin-value', group: 'river', title: 'Value bet or check back?',
-    story: 'You opened the button and c-bet the flop; the big blind called. The turn checked through, and they check the river to you.',
+    story: '100 big blinds deep. You opened the button and c-bet the flop; the big blind called. The turn checked through, and they check the river to you.',
     heroPos: 'BTN', stackBB: 100, street: 'river',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.7], ['flop', 'opp', 'call', 1.7],
       ['turn', 'opp', 'check'], ['turn', 'hero', 'check'], ['river', 'opp', 'check']],
@@ -248,7 +397,7 @@ export const SITUATIONS = [
   },
   {
     id: 'rv-bluff-catch', group: 'river', title: 'Bluff-catch when the draws miss',
-    story: 'You defended your big blind and called a bet on the flop and the turn. The flush and straight draws missed, you check, and the button bets ¾ of the pot.',
+    story: '100 big blinds deep. You defended your big blind and called a bet on the flop and the turn. The flush and straight draws missed, you check, and the button bets ¾ of the pot.',
     heroPos: 'BB', stackBB: 100, street: 'river',
     script: [['preflop', 'opp', 'raise', 2.5], ['preflop', 'hero', 'call', 2.5], ['flop', 'hero', 'check'], ['flop', 'opp', 'bet', 1.7], ['flop', 'hero', 'call', 1.7],
       ['turn', 'hero', 'check'], ['turn', 'opp', 'bet', 5.6], ['turn', 'hero', 'call', 5.6], ['river', 'hero', 'check'], ['river', 'opp', 'bet', 14.7]],
@@ -264,7 +413,7 @@ export const SITUATIONS = [
   },
   {
     id: 'rv-missed-draw', group: 'river', title: 'Bluff or give up?',
-    story: 'You opened the button, c-bet the flop and got called. You checked back the turn, and they check the river to you. The flush draw missed.',
+    story: '100 big blinds deep. You opened the button, c-bet the flop and got called. You checked back the turn, and they check the river to you. The flush draw missed.',
     heroPos: 'BTN', stackBB: 100, street: 'river',
     script: [['preflop', 'hero', 'raise', 2.5], ['preflop', 'opp', 'call', 2.5], ['flop', 'opp', 'check'], ['flop', 'hero', 'bet', 1.7], ['flop', 'opp', 'call', 1.7],
       ['turn', 'opp', 'check'], ['turn', 'hero', 'check'], ['river', 'opp', 'check']],
@@ -280,16 +429,72 @@ export const SITUATIONS = [
   },
 ];
 
+// ── Stack depths ───────────────────────────────────────────────────────────────
+//
+// Each template is normalized so `depths` lists every stack depth it plays at
+// (the template's own first) and `variants` is one flat list in that order, each
+// variant carrying `depth` (its index in `depths`). The flat order keeps the
+// template's own variants first, so 'spot-id#n' test overrides stay put.
+
+const DEPTH_FIELDS = ['stackBB', 'oppStackBB', 'story', 'script', 'oppRange'];
+
+function normalizeTemplate(t) {
+  const { otherDepths = [], ...base } = t;
+  const all = [{ ...pickFields(base), variants: base.variants }, ...otherDepths];
+  const depths = all.map(d => {
+    const at = { ...pickFields(base), ...pickFields(d) };
+    return { ...at, effBB: Math.min(at.stackBB, at.oppStackBB ?? at.stackBB) };
+  });
+  const variants = all.flatMap((d, di) => d.variants.map(v => ({ ...v, depth: di })));
+  return { ...base, depths, variants };
+}
+function pickFields(o) {
+  return Object.fromEntries(DEPTH_FIELDS.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+}
+
+// Stack filters on the Trainer's start screen. A spot's depth is its effective
+// stack (the smaller of the two).
+export const STACK_FILTERS = [
+  { id: 'any',   label: 'Any stacks' },
+  { id: 'short', label: 'Short ≤ 25 BB', test: bb => bb <= 25 },
+  { id: 'deep',  label: 'Deep 100+ BB',  test: bb => bb >= 100 },
+];
+const depthFits = (d, stack) => !STACK_FILTERS.find(f => f.id === stack)?.test || STACK_FILTERS.find(f => f.id === stack).test(d.effBB);
+
+// 'Short stack' / 'Mid stack' / 'Deep' / 'Very deep' for a depth in big blinds.
+export function depthBand(bb) {
+  if (bb <= 25) return { id: 'short', label: 'Short stack' };
+  if (bb < 100) return { id: 'mid', label: 'Mid stack' };
+  if (bb < 150) return { id: 'deep', label: 'Deep' };
+  return { id: 'very-deep', label: 'Very deep' };
+}
+
+// The spot a variant plays at: the template with its depth's stacks, story,
+// action and range.
+export function spotOf(sit, variant) {
+  const d = sit.depths?.[variant?.depth ?? 0];
+  return d ? { ...sit, ...d, depthIndex: variant?.depth ?? 0 } : sit;
+}
+
+// Every depth of a template as a playable spot (for tests and lists).
+export function spotsOf(sit) {
+  return sit.depths.map((d, i) => ({ ...sit, ...d, depthIndex: i }));
+}
+
+SITUATIONS.splice(0, SITUATIONS.length, ...SITUATIONS.map(normalizeTemplate));
+
 export const SITUATION_BY_ID = Object.fromEntries(SITUATIONS.map(s => [s.id, s]));
 
-export function situationsInGroup(group) {
-  return group && group !== 'mix' ? SITUATIONS.filter(s => s.group === group) : SITUATIONS;
+// The templates in a group, keeping only those with a depth that fits `stack`.
+export function situationsInGroup(group, stack = 'any') {
+  const inGroup = group && group !== 'mix' ? SITUATIONS.filter(s => s.group === group) : SITUATIONS;
+  return inGroup.filter(s => s.depths.some(d => depthFits(d, stack)));
 }
 
 // The next situation for a group, avoiding the ones in `recent` (newest last)
 // when the group has room. rng() returns [0, 1).
-export function pickSituation(group, recent = [], rng = Math.random) {
-  const pool = situationsInGroup(group);
+export function pickSituation(group, recent = [], rng = Math.random, stack = 'any') {
+  const pool = situationsInGroup(group, stack).length ? situationsInGroup(group, stack) : situationsInGroup(group);
   const avoid = new Set(recent.slice(-Math.min(pool.length - 1, 4)));
   const fresh = pool.filter(s => !avoid.has(s.id));
   const from = fresh.length ? fresh : pool;
@@ -330,12 +535,29 @@ function parseClass(str) {
 
 // Deals one spot from a situation (a variant picked at random unless given).
 // Returns null if no valid deal was found (shouldn't happen for the built-in list).
-export function dealSituation(sit, { rng = Math.random, variantIndex } = {}) {
-  const vi = variantIndex ?? Math.floor(rng() * sit.variants.length);
+//   variantIndex  index into the flat variant list (any depth)
+//   depthBB       play at this stack depth (its variants only), when the spot has it
+//   stack         a STACK_FILTERS id: pick among the depths that fit
+// Without a variant, the depth is picked first (each equally likely), then a
+// variant at that depth, so a spot with more variants at one depth still deals
+// its other depths as often.
+export function dealSituation(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any' } = {}) {
+  let vi = variantIndex;
+  if (vi === undefined) {
+    const depths = sit.depths ?? [{}];
+    let choices = depths.map((d, i) => i);
+    const exact = choices.filter(i => depths[i].stackBB === depthBB);
+    const fitting = choices.filter(i => depthFits(depths[i], stack));
+    choices = depthBB !== undefined && exact.length ? exact : fitting.length ? fitting : choices;
+    const di = choices[Math.floor(rng() * choices.length)];
+    const inDepth = sit.variants.map((v, i) => i).filter(i => (sit.variants[i].depth ?? 0) === di);
+    vi = inDepth[Math.floor(rng() * inDepth.length)];
+  }
   const v = sit.variants[vi];
+  const spot = spotOf(sit, v);
   for (let attempt = 0; attempt < 200; attempt++) {
-    const d = tryDeal(sit, v, rng);
-    if (d) return { ...d, ...buildState(sit), situation: sit, variant: v, variantIndex: vi };
+    const d = tryDeal(spot, v, rng);
+    if (d) return { ...d, ...buildState(spot), situation: spot, variant: v, variantIndex: vi };
   }
   return null;
 }
@@ -454,6 +676,7 @@ export function heroScore(hero, board, street) {
 export function buildState(sit) {
   const chips = bb => Math.round(bb * BIG_BLIND);
   const stack = chips(sit.stackBB);
+  const oppStack = chips(sit.oppStackBB ?? sit.stackBB);
   const heroBTN = sit.heroPos === 'BTN';
   const total = { hero: 0, opp: 0 };     // committed this hand
   const onStreet = { hero: 0, opp: 0 };  // committed this street
@@ -486,12 +709,16 @@ export function buildState(sit) {
     position: sit.heroPos,
     pot: total.hero + total.opp,
     playerChips: stack - total.hero,
-    oppChips: stack - total.opp,
+    oppChips: oppStack - total.opp,
     playerStreetBet: onStreet.hero,
     oppStreetBet: onStreet.opp,
     oppAction,
     heroActsFirst,
     stackStart: stack,
+    oppStackStart: oppStack,
+    stackBB: sit.stackBB,
+    oppStackBB: sit.oppStackBB ?? sit.stackBB,
+    effBB: Math.min(sit.stackBB, sit.oppStackBB ?? sit.stackBB),
     history: log,
   };
 }
@@ -547,7 +774,7 @@ export function gradeSituationDecision(deal, action, raiseTo = 0) {
       sizing = {
         ...s,
         verb: facing ? 'Raise' : 'Bet',
-        why: v.sizeWhy ?? (s.allIn ? 'At this stack size, all in is the standard play.' : `About ${s.label} is the standard size in this spot.`),
+        why: v.sizeWhy ?? (s.allIn ? `At ${depthText(deal)}, all in is the standard play.` : `About ${s.label} is the standard size in this spot.`),
         yours: did === 'raise' && raiseTo > 0 ? judgeBetSize(raiseTo, s) : null,
       };
     }
@@ -556,6 +783,25 @@ export function gradeSituationDecision(deal, action, raiseTo = 0) {
   return {
     isCorrect, correctActions: best, evDelta, rating: getRating(evDelta),
     shortFeedback: why, feedback: why, sizing, keySpot: true,
+    depth: depthInfo(deal),
+  };
+}
+
+// '25 big blinds' (or '25 big blinds effective' when the stacks differ).
+function depthText(deal) {
+  const eff = deal.effBB ?? deal.situation?.stackBB;
+  const same = (deal.stackBB ?? eff) === (deal.oppStackBB ?? eff);
+  return `${eff} big blinds${same ? '' : ' effective'}`;
+}
+
+// What the review and the banner show about the stacks.
+export function depthInfo(deal) {
+  const bb = deal.effBB ?? deal.situation?.stackBB ?? 100;
+  const band = depthBand(bb);
+  const you = deal.stackBB ?? bb, them = deal.oppStackBB ?? bb;
+  return {
+    bb, band: band.id, bandLabel: band.label,
+    label: you === them ? `${bb} BB stacks` : `You ${you} BB · them ${them} BB`,
   };
 }
 

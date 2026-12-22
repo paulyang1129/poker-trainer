@@ -224,7 +224,10 @@ async function soakTrainer({ label, vp, hands }) {
         const btn = (re) => main.locator('button', { hasText: re }).first();
         if (r < 0.15) await btn(/^Fold/).click().catch(() => {});
         else if (r < 0.8) await btn(/^(Call|Check)/).click().catch(() => {});
-        else {
+        else if (!(await btn(/^(Raise|Bet)/).isEnabled({ timeout: 50 }).catch(() => false))) {
+          // Raising is locked (the opponent is all in): call instead.
+          await btn(/^(Call|Check)/).click().catch(() => {});
+        } else {
           await btn(/^(Raise|Bet)/).click().catch(() => {});
           const presets = page.locator('.raise-popup button').filter({ hasText: /^(½ Pot|Pot|2×|3×|All In)/ });
           if (await presets.count()) await presets.nth(Math.floor(rand() * (await presets.count()))).click().catch(() => {});
