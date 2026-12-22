@@ -507,6 +507,18 @@ body {
   .table-side .street-indicator > div > span { margin: 0; }
 }
 
+/* A mid-hand practice situation's action so far (SpotHistory.jsx): always shown on
+   tall screens; below 860px it folds behind its header until tapped, so the table
+   and buttons still fit (a river spot's history is about six lines). The review
+   (.always) shows it whole. */
+.spot-history-chevron { display: none; }
+.spot-history-head { cursor: default; }
+@media (max-height: 859px) {
+  .spot-history:not(.always) .spot-history-chevron { display: inline; }
+  .spot-history:not(.always) .spot-history-head { cursor: pointer; }
+  .spot-history:not(.always):not(.open) .spot-history-body { display: none; }
+}
+
 /* Trainer on short screens: the practice situation's story keeps to one line until
    tapped, and the street dots go without their names. */
 @media (max-height: 780px) {

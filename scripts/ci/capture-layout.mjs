@@ -202,6 +202,41 @@ async function bots(vp, n, withRaise) {
   await ctx.close();
 }
 
+// The longest mid-hand spot (a river spot with action on every street): its
+// "How the hand got here" box must leave the table and buttons on screen. Short
+// screens fold the box behind its header; a second shot shows it opened.
+async function trainerHistory(vp) {
+  const label = `${vp.name}-trainer-history`;
+  const { ctx, page } = await freshPage(vp);
+  try {
+    await page.evaluate(() => { window.__POKER_TEST_OVERRIDES__ = { ...(window.__POKER_TEST_OVERRIDES__ || {}), trainerSituation: 'rv-bluff-catch#0' }; });
+    await openTab(page, 'Trainer');
+    await page.locator('button', { hasText: 'Deal Hand' }).click();
+    await page.locator('[data-mode="trainer"] [data-testid="main-action-buttons"]').waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await check(page, label, 'trainer', '[data-testid="opp-seat"]', '[data-testid^="bet-chip-"]');
+    await shot(page, `${label}.png`);
+    const toggle = page.locator('[data-testid="spot-history-toggle"]');
+    const body = page.locator('[data-testid="spot-history-street"]').first();
+    if (!(await body.isVisible())) {
+      await toggle.click();
+      await page.waitForTimeout(200);
+      await shot(page, `${label}-open.png`);
+    }
+    // The review after a fold: the opponent's cards and the whole history.
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();
+    await page.locator('[data-testid="opp-hand"]').waitFor({ state: 'visible', timeout: 15_000 });
+    await page.waitForTimeout(800);
+    await page.locator('[data-testid="spot-review"]').screenshot({ path: path.join(OUT, `${label}-review.png`) });
+    await page.locator('[data-testid="opp-hand"]').scrollIntoViewIfNeeded();
+    await shot(page, `${label}-review-opp.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+
 async function trainer(vp) {
   const label = `${vp.name}-trainer`;
   const { ctx, page } = await freshPage(vp);
@@ -271,6 +306,7 @@ async function friends(vp) {
 for (const vp of VIEWPORTS) {
   if (ONLY && !ONLY.test(vp.name)) continue;
   if (MODES.includes('trainer')) await trainer(vp);
+  if (MODES.includes('trainer')) await trainerHistory(vp);
   if (MODES.includes('bots')) for (const n of (vp.name === 'desktop' || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
   if (MODES.includes('friends')) await friends(vp);
 }
