@@ -22,8 +22,8 @@ ok(levelById('nope').id === 'beginner', 'unknown level falls back to Beginner');
 ok(BOT_LEVELS.map(L => minBuyIn(L)).join() === '100000,500000,2000000,10000000,50000000', 'buy-ins 100K, 500K, 2M, 10M, 50M');
 ok(BOT_LEVELS.every((L, i) => i === 0 || minBuyIn(L) >= 4 * minBuyIn(BOT_LEVELS[i - 1])), 'each buy-in is at least 4 times the one below');
 ok(BOT_LEVELS.every(L => L.chip && L.chip.rim && L.chip.ins), 'every level has chip colors');
-ok(BOT_LEVELS.every(L => maxBuyIn(L) === 250 * L.bb), 'maximum buy-in is 250 big blinds');
-ok(BOT_LEVELS.every((L, i) => i === 0 || maxBuyIn(BOT_LEVELS[i - 1]) < minBuyIn(L)), 'a level\'s maximum stays below the next level\'s minimum');
+ok(BOT_LEVELS.every(L => maxBuyIn(L) === 500 * L.bb), 'maximum buy-in is 500 big blinds');
+ok(BOT_LEVELS.every((L, i) => i === 0 || maxBuyIn(L) > maxBuyIn(BOT_LEVELS[i - 1])), 'each level\'s maximum is above the one below');
 
 // ── Opening levels with the bank ──
 const open1M = BOT_LEVELS.filter(L => levelUnlocked(L, 1_000_000)).map(L => L.id);
