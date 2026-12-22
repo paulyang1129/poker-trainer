@@ -414,7 +414,9 @@ test('K — consecutive hands: no chip artifacts carry across 3 hand boundaries'
     await page.waitForTimeout(400); // let any post-deal state settle
 
     const ns = await gs(page);
-    if (ns.phase !== 'preflop') continue;
+    // A hand that ended before the player acted (everyone folded to them) is already
+    // being settled: its bets are on their way to the pot, so there is nothing to compare.
+    if (ns.phase !== 'preflop' || ns.handEnding) continue;
 
     // No stale playerBetAnim from previous hand
     expect(ns.playerBetAnim, `Hand ${hand}→${hand+1}: stale playerBetAnim`).toBeNull();
