@@ -45,7 +45,8 @@ request (`playwright.yml`).
 ## Deploy
 
 Vercel builds and deploys `main` automatically (`vercel.json` sends every path to
-`index.html`). Pull requests get preview deployments.
+`index.html`). Other branches don't deploy, to stay under the Hobby plan's daily
+deployment limit; push a branch to `preview/<name>` to get a preview. See CLAUDE.md → Deploys.
 
 ## Mobile
 

@@ -20,7 +20,9 @@
  * state.hand, while a hand is on (or its result is showing):
  *   { num, dealer, sb, bb, street, deck, board (all 5, dealt up front), shown
  *     (how many board cards are face up), pot (chips collected from finished
- *     streets), tableBet, minRaise, toAct, players: { [seat]: Player }, result }
+ *     streets), tableBet, minRaise, toAct, runout (true while an all-in board
+ *     is being dealt out street by street; toAct is -1 then),
+ *     players: { [seat]: Player }, result }
  *   Player: { hole, folded, streetBet, invested, acted, lastAction }
  */
 
@@ -322,6 +324,7 @@ function settleIfOver(state) {
   const h = state.hand;
   const live = Object.keys(h.players).map(Number).filter(s => !h.players[s].folded);
   if (live.length === 1) return awardUncontested(state, live[0]);
+  if (h.runout) return state; // the board is already running out
   if (roundClosed(state)) return endStreet(state);
   return state;
 }
@@ -358,17 +361,43 @@ function endStreet(state) {
   const live = Object.keys(h.players).map(Number).filter(s => !h.players[s].folded);
   const canBet = live.filter(s => state.seats[s].chips > 0);
 
-  if (h.street === 'river' || canBet.length < 2) {
-    // River done, or everyone (but at most one) is all-in: run the board out.
-    h.street = 'river';
-    h.shown = 5;
-    return showdown(state);
-  }
+  if (h.street === 'river') return showdown(state);
   h.street = STREET_ORDER[STREET_ORDER.indexOf(h.street) + 1];
   h.shown = SHOWN_AT[h.street];
+  if (canBet.length < 2) {
+    // Everyone (but at most one) is all-in: nobody acts any more, and the rest
+    // of the board comes out one street at a time (dealRunout), like a dealer
+    // would, instead of all at once. "All-in" stays on the seats meanwhile.
+    h.runout = true;
+    h.toAct = -1;
+    return state;
+  }
   Object.values(h.players).forEach(q => { if (!q.folded) q.lastAction = null; });
   h.toAct = nextSeat(n, h.dealer, (i) => !!h.players[i] && !h.players[i].folded && state.seats[i].chips > 0);
   return state;
+}
+
+/**
+ * During an all-in run-out (state.hand.runout): turn the next street face up,
+ * or, once the river is out, go to the showdown. The host calls this on a timer
+ * so every player sees the board come out at the same pace.
+ */
+export function dealRunout(state) {
+  const h0 = state.hand;
+  if (!h0 || h0.result || !h0.runout) return state;
+  const next = clone(state);
+  const h = next.hand;
+  if (h.street === 'river') return showdown(next);
+  h.street = STREET_ORDER[STREET_ORDER.indexOf(h.street) + 1];
+  h.shown = SHOWN_AT[h.street];
+  return next;
+}
+
+// The whole run-out at once, for code that doesn't show it (tests, simulations).
+export function finishRunout(state) {
+  let t = state;
+  while (t.hand?.runout && !t.hand.result) t = dealRunout(t);
+  return t;
 }
 
 function collectAll(h) {
@@ -456,7 +485,7 @@ export function viewFor(state, playerId) {
   view.hand = {
     num: h.num, dealer: h.dealer, sb: h.sb, bb: h.bb, street: h.street,
     board: h.board.slice(0, h.shown), pot: h.pot, tableBet: h.tableBet, minRaise: h.minRaise,
-    toAct: h.toAct, players, result: h.result,
+    toAct: h.toAct, runout: !!h.runout, players, result: h.result,
     potTotal: h.pot + Object.values(h.players).reduce((t, q) => t + q.streetBet, 0),
   };
   view.legal = mySeat >= 0 ? legalActions(state, mySeat) : null;
