@@ -138,7 +138,8 @@ await test('nobody plays for a dropped player: they get the full clock, then sit
   host.deal(); await tick();
   host.hostDo({ t: 'act', action: { type: 'call' } }); await tick();
   assert.equal(last('host').v.hand.toAct, 2);
-  a.conn.close(); await tick();
+  // A's browser is gone (left set so it doesn't reconnect by itself).
+  a.left = true; a.conn.close(); await tick();
   assert.equal(last('host').v.seats[2].away, true);
   assert.equal(last('host').v.seats[2].sittingOut, true);
   assert.equal(last('host').m.connected[2], false);
