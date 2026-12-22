@@ -77,7 +77,8 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
 
   // ── Seat layout (same fit as the Bots table) ──────────────────────────────
   const side = useSideLayout();
-  const { room, areaRef, blockRef, heroRef } = useTableRoom({ side });
+  const inHand = view.mySeat >= 0 && !!h?.players?.[view.mySeat];
+  const { room, areaRef, blockRef, heroRef } = useTableRoom({ side, heroKey: `${view.mySeat}:${inHand}:${h?.num ?? ''}` });
   const layout = useMemo(() => fitSeatLayout({
     containerW: room.width, botCount: n - 1, tableHs: FRIEND_FELT_HS, availH: room.availH,
     heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,

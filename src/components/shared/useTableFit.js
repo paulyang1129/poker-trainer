@@ -13,6 +13,7 @@
 //             after it (the action bar and the page's bottom padding when upright;
 //             only the padding when sideways, where the bar is beside the table)
 //   heroH, heroHalfW — the size of your seat under the table (0 when it isn't there)
+// heroKey: anything that changes your seat's size (being dealt in): measure again.
 // What comes after the block is remembered at its tallest for the current window
 // size, so the table doesn't shift when the action bar swaps the buttons for a
 // hand's result.
@@ -35,7 +36,7 @@ export function useSideLayout() {
 
 const same = (a, b) => a.width === b.width && a.availH === b.availH && a.heroH === b.heroH && a.heroHalfW === b.heroHalfW;
 
-export function useTableRoom({ side, active = true }) {
+export function useTableRoom({ side, active = true, heroKey = '' }) {
   const [room, setRoom] = useState({ width: 360, availH: Infinity, heroH: 0, heroHalfW: 0 });
   const areaEl = useRef(null);
   const blockEl = useRef(null);
@@ -93,8 +94,9 @@ export function useTableRoom({ side, active = true }) {
   }, []);
   const unobserve = (node) => { if (node) ro.current?.unobserve(node); };
 
-  // Measure before paint when the layout mode changes, and on window resizes.
-  useLayoutEffect(() => { if (active) measure(); }, [active, measure]);
+  // Measure before paint when the layout mode changes or your seat changes shape
+  // (heroKey: e.g. you're dealt in), and on window resizes.
+  useLayoutEffect(() => { if (active) measure(); }, [active, measure, heroKey]);
   useEffect(() => {
     if (!active) return undefined;
     window.addEventListener('resize', schedule);

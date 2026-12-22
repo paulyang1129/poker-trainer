@@ -4,7 +4,7 @@ export default function StreetIndicator({ currentStreet, decisions, hideResults 
   const currentIdx = STREETS.indexOf(currentStreet);
 
   return (
-    <div className="flex items-center justify-center gap-0">
+    <div className="street-indicator flex items-center justify-center gap-0">
       {STREETS.map((street, idx) => {
         const decision = decisions.find(d => d.street === street);
         const isCurrent = idx === currentIdx;

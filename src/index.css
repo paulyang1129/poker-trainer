@@ -496,3 +496,7 @@ body {
   .table-side .friends-bar > button:not(:first-child) { flex: 1; justify-content: center; }
   .table-side .raise-popup { width: 268px; }
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  .table-side .street-indicator .w-16 { width: 46px; }
+  .table-side .street-indicator > div > span { margin: 0; }
+}

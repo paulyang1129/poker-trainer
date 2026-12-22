@@ -919,7 +919,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     );
   }
   return (
-    <div className="space-y-2 pt-2">
+    <div className="space-y-2">
       {oppSeat}
       {table}
       {heroSeat}
