@@ -68,7 +68,7 @@ await test('guests see the table, take seats, and see each other', async () => {
   assert.match(last('a').m.code, /^[A-Z2-9]{5}$/);
   assert.equal(last('a').v.mySeat, 2);
   assert.equal(last('b').v.mySeat, 4);
-  assert.deepEqual(last('host').v.seats.map(s => s?.name ?? null), ['Host', null, 'A', null, 'B', null]);
+  assert.deepEqual(last('host').v.seats.map(s => s?.name ?? null), ['Host', null, 'A', null, 'B', null, null, null, null]);
   assert.equal(last('host').m.isHost, true);
   assert.equal(last('a').m.isHost, false);
   host.stop();

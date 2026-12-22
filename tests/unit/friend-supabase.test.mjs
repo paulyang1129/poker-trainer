@@ -84,7 +84,7 @@ await test('guests join, sit and get views', async () => {
   a.send({ t: 'sit', seat: 1 }); b.send({ t: 'sit', seat: 3 }); await tick(80);
   assert.equal(last('a').v.mySeat, 1);
   assert.equal(last('b').v.mySeat, 3);
-  assert.deepEqual(last('host').v.seats.map(s => s?.name ?? null), ['Host', 'A', null, 'B', null, null]);
+  assert.deepEqual(last('host').v.seats.map(s => s?.name ?? null), ['Host', 'A', null, 'B', null, null, null, null, null]);
 });
 
 await test('a hand plays through; nothing on the wire shows a card', async () => {

@@ -24,15 +24,29 @@
 import { buildSidePots, findPotWinners } from './sidePots.js';
 import { evaluateBestHand, RANKS, SUITS } from './handEvaluator.js';
 
-export const FRIEND_MAX_SEATS = 6;
+export const FRIEND_MAX_SEATS = 9;
+// Every player at a table starts with the same stack. The host can pick any
+// whole number of chips in this range; 100,000 unless they change it.
+export const FRIEND_DEFAULT_STACK = 100_000;
+export const FRIEND_MIN_STACK_BB = 10;          // at least 10 big blinds
+export const FRIEND_MAX_STACK = 100_000_000;
 export const STREET_ORDER = ['preflop', 'flop', 'turn', 'river'];
 const SHOWN_AT = { preflop: 0, flop: 3, turn: 4, river: 5 };
 
 export class TableError extends Error {}
 
-export function createFriendTable({ bigBlind = 100, smallBlind, startingStack = 10_000, maxSeats = FRIEND_MAX_SEATS } = {}) {
+// The starting stack a host typed, made safe: a whole number of chips between
+// FRIEND_MIN_STACK_BB big blinds and FRIEND_MAX_STACK. Anything that isn't a
+// number gets the default.
+export function cleanStartingStack(raw, bigBlind = 100) {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return FRIEND_DEFAULT_STACK;
+  return Math.min(FRIEND_MAX_STACK, Math.max(FRIEND_MIN_STACK_BB * bigBlind, n));
+}
+
+export function createFriendTable({ bigBlind = 100, smallBlind, startingStack = FRIEND_DEFAULT_STACK, maxSeats = FRIEND_MAX_SEATS } = {}) {
   return {
-    settings: { bigBlind, smallBlind: smallBlind ?? Math.floor(bigBlind / 2), startingStack, maxSeats },
+    settings: { bigBlind, smallBlind: smallBlind ?? Math.floor(bigBlind / 2), startingStack: cleanStartingStack(startingStack, bigBlind), maxSeats },
     seats: Array(maxSeats).fill(null),
     dealer: -1,
     handNum: 0,
