@@ -4,8 +4,36 @@ import Card from '../shared/Card';
 import { loadHandHistory, clearHandHistory } from '../../platform/storage';
 import { fmt } from '../../engine/constants';
 import { getRating } from '../../engine/decisionAnalyzer';
+import { bigHandKind, netInBigBlinds, BIG_HAND_BB } from '../../engine/handHistory';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+// Look of a big win / big loss: tinted row, coloured edge, small tag.
+const BIG_STYLE = {
+  win:  { label: 'Big win',  color: '#34d399', edge: '#10b981', tint: 'rgba(16,185,129,0.10)', tagBg: 'rgba(16,185,129,0.18)' },
+  loss: { label: 'Big loss', color: '#f87171', edge: '#ef4444', tint: 'rgba(239,68,68,0.10)',  tagBg: 'rgba(239,68,68,0.18)' },
+};
+
+function safeBigKind(record) {
+  try { return bigHandKind(record); } catch { return null; }
+}
+
+// "Big win · +32 BB" tag shown on big hands in the list and the detail header.
+function BigHandTag({ record, kind }) {
+  const s = BIG_STYLE[kind];
+  if (!s) return null;
+  const bbs = Math.round(netInBigBlinds(record));
+  return (
+    <span
+      data-testid="big-hand-tag"
+      data-kind={kind}
+      className="inline-flex items-center text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded shrink-0"
+      style={{ color: s.color, background: s.tagBg }}
+    >
+      {s.label} · {bbs > 0 ? '+' : ''}{bbs} BB
+    </span>
+  );
+}
 
 function getBotName(record, actorId) {
   const bot = record?.startingStacks?.bots?.find(b => String(b.id) === actorId);
@@ -101,11 +129,15 @@ function DetailView({ record, onBack }) {
   const allFolded    = /all folded/i.test(record.result?.message || '');
   const atShowdown   = !playerFolded && !allFolded && (record.result?.won !== undefined);
   const net          = record.result?.playerNet ?? 0;
+  const bigKind      = safeBigKind(record);
 
   return (
     <div className="flex flex-col h-full" data-testid="history-detail">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 shrink-0">
+      <div
+        className="flex items-center gap-3 px-4 py-3 border-b border-white/10 shrink-0"
+        style={bigKind ? { background: BIG_STYLE[bigKind].tint, boxShadow: `inset 3px 0 0 ${BIG_STYLE[bigKind].edge}` } : undefined}
+      >
         <button
           onClick={onBack}
           data-testid="history-back-btn"
@@ -114,6 +146,7 @@ function DetailView({ record, onBack }) {
           ← Back
         </button>
         <span className="text-white font-bold">Hand #{record.handNum}</span>
+        {bigKind && <BigHandTag record={record} kind={bigKind} />}
         <span className="text-[10px] text-gray-500 ml-auto">{record.playerPosition}</span>
       </div>
 
@@ -286,6 +319,8 @@ function HandRow({ record, onClick, isError }) {
 
   const net       = record.result?.playerNet ?? 0;
   const gradeInfo = handGradeInfo(record);
+  const bigKind   = safeBigKind(record);
+  const big       = bigKind ? BIG_STYLE[bigKind] : null;
   const ts        = record.timestamp
     ? new Date(record.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
     : '';
@@ -293,9 +328,11 @@ function HandRow({ record, onClick, isError }) {
   return (
     <button
       data-testid="history-row"
+      data-big={bigKind || undefined}
       onClick={onClick}
       className="w-full text-left px-4 py-3 border-b border-white/5 flex items-center gap-3
         hover:bg-white/5 active:bg-white/8 transition-colors"
+      style={big ? { background: big.tint, boxShadow: `inset 4px 0 0 ${big.edge}` } : undefined}
     >
       {/* Hand number + date */}
       <div className="shrink-0 w-10">
@@ -311,14 +348,17 @@ function HandRow({ record, onClick, isError }) {
       </div>
 
       {/* Result in words */}
-      <div className="min-w-0 flex-1 text-xs text-gray-400 truncate" data-testid="history-row-result">
-        {resultWords(record)}
+      <div className="min-w-0 flex-1">
+        <div className="text-xs text-gray-400 truncate" data-testid="history-row-result">
+          {resultWords(record)}
+        </div>
+        {bigKind && <div className="mt-1"><BigHandTag record={record} kind={bigKind} /></div>}
       </div>
 
-      {/* Net result */}
+      {/* Net result (larger on big hands) */}
       <div
-        className="ml-auto text-sm font-bold tabular-nums shrink-0"
-        style={{ color: net > 0 ? '#10b981' : net < 0 ? '#ef4444' : '#9ca3af' }}
+        className={`ml-auto font-bold tabular-nums shrink-0 ${big ? 'text-base' : 'text-sm'}`}
+        style={{ color: big ? big.color : net > 0 ? '#10b981' : net < 0 ? '#ef4444' : '#9ca3af' }}
       >
         {net > 0 ? '+' : ''}{fmt(net)}
       </div>
@@ -367,7 +407,14 @@ export default function HandHistoryPanel({ open, onClose }) {
   const [scrollPos,    setScrollPos]    = useState(0);
   const [confirmClear, setConfirmClear] = useState(false);
   const [mistakesOnly, setMistakesOnly] = useState(false);
+  const [bigOnly,      setBigOnly]      = useState(false);
   const listRef = useRef(null);
+
+  // Both filters can be on at once (big hands that were also mistakes).
+  const keepRow = (r) =>
+    (!mistakesOnly || handGradeInfo(r)?.label === 'Mistake') &&
+    (!bigOnly || safeBigKind(r) != null);
+  const bigCount = records ? records.filter(r => safeBigKind(r) != null).length : 0;
 
   // Escape closes the detail view first, then the panel.
   useEffect(() => {
@@ -455,22 +502,6 @@ export default function HandHistoryPanel({ open, onClose }) {
 
               {records?.length > 0 && !confirmClear && (
                 <button
-                  data-testid="history-mistakes-filter"
-                  aria-pressed={mistakesOnly}
-                  onClick={() => setMistakesOnly(m => !m)}
-                  className="text-[11px] font-semibold px-2.5 rounded-full border transition-colors shrink-0"
-                  style={{
-                    minHeight: 30,
-                    color: mistakesOnly ? '#fecaca' : '#9ca3af',
-                    borderColor: mistakesOnly ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)',
-                    background: mistakesOnly ? 'rgba(239,68,68,0.12)' : 'transparent',
-                  }}
-                >
-                  Mistakes only
-                </button>
-              )}
-              {records?.length > 0 && !confirmClear && (
-                <button
                   data-testid="history-clear-btn"
                   onClick={() => setConfirmClear(true)}
                   className="text-[11px] text-gray-600 hover:text-red-400 transition-colors shrink-0"
@@ -506,6 +537,42 @@ export default function HandHistoryPanel({ open, onClose }) {
               </button>
             </div>
 
+            {/* Filters */}
+            {records?.length > 0 && (
+              <div data-testid="history-filters" className="flex items-center gap-2 px-4 py-2 border-b border-white/10 shrink-0">
+                <span className="text-[10px] uppercase tracking-widest text-gray-600 mr-1">Show</span>
+                <button
+                  data-testid="history-mistakes-filter"
+                  aria-pressed={mistakesOnly}
+                  onClick={() => setMistakesOnly(m => !m)}
+                  className="text-[11px] font-semibold px-2.5 rounded-full border transition-colors shrink-0"
+                  style={{
+                    minHeight: 30,
+                    color: mistakesOnly ? '#fecaca' : '#9ca3af',
+                    borderColor: mistakesOnly ? 'rgba(239,68,68,0.5)' : 'rgba(255,255,255,0.12)',
+                    background: mistakesOnly ? 'rgba(239,68,68,0.12)' : 'transparent',
+                  }}
+                >
+                  Mistakes only
+                </button>
+                <button
+                  data-testid="history-big-filter"
+                  aria-pressed={bigOnly}
+                  title={`Hands where you won or lost ${BIG_HAND_BB} big blinds or more`}
+                  onClick={() => setBigOnly(b => !b)}
+                  className="text-[11px] font-semibold px-2.5 rounded-full border transition-colors shrink-0 tabular-nums"
+                  style={{
+                    minHeight: 30,
+                    color: bigOnly ? '#fde68a' : '#9ca3af',
+                    borderColor: bigOnly ? 'rgba(245,158,11,0.55)' : 'rgba(255,255,255,0.12)',
+                    background: bigOnly ? 'rgba(245,158,11,0.14)' : 'transparent',
+                  }}
+                >
+                  Big hands{bigCount > 0 ? ` ${bigCount}` : ''}
+                </button>
+              </div>
+            )}
+
             {/* Body */}
             {records === null ? (
               <div className="flex items-center justify-center py-12 text-gray-600 text-sm">
@@ -523,9 +590,7 @@ export default function HandHistoryPanel({ open, onClose }) {
             ) : (
               <div ref={listRef} className="overflow-y-auto flex-1">
                 {groupSessions(records).map((group, gi) => {
-                  const rows = mistakesOnly
-                    ? group.records.filter(r => handGradeInfo(r)?.label === 'Mistake')
-                    : group.records;
+                  const rows = (mistakesOnly || bigOnly) ? group.records.filter(keepRow) : group.records;
                   if (rows.length === 0) return null;
                   const net = group.records.reduce((sum, r) => sum + (r?.result?.playerNet ?? 0), 0);
                   return (
@@ -553,8 +618,14 @@ export default function HandHistoryPanel({ open, onClose }) {
                     </section>
                   );
                 })}
-                {mistakesOnly && !records.some(r => handGradeInfo(r)?.label === 'Mistake') && (
-                  <p className="px-4 py-8 text-center text-sm text-gray-500">No mistakes saved. Nice.</p>
+                {(mistakesOnly || bigOnly) && !records.some(keepRow) && (
+                  <p data-testid="history-filter-empty" className="px-4 py-8 text-center text-sm text-gray-500">
+                    {bigOnly && mistakesOnly
+                      ? 'No big hands with a mistake saved.'
+                      : bigOnly
+                        ? `No big hands yet. A big hand is a win or loss of ${BIG_HAND_BB} big blinds or more.`
+                        : 'No mistakes saved. Nice.'}
+                  </p>
                 )}
               </div>
             )}

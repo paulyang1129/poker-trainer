@@ -147,3 +147,26 @@ export function chipFlows(record, endStacks) {
     };
   });
 }
+
+// ─── Big hands ────────────────────────────────────────────────────────────────
+// A hand counts as big when you won or lost at least BIG_HAND_BB big blinds.
+// 20 BB is a fifth of a standard 100 BB buy-in: small pots (blinds, a missed
+// c-bet) stay plain, while a stacked river or an all-in stands out.
+
+export const BIG_HAND_BB = 20;
+
+// Your net result in big blinds (uses the hand's own blind so older or
+// different-stakes records still compare fairly).
+export function netInBigBlinds(record, fallbackBB = 1000) {
+  const bb = record?.blinds?.bb > 0 ? record.blinds.bb : fallbackBB;
+  const net = record?.result?.playerNet ?? 0;
+  return net / bb;
+}
+
+// 'win' | 'loss' | null — whether this is a big hand, and which way it went.
+export function bigHandKind(record, fallbackBB = 1000) {
+  const bbs = netInBigBlinds(record, fallbackBB);
+  if (bbs >= BIG_HAND_BB) return 'win';
+  if (bbs <= -BIG_HAND_BB) return 'loss';
+  return null;
+}
