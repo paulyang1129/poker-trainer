@@ -388,6 +388,8 @@ body {
 @media (max-height: 500px) {
   .card-picker.picker-flow { position: static; }
 }
+/* ...and once no slot is waiting for a card, so the results and pot odds show. */
+.card-picker.picker-rest { position: static; }
 
 /* Respect the phone's Reduce Motion setting: animations and transitions
    finish at once (their end events still fire, so game flow is unchanged). */

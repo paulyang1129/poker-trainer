@@ -116,7 +116,9 @@ export default function OddsCalculator() {
 
   return (
     <div className="space-y-3" data-testid="odds-calculator">
-      <div className="text-center pt-1">
+      {/* The title only on wider screens: on a phone the tab bar already says Odds,
+          and the room keeps everyone's equity above the sticky card picker. */}
+      <div className="hidden sm:block text-center pt-1">
         <h1 className="text-lg font-extrabold tracking-wide">Odds calculator</h1>
         <p className="text-xs text-gray-400">Your equity against other hands, and what a call needs to pay.</p>
       </div>
@@ -181,7 +183,7 @@ export default function OddsCalculator() {
       <CardPicker usedCards={usedCards} onCardSelect={placeCard} activeSlot={activeSlot}
         prompt={`Pick ${slotName(activeSlot)}`}
         doneText="Tap a card slot to add or change a card."
-        className="picker-flow" />
+        className={`picker-flow ${activeSlot ? '' : 'picker-rest'}`} />
     </div>
   );
 }
