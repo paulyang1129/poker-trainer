@@ -295,7 +295,8 @@ export default function PlayerSeat({
   }
 
   // ── row (short seat: avatar, name and chips beside the cards) ───────────────
-  // 102 × 56. The last action (or FOLD) sits on the bottom edge of the cards.
+  // 102 × 56. The last action sits on the top edge of the cards (on the bottom
+  // edge it covered the chip count beside them); FOLD on the bottom edge.
   if (variant === 'row') {
     return (
       <div
@@ -310,7 +311,7 @@ export default function PlayerSeat({
           </span>
           <span data-testid={`chip-bot-${seatId}`} style={{ ...CHIP_TEXT.sm, lineHeight: '12px', whiteSpace: 'nowrap' }}>{fmt(chips)}</span>
         </div>
-        <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale: 1, offset: 9 }} />
+        <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale: 1, offset: 9, actionAtTop: true }} />
       </div>
     );
   }
@@ -340,8 +341,9 @@ export default function PlayerSeat({
 }
 
 // Two overlapped sm cards (scaled down for 'mini'), with the seat's last action or
-// FOLD on their bottom edge. A seat that isn't in the hand shows no cards.
-function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale, offset }) {
+// FOLD on their bottom edge (the action on the top edge with actionAtTop). A seat
+// that isn't in the hand shows no cards.
+function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale, offset, actionAtTop = false }) {
   const w = Math.round((36 + offset) * scale), h = Math.round(52 * scale);
   return (
     <div style={{ position: 'relative', width: w, height: h + 4, flexShrink: 0 }}>
@@ -361,7 +363,7 @@ function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAc
         </div>
       )}
       {(folded || lastAction) && (
-        <span style={{ position: 'absolute', left: '50%', bottom: 0, transform: 'translateX(-50%)', zIndex: 1 }}>
+        <span style={{ position: 'absolute', left: '50%', ...(actionAtTop && !folded ? { top: -4 } : { bottom: 0 }), transform: 'translateX(-50%)', zIndex: 1 }}>
           {folded
             ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 800, letterSpacing: '0.06em', background: 'rgba(0,0,0,0.6)', borderRadius: 999, padding: '0 5px', lineHeight: '13px', display: 'inline-block' }}>FOLD</span>
             : <ActionBubble text={lastAction} seatId={seatId} />}
