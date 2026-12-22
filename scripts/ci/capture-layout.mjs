@@ -342,6 +342,50 @@ if (MODES.includes('bots')) {
   }
 }
 
+// Evaluator, Set up a hand: a preflop decision with the answer shown, then the
+// same hand on the flop. Checks nothing runs off the side of the screen.
+async function evaluatorSpots(vp) {
+  const label = `${vp.name}-evaluator-spot`;
+  const { ctx, page } = await freshPage(vp, false);
+  try {
+    await openTab(page, 'Evaluator');
+    const ev = page.locator('[data-mode="evaluator"]');
+    for (const c of ['As', 'Kd']) await ev.getByTestId(`pick-${c}`).click();
+    await page.getByTestId('spot-move-amount').fill('2.5');
+    await page.getByTestId('spot-move-raise').click();
+    await page.getByTestId('spot-fold-to-me').click();
+    await page.getByTestId('spot-show').click();
+    await page.getByTestId('spot-best').waitFor({ timeout: 20_000 });
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (preflop)`);
+    await page.getByTestId('spot-hero-turn').scrollIntoViewIfNeeded();
+    await shot(page, `${label}-preflop.png`);
+    await page.getByTestId('spot-chart').scrollIntoViewIfNeeded();
+    await shot(page, `${label}-chart.png`);
+    await page.getByTestId('spot-play-best').click();
+    for (const id of ['spot-move-fold', 'spot-move-fold', 'spot-move-call']) await page.getByTestId(id).click();
+    for (const c of ['Kc', '7d', '2h']) await ev.getByTestId(`pick-${c}`).click();
+    await page.getByTestId('spot-move-check').click();
+    await page.getByTestId('spot-show').click();
+    await page.getByTestId('spot-best').waitFor({ timeout: 20_000 });
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (flop)`);
+    await page.getByTestId('spot-advice').scrollIntoViewIfNeeded();
+    await shot(page, `${label}-flop.png`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(200);
+    await shot(page, `${label}-top.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+if (!process.env.LAYOUT_MODES || MODES.includes('evaluator')) {
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
+    if (!ONLY || ONLY.test(vp.name)) await evaluatorSpots(vp);
+  }
+}
+
 await browser.close();
 if (problems.length) {
   console.log(`\n${problems.length} layout problem(s):\n  ` + problems.join('\n  '));

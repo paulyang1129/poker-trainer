@@ -126,6 +126,7 @@ export function adviseSpot(setup, { iterations = 4000 } = {}) {
     street: spot.street, pot: spot.pot, toCall, potOdds, effective,
     spr: spot.street === 'preflop' ? null : effective / Math.max(0.5, spot.pot),
     inPosition: sit.inPosition, opponents, players: spot.n,
+    liveOpponents: spot.players.filter(p => p.pos !== setup.hero && !p.folded).map(p => p.pos),
     method: 'The app’s solid regular, with no randomness, against typical players. Equity comes from '
       + `${iterations.toLocaleString('en-US')} simulated run-outs against the ranges their actions point to.`,
   };
