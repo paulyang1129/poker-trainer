@@ -679,6 +679,73 @@ function showdown(state) {
   return applyPendingChips(state);
 }
 
+// ── Handing the table to another player ──────────────────────────────────────
+
+/**
+ * The table as the next host would carry it on if the host's browser went away
+ * now. The deck and everyone's cards live only in the host's browser, so a hand
+ * that's being played can't move: it's called off and every chip anyone put in
+ * goes back to them, as if it had never been dealt (a result that's already
+ * showing has been paid, so it just clears). The departing host stays seated
+ * but away and sitting out, so their chips wait for them like anyone's.
+ * `rename(playerId)` turns each person's id into the one the next host keys
+ * them by (friendSession.js hashes them, so the next host never learns them).
+ */
+export function tableForHandoff(state, departingId, rename = (id) => id) {
+  const next = clone(state);
+  const h = next.hand;
+  if (h && !h.result) {
+    Object.entries(h.players).forEach(([k, q]) => {
+      const seat = next.seats[Number(k)];
+      if (seat && (q.playerId == null || seat.playerId === q.playerId)) seat.chips += q.invested;
+      else if (q.playerId) next.banked = { ...(next.banked || {}), [q.playerId]: (next.banked?.[q.playerId] || 0) + q.invested };
+    });
+    applyPendingChips(next);
+  }
+  next.hand = null;
+  // Anyone who tapped Leave during the hand leaves now, as at the next deal.
+  next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
+  const me = seatOf(next, departingId);
+  if (me >= 0) { next.seats[me].away = true; next.seats[me].sittingOut = true; }
+  delete next.lastRebuy; delete next.lastAdjust; delete next.lastSettings;
+  const keyed = (obj) => obj && Object.fromEntries(Object.entries(obj).map(([id, v]) => [rename(id), v]));
+  next.seats = next.seats.map(s => s && (s.bot ? s : { ...s, playerId: rename(s.playerId) }));
+  if (next.banked) next.banked = keyed(next.banked);
+  if (next.banned) next.banned = keyed(next.banned);
+  if (next.pendingChips) next.pendingChips = keyed(next.pendingChips);
+  return next;
+}
+
+// A handoff table someone sent: plain data in the shape createFriendTable
+// makes, or null when it isn't one (it came over the network).
+export function cleanHandoffTable(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.seats) || !raw.settings) return null;
+  const num = (n) => (Number.isFinite(Number(n)) && Number(n) >= 0 ? Math.floor(Number(n)) : 0);
+  const base = createFriendTable({
+    bigBlind: Math.max(2, num(raw.settings.bigBlind) || 100), smallBlind: num(raw.settings.smallBlind) || undefined,
+    startingStack: raw.settings.startingStack,
+  });
+  if (raw.seats.length !== base.seats.length) return null;
+  const str = (v, n) => String(v ?? '').slice(0, n);
+  const seats = raw.seats.map(s => s && typeof s === 'object' && s.playerId ? {
+    playerId: str(s.playerId, 80), name: str(s.name || 'Player', 16), avatar: str(s.avatar || 'fox', 24),
+    chips: Math.min(FRIEND_MAX_STACK * 10, num(s.chips)), away: !!s.away, sittingOut: !!s.sittingOut, leaving: false,
+    ...(s.bot ? { bot: true } : {}),
+  } : null);
+  const ids = (obj, val) => Object.fromEntries(Object.entries(obj && typeof obj === 'object' ? obj : {}).slice(0, 200).map(([k, v]) => [str(k, 80), val(v)]));
+  const next = {
+    ...base,
+    seats,
+    banked: ids(raw.banked, num),
+    banned: ids(raw.banned, () => true),
+    dealer: Number.isInteger(raw.dealer) && raw.dealer < seats.length ? raw.dealer : -1,
+    handNum: num(raw.handNum),
+  };
+  if (raw.pendingChips) next.pendingChips = ids(raw.pendingChips, (v) => Math.trunc(Number(v)) || 0);
+  if (raw.nextSettings && typeof raw.nextSettings === 'object') next.nextSettings = createFriendTable({ ...next.settings, ...raw.nextSettings }).settings;
+  return next;
+}
+
 // ── What each player may see ─────────────────────────────────────────────────
 
 /**
