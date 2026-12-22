@@ -181,10 +181,13 @@ test('FR-05 the host adds bots; friends and bots play hands with the same chips 
   for (let hand = 1; hand <= 3; hand++) {
     const result = await checkDown([page, sam], 300);
     expect(result).toMatch(/wins? [\d,]+/);
-    // After the pot lands, both screens show the same stacks.
-    await expect.poll(async () => JSON.stringify(await chipsOn(page, 0)) === JSON.stringify(await chipsOn(sam, 6)), { timeout: 5_000 }).toBe(true);
-    const total = Object.values(await chipsOn(page, 0)).reduce((t, v) => t + Number(v || 0), 0);
-    expect(total).toBeGreaterThanOrEqual(400000);
+    // Once the pot has landed, both screens show the same stacks and no chips
+    // are missing (while it flies, the winner's stack doesn't count it yet).
+    await expect.poll(async () => {
+      const mine = await chipsOn(page, 0), theirs = await chipsOn(sam, 6);
+      const total = Object.values(mine).reduce((t, v) => t + Number(v || 0), 0);
+      return JSON.stringify(mine) === JSON.stringify(theirs) && total >= 400000;
+    }, { timeout: 8_000 }).toBe(true);
     // Anyone who went broke takes a new stack (play chips), then the next hand deals by itself.
     for (const p of [page, sam]) {
       const rebuy = p.getByTestId('friends-rebuy');
