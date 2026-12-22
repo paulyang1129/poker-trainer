@@ -308,6 +308,40 @@ async function sharks() {
 }
 if (MODES.includes('bots') && (!ONLY || ONLY.test('phone380'))) await sharks();
 
+// Sit & Go: the setup screen (entry, prizes, speed), a 5-bot tournament table
+// (blinds and players left in the row above the table), and the finish screen
+// after leaving, on a 380px phone, a phone held sideways and the desktop.
+async function sitAndGo(vp) {
+  const label = `${vp.name}-sng5`;
+  const { ctx, page } = await freshPage(vp);
+  try {
+    await openTab(page, 'Bots');
+    await page.getByTestId('mode-sng').click();
+    await page.getByTestId('sng-bots-5').click();
+    await page.getByTestId('sng-start').waitFor({ state: 'visible', timeout: 10_000 });
+    await shot(page, `${label}-setup.png`);
+    await page.getByTestId('sng-start').click();
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+    await page.waitForTimeout(900);
+    await check(page, label, 'bots', '[data-testid^="bot-seat-"]', '[data-testid^="bet-chip-"]');
+    await shot(page, `${label}.png`);
+    await page.getByTestId('stand-up-btn').click();
+    await page.getByTestId('leave-confirm').locator('button', { hasText: 'Leave the tournament' }).click();
+    await page.getByTestId('sng-result').waitFor({ state: 'visible', timeout: 10_000 });
+    await shot(page, `${label}-result.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+if (MODES.includes('bots')) {
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
+    if (!ONLY || ONLY.test(vp.name)) await sitAndGo(vp);
+  }
+}
+
 await browser.close();
 if (problems.length) {
   console.log(`\n${problems.length} layout problem(s):\n  ` + problems.join('\n  '));

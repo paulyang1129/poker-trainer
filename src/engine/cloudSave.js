@@ -18,6 +18,7 @@ export const SYNCED_KEYS = [
   'poker-trainer-v1-stats',            // Trainer session stats
   'poker-trainer-situations',          // Trainer spot results
   '__POKER_HAND_HISTORY__',            // Bots hand history
+  'poker-trainer-sng-results',         // Sit & Go record
   'playerName',
   'playerAvatar',
   'poker-trainer-botLevel',
@@ -25,6 +26,7 @@ export const SYNCED_KEYS = [
   'poker-trainer-buyInBB',
   'poker-trainer-situation-group',
   'poker-trainer-situation-stack',
+  'poker-trainer-sngSpeed',
 ];
 
 // The free chip bank a brand-new player starts with (storage.loadBotChips).

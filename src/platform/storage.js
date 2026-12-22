@@ -264,6 +264,26 @@ export function recordPlayerHand(mode, summary, graded = null) {
   return next;
 }
 
+// ── Sit & Go results ─────────────────────────────────────────────────────────
+// One line per finished tournament (newest last, the last 50 kept), for the
+// Sit & Go setup screen's record: played, won, cashed and net chips.
+const SNG_KEY = 'poker-trainer-sng-results';
+
+export function loadSngResults() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SNG_KEY));
+    if (!Array.isArray(list)) return [];
+    return list.filter(r => isObj(r) && Number.isFinite(r.place) && Number.isFinite(r.entry))
+      .map(r => ({ ts: count(r.ts), levelId: String(r.levelId ?? ''), players: count(r.players), place: count(r.place), entry: count(r.entry), prize: count(r.prize) }));
+  } catch { return []; }
+}
+
+export function recordSngResult(r) {
+  const list = [...loadSngResults(), { ts: Date.now(), ...r }].slice(-50);
+  try { setSaved(SNG_KEY, JSON.stringify(list)); } catch {}
+  return list;
+}
+
 // ── Cloud save: this device's link to a saved account (never synced) ─────────
 // { userId, rev, dirty }: whose save this device keeps up to date, the save's
 // revision it last matched, and whether it has changes not yet sent.
