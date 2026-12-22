@@ -177,6 +177,9 @@ export function createTrainerOpponent({ rng = defaultRng, bigBlind = 1000, style
       hand = null;
     },
 
+    // This hand's actions so far, both players ({ street, id: 'player' | 'opp', action, total }).
+    get history() { return log.map(e => ({ ...e })); },
+
     _log: () => log,
     _totals: totals,
   };

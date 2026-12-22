@@ -37,6 +37,7 @@
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level (100K, 500K, 2M, 10M, 50M); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
 | Chip shop | Header + Chips opens the chip shop (`components/shop/ChipShop.jsx`, rules in `engine/chipShop.js`): free play-money packages, one per lower level's buy-in (100K every hour, 500K every 4 hours, 2M every day; claim times saved by `platform/storage.js`) and a chip-code box. No free refill, and the profile has no Reset progress: a busted bank waits for the next package. A valid code opens an amount box that adds any amount up to 1T. The code is checked against a salted PBKDF2 hash in `platform/chipCode.js` (the code itself is not in the repo); tests swap in their own with the `chipCode` test override. No real payments anywhere |
+| Player stats (profile) | The profile menu shows lifetime stats from every hand you play, with All / Trainer / Bots / Friends tabs: hands, hands won %, net in big blinds, plays hands (VPIP), raises preflop (PFR), aggression (bets+raises out of bets, raises and calls), sees the flop, showdowns won, biggest win, Trainer grade, and a play style word after 20 hands. Rules and per-table hand summaries in `engine/playerStats.js` (a Trainer spot's set-up action doesn't count as yours); saved by `platform/storage.js` (`recordPlayerHand`, key `poker-trainer-player-stats`) with no reset; drawn by `components/profile/ProfileStats.jsx`. Friends views carry the hand's public action log (`view.hand.log`) so every player's browser can count its own hands |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -120,6 +121,7 @@ src/
 │   ├── botLevels.js        # Bots table difficulty levels: blinds, min buy-in, bot mix and trait shifts
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
+│   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
@@ -141,6 +143,7 @@ src/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
     ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + SituationPicker, TrainerBadges, Scorecard, StatsPanel, RangeGrid...
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), LevelPicker.jsx, HandHistoryPanel
+    ├── profile/            # ProfileStats.jsx (lifetime stats in the profile menu)
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
                             # useTableFit.js: the room a table has on screen (useTableRoom) and phones held

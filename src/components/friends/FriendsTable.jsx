@@ -15,7 +15,8 @@ import {
   fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
 } from '../../engine/friendTable';
 import { BIG_BLIND, fmt } from '../../engine/constants';
-import { loadPref, savePref, loadTabPref, saveTabPref } from '../../platform/storage';
+import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand } from '../../platform/storage';
+import { friendsHandSummary } from '../../engine/playerStats.js';
 import { testOverrides } from '../../engine/testOverrides';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
@@ -346,6 +347,16 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const myPlayer = h && view.mySeat >= 0 ? h.players[view.mySeat] : null;
   const nameAt = (s) => view.seats[s]?.name || 'A player';
   const legal = view.legal;
+
+  // A finished hand you were dealt into adds to your profile stats, once: the
+  // hand's key is kept for the tab so a reload on the result doesn't count it again.
+  const doneKey = h?.result && myPlayer ? `${meta.code}:${h.num}` : '';
+  useEffect(() => {
+    if (!doneKey || loadTabPref('poker-friends-stats-hand') === doneKey) return;
+    saveTabPref('poker-friends-stats-hand', doneKey);
+    try { recordPlayerHand('friends', friendsHandSummary(h, view.mySeat, view.settings?.bigBlind || 0)); } catch {}
+  }, [doneKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The raise sheet closes when the turn moves on.
   const turnKey = h ? `${h.num}-${h.street}-${h.tableBet}-${h.toAct}` : '';
   useEffect(() => { setRaising(false); }, [turnKey]);
