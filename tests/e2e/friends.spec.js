@@ -3,10 +3,11 @@
 // BroadcastChannel between tabs, so these tests need no outside service.
 import { test, expect } from '@playwright/test';
 
-async function hostTable(page, name = 'Paul') {
+async function hostTable(page, name = 'Paul', stack = null) {
   await page.goto('/?net=local');
   await page.getByRole('button', { name: 'Friends', exact: true }).click();
   await page.getByTestId('friends-name').fill(name);
+  if (stack !== null) await page.getByTestId('friends-stack').fill(String(stack));
   await page.getByTestId('friends-host-btn').click();
   const code = (await page.getByTestId('friends-table-code').textContent()).trim();
   expect(code).toMatch(/^[A-Z2-9]{5}$/);
@@ -75,7 +76,7 @@ test('FR-01 host opens a table; friends join by link, sit and play a hand to sho
 });
 
 test('FR-02 a raise, a fold and a call move the chips the same on every screen', async ({ page }) => {
-  const code = await hostTable(page);
+  const code = await hostTable(page, 'Paul', 10000);
   const sam = await page.context().newPage();
   await joinTable(sam, code, 'Sam', 3);
   await page.getByTestId('friends-deal').click();
@@ -110,4 +111,33 @@ test('FR-03 a wrong code says so; leaving the table frees the seat', async ({ pa
   await joinTable(sam, code, 'Sam', 2);
   await page.getByTestId('friends-leave').click();
   await expect(sam.getByTestId('friends-closed')).toContainText('The host closed the table.');
+});
+
+test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats', async ({ page }) => {
+  // Left alone, a table starts everyone at 100,000.
+  await page.goto('/?net=local');
+  await page.getByRole('button', { name: 'Friends', exact: true }).click();
+  await expect(page.getByTestId('friends-stack')).toHaveValue('100,000');
+  // Typed amounts get commas; too small says what it will use.
+  await page.getByTestId('friends-stack').fill('500');
+  await expect(page.getByTestId('friends-stack-note')).toContainText('The smallest stack is 1,000');
+  await page.getByTestId('friends-stack').fill('250000');
+  await expect(page.getByTestId('friends-stack')).toHaveValue('250,000');
+  await page.getByTestId('friends-name').fill('Paul');
+  await page.getByTestId('friends-host-btn').click();
+  const code = (await page.getByTestId('friends-table-code').textContent()).trim();
+  await expect(page.getByTestId('friends-seat-0')).toContainText('250,000');
+  await expect(page.getByTestId('friends-table-stack')).toContainText('Stacks 250,000');
+  await expect(page.getByTestId('friends-status')).toContainText(`Share code ${code}`);
+
+  // A friend sees the host's stack, nine seats (eight open) and gets the same stack.
+  const sam = await page.context().newPage();
+  await sam.goto(`/?net=local&table=${code}`);
+  await sam.getByTestId('friends-name').fill('Sam');
+  await sam.getByTestId('friends-join-btn').click();
+  await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks 250,000');
+  await expect(sam.locator('[data-testid^="friends-sit-"]')).toHaveCount(8);
+  await sam.getByTestId('friends-sit-8').click();
+  await expect(sam.getByTestId('friends-seat-8')).toContainText('250,000');
+  await expect(page.getByTestId('friends-seat-8')).toContainText('Sam');
 });

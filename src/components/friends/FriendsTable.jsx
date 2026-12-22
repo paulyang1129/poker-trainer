@@ -7,28 +7,23 @@ import { SeatAvatar } from '../trainer/DealMeIn';
 import { HostSession, GuestSession } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
 import { evaluateBestHand } from '../../engine/handEvaluator';
-import { fmtChips } from '../../engine/friendTable';
+import {
+  fmtChips, cleanStartingStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
+} from '../../engine/friendTable';
+import {
+  FRIEND_SEAT_SPOTS, FRIEND_BET_SPOTS, FRIEND_MINI_LEFT, FRIEND_SHOW_SIDE, FRIEND_SHOW_SCALE, FRIEND_TABLE_H, FRIEND_SEAT_W, spotCss,
+} from '../../ui/friendSeats';
 import { loadPref, savePref, loadTabPref, saveTabPref } from '../../platform/storage';
 
 const BIG_BLIND = 100;
-const STACK_CHOICES = [50, 100, 200];   // starting stack in big blinds
+const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
 
-// Seat spots around the felt, clockwise from the bottom (where you sit).
-const SPOTS = [
-  { left: '50%', top: 'calc(100% - 38px)' },
-  { left: '46px', top: '70%' },
-  { left: '46px', top: '28%' },
-  { left: '50%', top: '38px' },
-  { left: 'calc(100% - 46px)', top: '28%' },
-  { left: 'calc(100% - 46px)', top: '70%' },
-];
-// Where a seat's bet sits: between the seat and the middle of the table.
-const BET_SPOTS = [
-  { left: '50%', top: '69%' }, { left: '33%', top: '62%' }, { left: '33%', top: '40%' },
-  { left: '50%', top: '28%' }, { left: '67%', top: '40%' }, { left: '67%', top: '62%' },
-];
-// Seats on the right side of the table show their cards on their left (toward the middle).
-const CARDS_LEFT = [false, false, false, false, true, true];
+// Seat and bet spots around the felt, clockwise from the bottom (where you sit).
+const SPOTS = FRIEND_SEAT_SPOTS.map(spotCss);
+const BET_SPOTS = FRIEND_BET_SPOTS.map(spotCss);
+
+// What the host typed in the stack box: digits only, shown with commas.
+const stackDigits = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
 
 // Who you are at a table, kept so a reload puts you back in your seat. With
 // ?net=local every tab is its own player, so the id lives in the tab instead.
@@ -87,7 +82,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     return cleanTableCode(new URLSearchParams(window.location.search).get('table'));
   });
   const [invited] = useState(() => isTableCode(joinCode));
-  const [stackBB, setStackBB] = useState(100);
+  const [stackText, setStackText] = useState(String(FRIEND_DEFAULT_STACK));
   const [view, setView] = useState(null);
   const [meta, setMeta] = useState(null);
   const [stamp, setStamp] = useState(0);
@@ -114,7 +109,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     setPhase('connecting');
     const s = new HostSession({
       transport: pickTransport(), me: me(), onView, onError: showError,
-      settings: { bigBlind: BIG_BLIND, startingStack: stackBB * BIG_BLIND },
+      settings: { bigBlind: BIG_BLIND, startingStack: cleanStartingStack(stackText, BIG_BLIND) },
     });
     sessionRef.current = s;
     try {
@@ -177,6 +172,15 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
   const myHandLive = !!view?.hand && !view.hand.result && view.mySeat >= 0 && !!view.hand.players[view.mySeat] && !view.hand.players[view.mySeat].folded;
   useEffect(() => { onHandActiveChange?.(myHandLive); }, [myHandLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(meta.code);
+      setCopied('code'); setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showError(`Couldn't copy. The code is ${meta.code}.`);
+    }
+  };
+
   const share = async () => {
     const link = inviteLink(meta.code);
     try {
@@ -185,7 +189,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
         return;
       }
       await navigator.clipboard.writeText(link);
-      setCopied(true); setTimeout(() => setCopied(false), 2000);
+      setCopied('link'); setTimeout(() => setCopied(false), 2000);
     } catch {
       showError(`Couldn't copy. The code is ${meta.code}.`);
     }
@@ -201,7 +205,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
       )}
 
       {phase === 'lobby' && (
-        <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackBB, setStackBB, host, join, playerAvatar }} />
+        <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar }} />
       )}
 
       {phase === 'connecting' && (
@@ -224,7 +228,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
       )}
 
       {phase === 'table' && view && meta && (
-        <TableScreen {...{ view, meta, stamp, send, leave, share, copied }}
+        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied }}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -233,7 +237,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
 
 // ── Lobby ────────────────────────────────────────────────────────────────────
 
-function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStackBB, host, join, playerAvatar }) {
+function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar }) {
   const panel = { background: '#121216', border: '1px solid #1e1e26' };
   const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
   const ready = !!pickTransport();
@@ -258,7 +262,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
       <section className="rounded-2xl p-4 space-y-2" style={panel}>
         <h1 className="text-lg font-bold">Play with friends</h1>
         <p className="text-sm" style={{ color: '#9ca3af' }}>
-          Host a table and share the code or link. Up to 6 players, play chips only.
+          Host a table and we'll make a code for you to share. Up to {FRIEND_MAX_SEATS} players, play chips only.
         </p>
         <label className="flex items-center gap-3 pt-1">
           <SeatAvatar avatarId={playerAvatar} size={36} />
@@ -278,18 +282,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
 
       <section className="rounded-2xl p-4 space-y-3" style={panel}>
         <h2 className="font-bold">Host a table</h2>
-        <div>
-          <p className="text-xs mb-1.5" style={{ color: '#9ca3af' }}>Starting stack (blinds 50/100)</p>
-          <div className="grid grid-cols-3 gap-2">
-            {STACK_CHOICES.map(bb => (
-              <button key={bb} onClick={() => setStackBB(bb)} aria-pressed={stackBB === bb}
-                className="rounded-lg py-2 text-sm font-semibold"
-                style={{ background: stackBB === bb ? '#3a1416' : '#0b0b0e', border: `1px solid ${stackBB === bb ? '#e03030' : '#2a2a33'}` }}>
-                {fmtChips(bb * BIG_BLIND)}
-              </button>
-            ))}
-          </div>
-        </div>
+        <StackField stackText={stackText} setStackText={setStackText} input={input} />
         <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-lg py-3 font-bold" style={{ background: ready ? '#e03030' : '#2a2a33' }}>
           Host a table
         </button>
@@ -300,9 +293,32 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackBB, setStac
   );
 }
 
+// The host's starting stack: any whole number of chips, the same for every player.
+function StackField({ stackText, setStackText, input }) {
+  const digits = stackDigits(stackText);
+  const stack = cleanStartingStack(digits, BIG_BLIND);
+  const n = Number(digits);
+  const note = !digits ? `Empty: everyone starts with ${fmtChips(FRIEND_DEFAULT_STACK)}.`
+    : n < MIN_STACK ? `The smallest stack is ${fmtChips(MIN_STACK)}, so everyone starts with that.`
+      : n > FRIEND_MAX_STACK ? `The largest stack is ${fmtChips(FRIEND_MAX_STACK)}.`
+        : `Everyone at the table starts with ${fmtChips(stack)}. Blinds 50/100.`;
+  return (
+    <label className="block">
+      <span className="block text-xs mb-1.5" style={{ color: '#9ca3af' }}>Starting stack for every player</span>
+      <input data-testid="friends-stack" aria-label="Starting stack for every player" inputMode="numeric" autoComplete="off"
+        value={digits ? fmtChips(n) : ''} placeholder={fmtChips(FRIEND_DEFAULT_STACK)}
+        onChange={e => setStackText(stackDigits(e.target.value))}
+        className="w-full rounded-lg px-3 py-2 text-lg font-bold tabular-nums" style={input} />
+      <span data-testid="friends-stack-note" className="block text-xs mt-1.5" style={{ color: n && (n < MIN_STACK || n > FRIEND_MAX_STACK) ? '#fca5a5' : '#9ca3af' }}>
+        {note}
+      </span>
+    </label>
+  );
+}
+
 // ── The table ────────────────────────────────────────────────────────────────
 
-function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, pause }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause }) {
   const wide = useWide();
   const h = view.hand;
   const n = view.seats.length;
@@ -324,7 +340,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
   } else if (h?.result) {
     status = resultText(h.result, nameAt, view.mySeat) + (nextSecs ? ` · next hand in ${nextSecs}s` : '');
   } else if (seated < 2) {
-    status = 'Share the code so friends can join.';
+    status = `Share code ${meta.code} so friends can join.`;
   } else if (meta.isHost) {
     status = meta.running ? 'Dealing…' : 'Everyone ready? Deal when you are.';
   } else {
@@ -338,14 +354,19 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
 
   return (
     <div data-testid="friends-table" className="space-y-3">
-      {/* Table bar: code, invite, leave */}
+      {/* Table bar: code (tap to copy), invite link, leave */}
       <div className="flex items-center gap-2">
-        <div className="flex-1 min-w-0">
-          <p className="text-[10px] uppercase tracking-[0.2em]" style={{ color: '#9ca3af' }}>Table code</p>
+        <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
+          <p className="text-[10px] uppercase tracking-[0.2em]" style={{ color: '#9ca3af' }}>
+            {copied === 'code' ? 'Code copied' : 'Table code · tap to copy'}
+          </p>
           <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em]">{meta.code}</p>
-        </div>
+          <p data-testid="friends-table-stack" className="text-[10px]" style={{ color: '#9ca3af' }}>
+            Stacks {fmtChips(view.settings.startingStack)} · blinds {fmtChips(view.settings.smallBlind)}/{fmtChips(view.settings.bigBlind)}
+          </p>
+        </button>
         <button data-testid="friends-invite" onClick={share} className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: '#1f2937' }}>
-          {copied ? 'Link copied' : 'Invite'}
+          {copied === 'link' ? 'Link copied' : 'Invite link'}
         </button>
         <button data-testid="friends-leave" onClick={leave} className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: '#2a1215', color: '#fca5a5' }}>
           {meta.isHost ? 'Close table' : 'Leave'}
@@ -353,7 +374,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
       </div>
 
       {/* Felt and seats */}
-      <div className="relative" style={{ height: wide ? 380 : 350 }}>
+      <div className="relative" style={{ height: wide ? FRIEND_TABLE_H.wide : FRIEND_TABLE_H.phone }}>
         <div className="absolute rounded-[999px]" style={{
           inset: '38px 46px',
           background: 'radial-gradient(ellipse at 50% 40%, #1d6b40 0%, #145230 55%, #0e3d25 100%)',
@@ -382,7 +403,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copied, deal, paus
         {view.seats.map((s, seat) => (
           <div key={seat} className="absolute -translate-x-1/2 -translate-y-1/2" style={SPOTS[spotOf(seat)]}>
             {s ? (
-              <Seat seat={seat} s={s} p={h?.players?.[seat]} h={h} me={seat === view.mySeat} cardsLeft={CARDS_LEFT[spotOf(seat)]}
+              <Seat seat={seat} s={s} p={h?.players?.[seat]} h={h} me={seat === view.mySeat}
+                miniLeft={FRIEND_MINI_LEFT[spotOf(seat)]} showSide={FRIEND_SHOW_SIDE[spotOf(seat)]}
                 connected={meta.connected?.[seat] !== false} winner={winners.has(seat)} />
             ) : view.mySeat < 0 ? (
               <button data-testid={`friends-sit-${seat}`} onClick={() => send({ t: 'sit', seat })}
@@ -454,12 +476,12 @@ function resultText(result, nameAt, mySeat) {
   return parts.join(', ');
 }
 
-function Seat({ seat, s, p, h, me, connected, winner, cardsLeft }) {
+function Seat({ seat, s, p, h, me, connected, winner, miniLeft, showSide }) {
   const acting = h && !h.result && h.toAct === seat;
   const tag = h ? (h.dealer === seat ? 'D' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null) : null;
   const away = s.away || !connected;
   return (
-    <div data-testid={`friends-seat-${seat}`} className="flex flex-col items-center" style={{ width: 86, opacity: p?.folded ? 0.5 : away ? 0.6 : 1 }}>
+    <div data-testid={`friends-seat-${seat}`} className="relative flex flex-col items-center" style={{ width: FRIEND_SEAT_W, opacity: p?.folded ? 0.5 : away ? 0.6 : 1 }}>
       {p?.lastAction && !h?.result && (
         <span className="text-[10px] font-bold px-1.5 rounded mb-0.5 whitespace-nowrap" style={{ background: '#111827', color: '#e5e7eb' }}>
           {p.lastAction}
@@ -477,19 +499,36 @@ function Seat({ seat, s, p, h, me, connected, winner, cardsLeft }) {
             {tag}
           </span>
         )}
-        {/* Face-down cards for others in the hand; face-up at showdown */}
-        {p && !me && !p.folded && (
-          <div className="absolute flex" style={{ ...(cardsLeft ? { right: p.hole ? 34 : 30 } : { left: p.hole ? 34 : 30 }), top: p.hole ? -8 : 10, gap: 1, zIndex: 2 }}>
-            {p.hole
-              ? p.hole.map((c, i) => <Card key={i} card={c} size="sm" flipIn />)
-              : [0, 1].map(i => <div key={i} style={{ width: 13, height: 19, borderRadius: 3, background: '#0d1f45', border: '1px solid rgba(198,161,40,0.6)' }} />)}
+        {/* Face-down cards for others in the hand, beside the avatar toward the middle */}
+        {p && !me && !p.folded && !p.hole && (
+          <div className="absolute flex" style={{ ...(miniLeft ? { right: 30 } : { left: 30 }), top: 10, gap: 1, zIndex: 2 }}>
+            {[0, 1].map(i => <div key={i} style={{ width: 13, height: 19, borderRadius: 3, background: '#0d1f45', border: '1px solid rgba(198,161,40,0.6)' }} />)}
           </div>
         )}
+        {p && !me && !p.folded && p.hole && (showSide === 'left' || showSide === 'right') && <ShowCards hole={p.hole} style={{ [showSide === 'left' ? 'right' : 'left']: 'calc(100% + 2px)', top: -3 }} />}
       </div>
-      <div className="mt-0.5 rounded-md px-1.5 text-center leading-tight" style={{ background: 'rgba(0,0,0,0.65)', minWidth: 64 }}>
-        <p className="text-[11px] font-semibold truncate" style={{ maxWidth: 80, color: me ? '#fde68a' : '#fff' }}>{me ? `${s.name} (you)` : s.name}</p>
+      {/* Face-up cards at a showdown, above the seat for the bottom and low side seats */}
+      {p && !me && !p.folded && p.hole && showSide === 'up' && <ShowCards hole={p.hole} style={{ bottom: 'calc(100% + 2px)', left: '50%', transform: 'translateX(-50%)' }} />}
+      <div className="mt-0.5 rounded-md px-1.5 text-center leading-tight" style={{ background: 'rgba(0,0,0,0.65)', minWidth: 60, maxWidth: FRIEND_SEAT_W }}>
+        <p className="text-[11px] font-semibold truncate" style={{ maxWidth: FRIEND_SEAT_W - 6, color: me ? '#fde68a' : '#fff' }}>{me ? `${s.name} (you)` : s.name}</p>
         <p className="text-[11px] tabular-nums" style={{ color: '#a7f3d0' }}>{away ? 'away' : fmtChips(s.chips)}</p>
       </div>
+    </div>
+  );
+}
+
+// A player's two face-up cards at a showdown, drawn a little smaller than 'sm'.
+function ShowCards({ hole, style }) {
+  const w = 36 * FRIEND_SHOW_SCALE, hgt = 52 * FRIEND_SHOW_SCALE;
+  return (
+    <div className="absolute flex" style={{ ...style, gap: 2, zIndex: 3 }} data-testid="friends-show-cards">
+      {hole.map((c, i) => (
+        <div key={i} style={{ width: w, height: hgt }}>
+          <div style={{ transform: `scale(${FRIEND_SHOW_SCALE})`, transformOrigin: 'top left' }}>
+            <Card card={c} size="sm" flipIn />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

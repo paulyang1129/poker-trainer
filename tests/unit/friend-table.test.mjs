@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
   totalChips, rebuy, canStartHand, setAway, TableError,
+  cleanStartingStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
 } from '../../src/engine/friendTable.js';
 
 let passed = 0;
@@ -40,6 +41,47 @@ test('sitting down: one seat each, no taken seats', () => {
   t = sitDown(t, 3, { playerId: 'x', name: 'Xavier the very long named' });
   assert.equal(t.seats[3].name.length <= 16, true);
   assert.equal(t.seats[3].chips, 10_000);
+});
+
+test('a new table: 9 seats and 100,000 chips each unless the host picks a stack', () => {
+  const t = createFriendTable({ bigBlind: 100 });
+  assert.equal(FRIEND_MAX_SEATS, 9);
+  assert.equal(t.seats.length, 9);
+  assert.equal(t.settings.startingStack, FRIEND_DEFAULT_STACK);
+  assert.equal(FRIEND_DEFAULT_STACK, 100_000);
+  let custom = createFriendTable({ bigBlind: 100, startingStack: 37_500 });
+  custom = sitDown(custom, 8, { playerId: 'a', name: 'A' });
+  custom = sitDown(custom, 4, { playerId: 'b', name: 'B' });
+  assert.equal(custom.seats[8].chips, 37_500);
+  assert.equal(custom.seats[4].chips, 37_500);
+  assert.equal(viewFor(custom, 'b').settings.startingStack, 37_500);
+  assert.throws(() => sitDown(custom, 9, { playerId: 'c' }), TableError);
+});
+
+test('a host-typed stack is made safe: whole chips, at least 10 big blinds, at most 100 million', () => {
+  assert.equal(cleanStartingStack('250000', 100), 250_000);
+  assert.equal(cleanStartingStack(1234.9, 100), 1234);
+  assert.equal(cleanStartingStack(50, 100), 1000);
+  assert.equal(cleanStartingStack(5e9, 100), 100_000_000);
+  assert.equal(cleanStartingStack('', 100), 100_000);
+  assert.equal(cleanStartingStack('abc', 100), 100_000);
+  assert.equal(cleanStartingStack(-5, 100), 100_000);
+});
+
+test('nine players: blinds after the button, everyone gets two cards, the hand plays out', () => {
+  let t = table(9);
+  t = startHand(t, seeded(9));
+  assert.equal(Object.keys(t.hand.players).length, 9);
+  const holes = Object.values(t.hand.players).flatMap(p => p.hole.map(c => c.rank + c.suit));
+  assert.equal(new Set([...holes, ...t.hand.board.map(c => c.rank + c.suit)]).size, 23, 'no card dealt twice');
+  const bank = totalChips(t);
+  for (let steps = 0; !t.hand.result; steps++) {
+    assert.ok(steps < 100);
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'call' });
+  }
+  assert.equal(totalChips(t), bank);
+  assert.ok(t.hand.result.showdown);
 });
 
 test('three-handed preflop: blinds posted, UTG (the button) acts first, BB gets its option', () => {
@@ -218,8 +260,8 @@ test('away players sit out the next hand', () => {
 test('5,000 random hands: chips conserved, every hand ends, turns are always legal', () => {
   const rng = seeded(42);
   for (let game = 0; game < 50; game++) {
-    const n = 2 + Math.floor(rng() * 5);
-    let t = table(n, { seats: [...Array(6).keys()].sort(() => rng() - 0.5).slice(0, n) });
+    const n = 2 + Math.floor(rng() * (FRIEND_MAX_SEATS - 1));
+    let t = table(n, { seats: [...Array(FRIEND_MAX_SEATS).keys()].sort(() => rng() - 0.5).slice(0, n) });
     t.seats.forEach(s => { if (s) s.chips = 200 + Math.floor(rng() * 20_000); });
     let bank = totalChips(t);
     for (let hand = 0; hand < 100; hand++) {
