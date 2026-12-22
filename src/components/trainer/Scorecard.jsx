@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import StackBadge from './StackBadge';
 import DecisionAdvice from '../shared/DecisionAdvice';
 import Card from '../shared/Card';
 import { evaluateBestHand } from '../../engine/handEvaluator';
@@ -64,6 +65,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           <div>
             <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">{spot.group} · The spot</p>
             <p className="text-white font-bold text-lg leading-tight mt-0.5">{spot.title}</p>
+            {spot.depth && <StackBadge depth={spot.depth} className="mt-1" />}
             <p className="text-xs text-gray-400 mt-1 leading-snug">{spot.story}</p>
           </div>
           {key && (

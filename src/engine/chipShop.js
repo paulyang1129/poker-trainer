@@ -2,8 +2,8 @@
 // no payments. Each package is one level's minimum buy-in (Beginner 100K,
 // Casual 500K, Regulars 2M) and can be claimed again after its wait, so the
 // shop keeps you playing without handing out the top levels: Sharks (10M) and
-// Pros (50M) still have to be won at the table. There is no free refill: a
-// busted bank waits for the next package (or the profile's Reset progress).
+// Pros (50M) still have to be won at the table. There is no free refill and no
+// reset: a busted bank waits for the next package.
 // Pure data and helpers: no React or browser APIs.
 import { BOT_LEVELS, minBuyIn } from './botLevels.js';
 

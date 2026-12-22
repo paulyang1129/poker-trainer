@@ -9,7 +9,7 @@ import FriendsTable from './components/friends/FriendsTable';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
-import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
+import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
 import { claimPackage } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
@@ -180,7 +180,6 @@ export default function App() {
   const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileStats, setProfileStats] = useState(() => loadStats());
   const profileRef = useRef(null);
 
   useEffect(() => {
@@ -191,7 +190,6 @@ export default function App() {
 
   useEffect(() => {
     if (!profileOpen) return;
-    setProfileStats(loadStats());
     const handler = (e) => {
       if (profileRef.current && !profileRef.current.contains(e.target)) {
         setProfileOpen(false);
@@ -266,14 +264,6 @@ export default function App() {
     setBank(done.bank);
   };
   const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
-
-  const handleResetProgress = () => {
-    resetStats();
-    setProfileStats(loadStats());
-    saveBotChips(1_000_000, 'reset');
-    setHeaderChips(1_000_000);
-    dealMeInRef.current?.reset();
-  };
 
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
 
@@ -487,25 +477,6 @@ export default function App() {
                         ${headerChips.toLocaleString()}
                       </span>
                     </div>
-                  </div>
-
-                  {/* Divider */}
-                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-
-                  {/* Action buttons */}
-                  <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {/* Adding chips lives in one place: the + Chips button in the top bar (the chip shop). */}
-                    <button
-                      onClick={handleResetProgress}
-                      style={{
-                        background: 'transparent', color: '#888',
-                        border: '1px solid #2a2a32', borderRadius: 8,
-                        padding: '10px 0', fontWeight: 600, fontSize: 13,
-                        cursor: 'pointer', width: '100%',
-                      }}
-                    >
-                      Reset Progress
-                    </button>
                   </div>
                 </div>
               )}
