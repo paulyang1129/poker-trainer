@@ -35,6 +35,7 @@
 | Scenario Trainer | Done — full preflop→river gameplay, opponent AI, per-decision grading |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
+| Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 1,000/2,000, Regulars 2,500/5,000, Sharks 5,000/10,000, Pros 10,000/20,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level; a level opens when the bank covers it; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -86,6 +87,7 @@ src/
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
 │   ├── botTable.js         # Bots table seats (makeBot) and each bot's decider for the betting loop
+│   ├── botLevels.js        # Bots table difficulty levels: blinds, min buy-in, bot mix and trait shifts
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
@@ -116,7 +118,7 @@ tests/
 
 scripts/
 ├── ci/                     # Used by GitHub Actions: capture-layout.mjs (screenshots), soak.mjs (random hands), chip-probe.mjs (stray chips)
-└── dev/                    # sim-bots.mjs: prints bot stats from simulated hands (not run by CI)
+└── dev/                    # sim-bots.mjs / sim-levels.mjs: bot stats and level-vs-level results from simulated hands (not run by CI)
 
 android/, ios/, capacitor.config.json   # Capacitor native shells (see docs/mobile.md)
 docs/mobile.md                          # Plan for shipping to iOS/Android
