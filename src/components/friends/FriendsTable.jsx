@@ -346,6 +346,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const roundKey = h && !h.result ? `${h.num}-${h.street}` : '';
   const toCallNow = myPlayer && me ? Math.max(0, Math.min(me.chips, h.tableBet - myPlayer.streetBet)) : 0;
   const waitingInHand = !!h && !h.result && !!myPlayer && !myPlayer.folded && !legal && (me?.chips ?? 0) > 0;
+  const myHandLive = !!h && !h.result && !!myPlayer && !myPlayer.folded;
   useEffect(() => { setPreAction(p => (p && p.key === roundKey ? p : null)); }, [roundKey]);
   useEffect(() => {
     if (!legal || !preAction) return;
@@ -513,18 +514,25 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             )}
           </div>
         )}
-        {me && me.sittingOut && (
+        {/* Sitting out. While you're still playing a hand, a small link (the
+            table stays clear); between hands, a big I'm back button. */}
+        {me && me.sittingOut && (myHandLive ? (
+          <p className="text-xs text-center" style={{ color: '#9ca3af' }}>
+            You’ll sit out after this hand.{' '}
+            <button data-testid="friends-back" onClick={() => send({ t: 'back' })} className="underline" style={{ color: '#e5e7eb' }}>
+              Keep playing
+            </button>
+          </p>
+        ) : (
           <div className="flex flex-col items-center gap-1">
             <button data-testid="friends-back" onClick={() => send({ t: 'back' })}
               className="w-full text-white font-bold py-3 text-base tracking-widest uppercase transition-all duration-150 active:scale-95"
               style={{ background: '#e03030', borderRadius: 8 }}>
               I'm back
             </button>
-            <span className="text-xs" style={{ color: '#9ca3af' }}>
-              {myPlayer && h && !h.result && !myPlayer.folded ? 'You’ll finish this hand, then sit out until you tap I’m back.' : 'You’re dealt in from the next hand after you tap I’m back.'}
-            </span>
+            <span className="text-xs" style={{ color: '#9ca3af' }}>You’re dealt in from the next hand after you tap I’m back.</span>
           </div>
-        )}
+        ))}
         <div className="flex justify-center gap-4">
           {me && !me.sittingOut && me.chips > 0 && (
             <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-xs underline" style={{ color: '#9ca3af' }}>
