@@ -196,7 +196,11 @@ test('FR-05 the host adds bots; friends and bots play hands with the same chips 
     await expect(page.getByTestId('friends-status')).not.toContainText(/wins? /, { timeout: 15_000 });
   }
 
-  // The host takes a bot off: it's gone for Sam too once the hand is over.
+  // The host takes a bot off: it folds now (if it's in a hand) and is gone for
+  // Sam too once the hand is over and the next one deals.
   await page.getByTestId('friends-remove-bot-4').click();
+  await expect(page.locator('[data-testid^="friends-remove-bot-"]')).toHaveCount(1);
+  if (!/wins? /.test(await page.getByTestId('friends-status').textContent())) await checkDown([page, sam], 300);
   await expect(sam.getByTestId('friends-seat-4')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId('friends-add-bot-4')).toBeVisible();
 });
