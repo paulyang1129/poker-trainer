@@ -35,7 +35,7 @@
 | Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
-| Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 1,000/2,000, Regulars 2,500/5,000, Sharks 5,000/10,000, Pros 10,000/20,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level; a level opens when the bank covers it; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
+| Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level (100K, 500K, 2M, 10M, 50M); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -131,7 +131,7 @@ src/
 └── components/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
     ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + SituationPicker, TrainerBadges, Scorecard, StatsPanel, RangeGrid...
-    ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), HandHistoryPanel
+    ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), LevelPicker.jsx, HandHistoryPanel
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
                             # useTableFit.js: the room a table has on screen (useTableRoom) and phones held

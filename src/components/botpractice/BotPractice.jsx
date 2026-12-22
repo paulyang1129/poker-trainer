@@ -12,7 +12,8 @@ import {
   getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
   fmt, BOT_STYLES,
 } from '../../engine/constants';
-import { BOT_LEVELS, levelById, levelUnlocked, minBuyIn, playableLevelId } from '../../engine/botLevels.js';
+import { levelById, playableLevelId } from '../../engine/botLevels.js';
+import LevelPicker from './LevelPicker';
 import { createReads } from '../../engine/botBrain/index.js';
 import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
@@ -34,7 +35,7 @@ import { useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
-import { tableMin, BUY_IN_PICKS, defaultBuyIn, defaultLevelId, shortChips } from './buyIn';
+import { tableMin, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from './buyIn';
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 
@@ -1201,48 +1202,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
         {/* Table level: tougher bots at higher blinds. A level opens once the
             bank covers its minimum buy-in (100 big blinds). */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2">
-          <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Table Level</p>
-          <div className="space-y-2" role="group" aria-label="Table level">
-            {BOT_LEVELS.map((L, i) => {
-              const open = levelUnlocked(L, savedChips);
-              const on = L.id === level.id;
-              return (
-                <button
-                  key={L.id}
-                  data-testid={`level-${L.id}`}
-                  disabled={!open}
-                  aria-pressed={on}
-                  onClick={() => { chooseLevel(L.id, savedChips); savePref('poker-trainer-botLevel', L.id); }}
-                  className="w-full rounded-xl border text-left px-3 py-2 flex items-center gap-3 transition-all duration-150 active:scale-[0.99] disabled:cursor-not-allowed"
-                  style={{
-                    minHeight: 56,
-                    opacity: open ? 1 : 0.45,
-                    background: on ? 'rgba(192,32,32,0.16)' : 'rgba(255,255,255,0.03)',
-                    borderColor: on ? '#e03030' : 'rgba(255,255,255,0.1)',
-                  }}
-                >
-                  {/* Difficulty: one to five bars */}
-                  <span className="flex items-end gap-[3px] shrink-0" aria-label={`Difficulty ${i + 1} of ${BOT_LEVELS.length}`}>
-                    {BOT_LEVELS.map((_, k) => (
-                      <span key={k} className="rounded-sm" style={{ width: 4, height: 6 + k * 3, background: k <= i ? (on ? '#ff6b6b' : '#e5e7eb') : 'rgba(255,255,255,0.12)' }} />
-                    ))}
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-bold text-white">{L.name}</span>
-                    <span className="block text-[11px] leading-snug text-gray-400">{L.blurb}</span>
-                  </span>
-                  <span className="text-right shrink-0">
-                    <span className="block text-xs font-bold tabular-nums" style={{ color: '#f0a500' }}>{shortChips(L.sb)}/{shortChips(L.bb)}</span>
-                    <span className="block text-[10px] text-gray-500 tabular-nums">
-                      {open ? `buy-in ${shortChips(minBuyIn(L))}+` : `🔒 need ${shortChips(minBuyIn(L))}`}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <LevelPicker
+          levelId={level.id}
+          bank={savedChips}
+          onPick={(id) => { chooseLevel(id, savedChips); savePref('poker-trainer-botLevel', id); }}
+        />
 
         <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
           <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Number of Opponents</p>
@@ -1471,17 +1435,23 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     return undefined;
   };
 
-  // Street label + active count + History and Stand Up
+  // Street label over the table level, then the active count, History and
+  // Stand Up. The level sits under the street so the row fits a 380px phone.
   const topRow = (
-      <div data-testid="table-top-row" className="flex justify-between items-center gap-2 px-1" style={{ minHeight: 20 }}>
-        <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
-          {!isResult ? STREET_LABEL[phase] : ''}
-        </span>
-        <div className="flex items-center gap-2">
+      <div data-testid="table-top-row" className="flex justify-between items-center px-1 gap-2" style={{ minHeight: 20 }}>
+        <div className="flex flex-col leading-tight min-w-0">
+          <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold whitespace-nowrap" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16 }}>
+            {!isResult ? STREET_LABEL[phase] : ''}
+          </span>
+          <span className="text-[10px] text-gray-500 whitespace-nowrap flex items-center gap-1">
+            <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 7, height: 7, background: level.chip.rim, boxShadow: `0 0 0 1px ${level.chip.ins}` }} />
+            <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
           {!isResult && (
-            <span className="text-[11px] text-gray-500 whitespace-nowrap">
-              <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
-              <span className="active-count">{' · '}{bots.filter(b => !b.folded).length}/{bots.length} active</span>
+            <span className="active-count text-[11px] text-gray-500 whitespace-nowrap">
+              {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
           <button

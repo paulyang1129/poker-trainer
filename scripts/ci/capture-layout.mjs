@@ -125,6 +125,7 @@ async function check(page, label, mode, seatSel, chipSel) {
     const tabs = document.querySelector('[data-testid="bottom-tabs"]');
     const hero = root.querySelector('[data-testid="hero-seat"]');
     const fit = root.querySelector('[data-fit]')?.dataset.fit ?? '';
+    const standUp = root.querySelector('[data-testid="stand-up-btn"]');
     // The felt: the table box less its 20px rail.
     const felt = table && (() => { const t = r(table); return { x: t.x + 20, y: t.y + 20, width: t.width - 40, height: t.height - 40 }; })();
     return {
@@ -133,6 +134,7 @@ async function check(page, label, mode, seatSel, chipSel) {
       table: table ? r(table) : null, felt, seats, chips, pot: pot ? r(pot) : null,
       topRow: topRow ? r(topRow) : null, actions: actions ? r(actions) : null,
       bar: bar ? r(bar) : null, tabs: tabs ? r(tabs) : null, hero: hero ? r(hero) : null, fit,
+      standUpH: standUp ? standUp.getBoundingClientRect().height : 0,
     };
   }, { mode, seatSel, chipSel });
 
@@ -140,6 +142,8 @@ async function check(page, label, mode, seatSel, chipSel) {
   const bottomLimit = Math.min(m.vh, m.tabs ? m.tabs.y : m.vh);
   if (m.docW > m.vw + 1) p.push(`the page scrolls sideways (${m.docW}px wide)`);
   if (!m.table) p.push('no table on screen');
+  // The row above the table (street, level, History, Stand Up) stays on one line.
+  if (m.standUpH > 44) p.push('the Stand Up button wraps onto two lines');
   const offScreen = (b) => b.y < -1 || b.y + b.height > bottomLimit + 1;
   for (const s of m.seats) {
     if (m.felt && hitsRoundedRect(s, m.felt, 80)) p.push(`${s.id} overlaps the felt`);
@@ -270,6 +274,39 @@ for (const vp of VIEWPORTS) {
   if (MODES.includes('bots')) for (const n of (vp.name === 'desktop' || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
   if (MODES.includes('friends')) await friends(vp);
 }
+
+// Level picker and a high-stakes table: a 12,000,000 bank opens the first four
+// levels (Pros stays locked with its progress bar); then a 5-bot Sharks table
+// on a 380px phone, where bots sit with 100,000,000 (the widest stack amounts).
+async function sharks() {
+  const vp = { name: 'phone380', width: 380, height: 740, phone: true };
+  const label = 'phone380-sharks-bots5';
+  const ctx = await newContext(vp);
+  const page = await ctx.newPage();
+  watchErrors(page, label);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botCall: true, preflopFoldIndices: [0], botActionDelay: 50, nextHandDelay: 600000, botLevel: 'sharks', defaultBuyInBB: 100 };
+    localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 12_000_000 }));
+  });
+  try {
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await openTab(page, 'Bots');
+    await page.getByTestId('level-sharks').waitFor({ state: 'visible', timeout: 10_000 });
+    await shot(page, 'phone380-level-picker.png');
+    await page.locator('[data-mode="bots"] button').filter({ hasText: /^5$/ }).click();
+    await page.locator('button', { hasText: 'Start Playing' }).click();
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+    await page.waitForTimeout(900);
+    await check(page, label, 'bots', '[data-testid^="bot-seat-"]', '[data-testid^="bet-chip-"]');
+    await shot(page, `${label}.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+if (MODES.includes('bots') && (!ONLY || ONLY.test('phone380'))) await sharks();
 
 await browser.close();
 if (problems.length) {

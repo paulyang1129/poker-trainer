@@ -1,6 +1,8 @@
 // Difficulty levels for the Bots table. Each level is a table with its own
 // blinds and minimum buy-in (100 big blinds), and its own kind of opponents:
-// the higher the stakes, the tougher the bots. Pure data and helpers: no React
+// the higher the stakes, the tougher the bots. Each level's buy-in is 4–5
+// times the one below (100K, 500K, 2M, 10M, 50M), so moving up is something
+// you win your way to. Pure data and helpers: no React
 // or browser APIs.
 //
 // How a level shapes its bots (see botBrain/profile.js):
@@ -9,6 +11,8 @@
 //   shift  changes to the drawn traits. A number adds to the trait; an object
 //          { scale, add, toward, by } scales it, adds to it or pulls it part of
 //          the way ('by', 0..1) toward a target value.
+//   chip   the level's chip colors for the level picker (casino-style: white,
+//          red, green, black, purple as the stakes rise)
 //   equityScale  how many simulated run-outs the bot uses to judge its chances
 //          (1 = the usual 220): fewer means rougher guesses and worse calls.
 //
@@ -22,6 +26,7 @@
 export const BOT_LEVELS = [
   {
     id: 'beginner', name: 'Beginner', sb: 500, bb: 1000,
+    chip: { rim: '#e5e7eb', ins: '#9ca3af', name: 'White' },
     equityScale: 0.35,
     blurb: 'Loose and passive. They call too much and rarely bluff.',
     mix: { callingStation: 0.5, tilting: 0.2, nit: 0.15, maniac: 0.15 },
@@ -31,7 +36,8 @@ export const BOT_LEVELS = [
     },
   },
   {
-    id: 'casual', name: 'Casual', sb: 1000, bb: 2000,
+    id: 'casual', name: 'Casual', sb: 2500, bb: 5000,
+    chip: { rim: '#dc2626', ins: '#fecaca', name: 'Red' },
     equityScale: 0.6,
     blurb: 'A mixed home game: some sticky callers, a wild one or two.',
     mix: { callingStation: 0.25, gto: 0.25, tilting: 0.15, nit: 0.15, maniac: 0.1, lag: 0.1 },
@@ -39,21 +45,24 @@ export const BOT_LEVELS = [
   },
   {
     // Today's mix (the table before levels existed).
-    id: 'regulars', name: 'Regulars', sb: 2500, bb: 5000,
+    id: 'regulars', name: 'Regulars', sb: 10000, bb: 20000,
+    chip: { rim: '#15803d', ins: '#bbf7d0', name: 'Green' },
     equityScale: 1,
     blurb: 'Club regulars. Solid on average, each with a leak to find.',
     mix: { gto: 0.3, lag: 0.18, nit: 0.17, callingStation: 0.17, tilting: 0.1, maniac: 0.08 },
     shift: {},
   },
   {
-    id: 'sharks', name: 'Sharks', sb: 5000, bb: 10000,
+    id: 'sharks', name: 'Sharks', sb: 50000, bb: 100000,
+    chip: { rim: '#111827', ins: '#fbbf24', name: 'Black' },
     equityScale: 1.3,
     blurb: 'Tight-aggressive and alert. They notice how you play.',
     mix: { gto: 0.45, lag: 0.35, nit: 0.1, tilting: 0.1 },
     shift: { noise: { scale: 0.6 }, adapt: 0.1, discipline: 0.1, sizeTell: { scale: 0.4 } },
   },
   {
-    id: 'pros', name: 'Pros', sb: 10000, bb: 20000,
+    id: 'pros', name: 'Pros', sb: 250000, bb: 500000,
+    chip: { rim: '#7e22ce', ins: '#e9d5ff', name: 'Purple' },
     equityScale: 1.3,
     blurb: 'Solid, aggressive pros. They adapt fast and never tilt.',
     mix: { gto: 0.7, lag: 0.3 },
