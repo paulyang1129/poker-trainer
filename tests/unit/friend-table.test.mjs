@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
-  totalChips, rebuy, canStartHand, setAway, TableError,
+  totalChips, rebuy, canStartHand, setAway, TableError, dealRunout, finishRunout,
   cleanStartingStack, blindsForStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
 } from '../../src/engine/friendTable.js';
 
@@ -187,9 +187,91 @@ test('players who are all-in skip their turn; when nobody can bet the board runs
   t = startHand(t, seeded(7));
   t = act(t, toActId(t), { type: 'raise', amount: 10_000 });
   t = act(t, toActId(t), { type: 'call' });
+  t = finishRunout(t);
   assert.ok(t.hand.result?.showdown);
   assert.equal(t.hand.board.length, 5);
   assert.equal(totalChips(t), 20_000);
+});
+
+test('an all-in board comes out one street at a time, then the showdown', () => {
+  let t = table(3);
+  t = startHand(t, seeded(11));
+  t = act(t, toActId(t), { type: 'raise', amount: 10_000 });
+  t = act(t, toActId(t), { type: 'call' });
+  t = act(t, toActId(t), { type: 'call' });
+  // Everyone is all-in: the flop is out, nobody is to act, no result yet.
+  const seen = (tt) => viewFor(tt, 'p1').hand;
+  assert.equal(t.hand.runout, true);
+  assert.equal(t.hand.toAct, -1);
+  assert.equal(t.hand.result, null);
+  assert.deepEqual([seen(t).street, seen(t).board.length, seen(t).runout], ['flop', 3, true]);
+  assert.equal(seen(t).pot, 30_000, 'the bets are in the pot');
+  assert.equal(legalActions(t, 0), null);
+  assert.throws(() => act(t, 'p0', { type: 'check' }), TableError, 'no actions during the run-out');
+  assert.equal(seen(t).players[0].hole, null, 'other hands stay hidden until the showdown');
+  t = dealRunout(t);
+  assert.deepEqual([seen(t).street, seen(t).board.length, t.hand.result], ['turn', 4, null]);
+  t = dealRunout(t);
+  assert.deepEqual([seen(t).street, seen(t).board.length, t.hand.result], ['river', 5, null]);
+  t = dealRunout(t);
+  assert.ok(t.hand.result?.showdown);
+  assert.equal(Object.keys(t.hand.result.shown).length, 3);
+  assert.equal(totalChips(t), 30_000);
+  assert.equal(dealRunout(t), t, 'nothing more to deal after the result');
+});
+
+test('all-in on the turn: the river comes out on its own, then the showdown', () => {
+  let t = table(2);
+  t = startHand(t, seeded(12));
+  t = act(t, toActId(t), { type: 'call' });
+  t = act(t, toActId(t), { type: 'check' });
+  t = act(t, toActId(t), { type: 'check' });
+  t = act(t, toActId(t), { type: 'check' });
+  assert.equal(t.hand.street, 'turn');
+  t = act(t, toActId(t), { type: 'raise', amount: 9_900 });
+  t = act(t, toActId(t), { type: 'call' });
+  assert.deepEqual([t.hand.street, t.hand.shown, t.hand.runout, t.hand.result], ['river', 5, true, null]);
+  t = dealRunout(t);
+  assert.ok(t.hand.result?.showdown);
+  assert.equal(totalChips(t), 20_000);
+});
+
+test('one player left with chips: the board still runs out without asking them to act', () => {
+  let t = table(2);
+  t.seats[0].chips = 2_000;
+  t = startHand(t, seeded(13));
+  t = act(t, toActId(t), { type: 'raise', amount: 2_000 });
+  t = act(t, toActId(t), { type: 'call' });
+  assert.equal(t.hand.runout, true);
+  assert.equal(t.hand.toAct, -1);
+  assert.ok(t.seats[1].chips > 0);
+  t = finishRunout(t);
+  assert.ok(t.hand.result?.showdown);
+  assert.equal(totalChips(t), 12_000);
+});
+
+test('leaving during the run-out folds that player; the rest still see the board come out', () => {
+  let t = table(3);
+  t = startHand(t, seeded(14));
+  t = act(t, toActId(t), { type: 'raise', amount: 10_000 });
+  t = act(t, toActId(t), { type: 'call' });
+  t = act(t, toActId(t), { type: 'call' });
+  t = standUp(t, 'p2');
+  assert.equal(t.hand.players[2].folded, true);
+  assert.equal(t.hand.result, null);
+  assert.equal(t.hand.street, 'flop', 'no street dealt early');
+  t = finishRunout(t);
+  assert.ok(t.hand.result?.showdown);
+  assert.equal(totalChips(t), 30_000);
+  // Two leave: the one left wins without a showdown.
+  let u = table(3);
+  u = startHand(u, seeded(14));
+  u = act(u, toActId(u), { type: 'raise', amount: 10_000 });
+  u = act(u, toActId(u), { type: 'call' });
+  u = act(u, toActId(u), { type: 'call' });
+  u = standUp(standUp(u, 'p2'), 'p1');
+  assert.equal(u.hand.result?.showdown, false);
+  assert.equal(totalChips(u), 30_000);
 });
 
 test('views hide the deck and other players\' cards until showdown', () => {
@@ -277,6 +359,7 @@ test('5,000 random hands: chips conserved, every hand ends, turns are always leg
       t = startHand(t, rng);
       for (let steps = 0; !t.hand.result; steps++) {
         assert.ok(steps < 200, 'hand never ended');
+        if (t.hand.runout) { t = dealRunout(t); assert.equal(totalChips(t), bank, 'chips changed in the run-out'); continue; }
         const seat = t.hand.toAct;
         const legal = legalActions(t, seat);
         assert.ok(legal, `no legal actions for seat ${seat}`);

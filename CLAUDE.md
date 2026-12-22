@@ -49,6 +49,8 @@
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
 - Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
+- All-in run-outs: when at most one player can still bet, nobody acts and the host deals the rest of the board one street
+  every 1.6s (`RUNOUT_STREET_MS`, `dealRunout` in the engine; `hand.runout` is true meanwhile), then the showdown.
 - Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs

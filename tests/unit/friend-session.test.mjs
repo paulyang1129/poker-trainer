@@ -7,7 +7,7 @@
  * Run: node tests/unit/friend-session.test.mjs
  */
 import assert from 'node:assert/strict';
-import { HostSession, GuestSession, AWAY_TURN_MS } from '../../src/components/friends/friendSession.js';
+import { HostSession, GuestSession, AWAY_TURN_MS, RUNOUT_STREET_MS } from '../../src/components/friends/friendSession.js';
 
 // One fake "network" with a single host and any number of guests.
 function memoryTransport() {
@@ -42,19 +42,19 @@ async function test(name, fn) {
   catch (e) { console.error(`  ✗ ${name}\n${e.stack}`); process.exit(1); }
 }
 
-async function setup() {
+async function setup(opts = {}) {
   const net = memoryTransport();
   const seen = { host: [], a: [], b: [] };
   const host = new HostSession({
     transport: net, me: { playerId: 'H', name: 'Host', avatar: 'fox' },
-    settings: { bigBlind: 100, startingStack: 10_000 },
+    settings: { bigBlind: 100, startingStack: 10_000 }, ...opts,
     onView: (v, m) => seen.host.push({ v, m }),
   });
   const code = await host.start();
   host.hostDo({ t: 'sit', seat: 0 });
   const guest = (id, key) => new GuestSession({
     transport: net, code, me: { playerId: id, name: id, avatar: 'owl' },
-    onView: (v, m) => seen[key].push({ v, m }), onError: (msg) => seen[key].push({ error: msg }), onClosed: (msg) => seen[key].push({ closed: msg }),
+    onView: (v, m) => seen[key].push({ v, m, at: Date.now() }), onError: (msg) => seen[key].push({ error: msg }), onClosed: (msg) => seen[key].push({ closed: msg }),
   });
   const a = guest('A', 'a'), b = guest('B', 'b');
   await a.start(); await b.start(); await tick();
@@ -97,6 +97,37 @@ await test('a hand: each guest gets only their own cards; actions go through the
   const r = last('a').v.hand.result;
   assert.deepEqual(r.winners.map(w => w.seat), [0]);
   assert.equal(last('host').m.nextHandMsLeft > 0, true, 'next hand is counting down');
+  host.stop();
+});
+
+await test('all-in: every screen gets the board one street at a time, then the showdown', async () => {
+  assert.ok(RUNOUT_STREET_MS >= 1000, 'a run-out street waits about as long as a normal action');
+  const PACE = 60;
+  const { host, a, b, seen, last } = await setup({ runoutDelay: PACE });
+  host.deal(); await tick();
+  host.hostDo({ t: 'act', action: { type: 'raise', amount: 10_000 } }); await tick();
+  a.send({ t: 'act', action: { type: 'call' } }); await tick();
+  b.send({ t: 'act', action: { type: 'call' } }); await tick();
+  const now = last('a').v.hand;
+  assert.deepEqual([now.board.length, now.runout, now.result, now.toAct], [3, true, null, -1], 'only the flop right after the call');
+  await tick(PACE * 5);
+  for (const k of ['a', 'b']) {
+    const views = seen[k].filter(x => x.v?.hand?.num === now.num);
+    // The first view at each board size, and the first with the result.
+    const firstAt = (ok) => views.find(x => ok(x.v.hand));
+    const flop = firstAt(h => h.board.length === 3 && !h.result);
+    const turn = firstAt(h => h.board.length === 4);
+    const river = firstAt(h => h.board.length === 5 && !h.result);
+    const done = firstAt(h => !!h.result);
+    assert.ok(flop && turn && river && done, `${k} saw every street`);
+    assert.ok(turn.at - flop.at >= PACE - 15, `${k}: turn came after a pause`);
+    assert.ok(river.at - turn.at >= PACE - 15, `${k}: river came after a pause`);
+    assert.ok(done.at - river.at >= PACE - 15, `${k}: showdown came after a pause`);
+    assert.ok(views.filter(x => !x.v.hand.result).every(x => Object.entries(x.v.hand.players)
+      .every(([seat, p]) => Number(seat) === x.v.mySeat || p.hole === null)), `${k}: no one's cards before the showdown`);
+    assert.equal(Object.keys(done.v.hand.result.shown).length, 3);
+  }
+  assert.deepEqual(last('a').v.hand.board, last('b').v.hand.board, 'same board on every screen');
   host.stop();
 });
 
