@@ -64,6 +64,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
           return (
             <button
               key={id}
+              data-testid={`action-${id}`}
               onClick={() => !isDisabled && onAction(id)}
               disabled={isDisabled}
               className={`rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5

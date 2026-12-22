@@ -9,7 +9,9 @@
 import { useState } from 'react';
 import { fmt, BIG_BLIND } from '../../engine/constants';
 
-export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel }) {
+// minRaiseTotal: the smallest legal "raise to", when the game's own rules already
+// know it (Friends tables); otherwise it is worked out here.
+export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel, minRaiseTotal = null }) {
   const facingBet = oppSB > playerSB;
   const maxTotal  = playerChips + playerSB;
   // Effective all-in is capped at the most any active opponent can cover.
@@ -18,7 +20,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   // When player has less than a full BB committed (only the forced SB or nothing),
   // the raise increment equals the full opponent bet (2× rule from the SB seat).
   const lastIncrement = facingBet ? (playerSB < BIG_BLIND ? oppSB : oppSB - playerSB) : BIG_BLIND;
-  const minTotal = Math.min(oppSB + Math.max(lastIncrement, BIG_BLIND), maxTotal);
+  const minTotal = minRaiseTotal ?? Math.min(oppSB + Math.max(lastIncrement, BIG_BLIND), maxTotal);
 
   const [custom, setCustom]     = useState(minTotal);
   const [inputVal, setInputVal] = useState(String(minTotal));

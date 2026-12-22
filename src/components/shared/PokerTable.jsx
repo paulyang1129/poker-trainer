@@ -84,6 +84,7 @@ export default function PokerTable({
   oppBetAnim = null,
   potWinAnim = null,
   collectPulseId = null,
+  potTop = 118,      // the pot row's top; a taller table (Friends) moves it down to stay centred
   children,
 }) {
   return (
@@ -107,7 +108,7 @@ export default function PokerTable({
         // Chips sit BESIDE the pill (row, not column) so the pot is only ~30px tall:
         // stacked vertically it reached ~181px and the player's bet pile (top ~164)
         // printed its amount over the pot amount.
-        <div className="absolute left-1/2 -translate-x-1/2 flex flex-row items-center gap-1.5" style={{ top: 118 }}>
+        <div className="absolute left-1/2 -translate-x-1/2 flex flex-row items-center gap-1.5" style={{ top: potTop }}>
           <div key={collectPulseId ?? 'idle'} className={collectPulseId ? 'pot-collect-pulse' : ''}>
             <ChipStack amount={pot} size="sm" hideLabel />
           </div>
@@ -163,7 +164,7 @@ export default function PokerTable({
         // token sat at its static place near the table's top edge (the inner div's
         // top: 118px does nothing, as it isn't positioned): the winnings showed up
         // as a second pile beside the top seat and then flew off short of the winner.
-        <div key={anim.id} data-testid="pot-win-anim" className="chip-token" style={{ top: 118 }}>
+        <div key={anim.id} data-testid="pot-win-anim" className="chip-token" style={{ top: potTop }}>
           <div
             className={anim.animClass}
             ref={n => { if (anim.to) aimAt(n, anim.to, '--pot-dx', '--pot-dy'); }}
