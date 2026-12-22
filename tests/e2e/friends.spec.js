@@ -320,11 +320,14 @@ test('FR-09 whoever busts picks how much to add (no automatic top-up); the other
   await page.getByTestId('friends-deal').click();
   const screens = { 0: page, 3: sam };
   for (let hand = 0; hand < 4; hand++) {
-    // Heads-up: the button (Paul) acts first preflop. Paul shoves, Sam calls.
-    await expect(page.getByTestId('friends-status')).toContainText('Your turn', { timeout: 15_000 });
-    await page.getByTestId('friends-screen').getByTestId('action-raise').click();
-    await page.getByRole('button', { name: /^All In/ }).click();
-    await sam.getByTestId('friends-screen').getByTestId('action-call').click();
+    // Heads-up: the button acts first preflop and shoves, the other calls. Paul
+    // has the button on the first hand; after a split pot it moves to Sam.
+    const turn = (p) => p.getByTestId('friends-status').filter({ hasText: 'Your turn' });
+    await expect.poll(async () => (await turn(page).count()) + (await turn(sam).count()), { timeout: 15_000 }).toBeGreaterThan(0);
+    const [first, second] = (await turn(page).count()) ? [page, sam] : [sam, page];
+    await first.getByTestId('friends-screen').getByTestId('action-raise').click();
+    await first.getByRole('button', { name: /^All In/ }).click();
+    await second.getByTestId('friends-screen').getByTestId('action-call').click();
     await expect(page.getByTestId('friends-status')).toContainText(/wins? /, { timeout: 15_000 });
     const chips = async (seat) => (await page.getByTestId(`friends-seat-${seat}`).getByTestId(seat === 0 ? 'chip-player' : `chip-bot-${seat}`).first().textContent()).replace(/\D/g, '');
     await page.waitForTimeout(2_000); // the pot lands on the winner
