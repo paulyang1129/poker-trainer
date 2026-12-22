@@ -138,6 +138,44 @@ for (const vp of VIEWPORTS) {
   await ctx.close();
 }
 
+// Level picker and a high-stakes table: a 12,000,000 bank opens the first four
+// levels (Pros stays locked with its progress bar); then a 5-bot Sharks table
+// at phone width, where bots sit with 100,000,000 (the widest stack amounts).
+{
+  const vp = VIEWPORTS.find(v => v.name === 'phone380');
+  const ctx  = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botCall: true, preflopFoldIndices: [0], botActionDelay: 50, nextHandDelay: 600000, botLevel: 'sharks', defaultBuyInBB: 100 };
+    localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 12_000_000 }));
+  });
+  const label = 'phone380-sharks-5bot';
+  try {
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await page.locator('button', { hasText: 'Bots' }).click();
+    await page.getByTestId('level-sharks').waitFor({ state: 'visible', timeout: 10_000 });
+    await shot(page, 'phone380-level-picker.png');
+    await page.locator('button').filter({ hasText: /^5$/ }).click();
+    await page.locator('button', { hasText: 'Start Playing' }).click();
+    await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForTimeout(900);
+    await shot(page, `${label}.png`);
+    const m = await page.evaluate(() => {
+      const r = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
+      return { seats: [...document.querySelectorAll('[data-testid^="bot-seat-"]')].map(el => ({ id: el.dataset.testid, ...r(el.firstElementChild || el) })), vw: window.innerWidth };
+    });
+    for (const s of m.seats) if (s.x < 0 || s.x + s.width > m.vw) problems.push(`${label}: ${s.id} runs off the screen edge`);
+    for (let i = 0; i < m.seats.length; i++)
+      for (let j = i + 1; j < m.seats.length; j++)
+        if (overlap(m.seats[i], m.seats[j], 2)) problems.push(`${label}: ${m.seats[i].id} overlaps ${m.seats[j].id}`);
+    console.log(`${label}: seats ${m.seats.map(s => `${Math.round(s.width)}x${Math.round(s.height)}@${Math.round(s.x)},${Math.round(s.y)}`).join(' ')}`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+
 await browser.close();
 if (problems.length) {
   console.log(`\n${problems.length} layout problem(s):\n  ` + problems.join('\n  '));

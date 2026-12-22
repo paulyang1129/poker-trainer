@@ -85,13 +85,16 @@ run-outs it simulates when it works out its chances (`equityScale`).
 | Level | Blinds | Min buy-in | Bots |
 |---|---|---|---|
 | Beginner | 500/1,000 | 100,000 | mostly calling stations, a few wild or tilting players; call too much, rarely bluff, ignore you, size tells |
-| Casual | 1,000/2,000 | 200,000 | mixed home game, some regulars |
-| Regulars | 2,500/5,000 | 500,000 | the original mix (before levels) |
-| Sharks | 5,000/10,000 | 1,000,000 | regulars and loose-aggressive players, alert to you, small size tells |
-| Pros | 10,000/20,000 | 2,000,000 | solid aggressive regulars, adapt fast, never tilt, no size tells |
+| Casual | 2,500/5,000 | 500,000 | mixed home game, some regulars |
+| Regulars | 10,000/20,000 | 2,000,000 | the original mix (before levels) |
+| Sharks | 50,000/100,000 | 10,000,000 | regulars and loose-aggressive players, alert to you, small size tells |
+| Pros | 250,000/500,000 | 50,000,000 | solid aggressive regulars, adapt fast, never tilt, no size tells |
 
-A level opens when the bank covers its minimum buy-in (the starting bank of
-1,000,000 opens the first four; Pros needs 2,000,000). Bots sit with 1,000 of the
+Each buy-in is 4–5 times the one below. A level opens when the bank covers its
+minimum buy-in: the starting bank of 1,000,000 opens Beginner and Casual, and
+the rest are won. The setup screen's level picker (`components/botpractice/LevelPicker.jsx`)
+shows each level as a casino chip in its own color (white, red, green, black,
+purple) with its buy-in, and a locked level shows how much of its buy-in the bank holds. Bots sit with 1,000 of the
 level's big blinds. Hand reviews grade losses and suggest sizes in that level's
 big blinds. Some randomness (`noise`) stays at the top levels on purpose: in
 simulation, bots that never mix their play were read and beaten by the adaptive

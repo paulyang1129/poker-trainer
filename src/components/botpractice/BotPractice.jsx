@@ -12,7 +12,8 @@ import {
   getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
   fmt, BOT_STYLES,
 } from '../../engine/constants';
-import { BOT_LEVELS, levelById, levelUnlocked, minBuyIn, playableLevelId } from '../../engine/botLevels.js';
+import { levelById, playableLevelId } from '../../engine/botLevels.js';
+import LevelPicker from './LevelPicker';
 import { createReads } from '../../engine/botBrain/index.js';
 import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
@@ -33,7 +34,7 @@ import { fitSeatLayout } from '../../ui/seatLayout';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
-import { tableMin, BUY_IN_PICKS, defaultBuyIn, defaultLevelId, shortChips } from './buyIn';
+import { tableMin, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from './buyIn';
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 
@@ -1209,48 +1210,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
         {/* Table level: tougher bots at higher blinds. A level opens once the
             bank covers its minimum buy-in (100 big blinds). */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2">
-          <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Table Level</p>
-          <div className="space-y-2" role="group" aria-label="Table level">
-            {BOT_LEVELS.map((L, i) => {
-              const open = levelUnlocked(L, savedChips);
-              const on = L.id === level.id;
-              return (
-                <button
-                  key={L.id}
-                  data-testid={`level-${L.id}`}
-                  disabled={!open}
-                  aria-pressed={on}
-                  onClick={() => { chooseLevel(L.id, savedChips); savePref('poker-trainer-botLevel', L.id); }}
-                  className="w-full rounded-xl border text-left px-3 py-2 flex items-center gap-3 transition-all duration-150 active:scale-[0.99] disabled:cursor-not-allowed"
-                  style={{
-                    minHeight: 56,
-                    opacity: open ? 1 : 0.45,
-                    background: on ? 'rgba(192,32,32,0.16)' : 'rgba(255,255,255,0.03)',
-                    borderColor: on ? '#e03030' : 'rgba(255,255,255,0.1)',
-                  }}
-                >
-                  {/* Difficulty: one to five bars */}
-                  <span className="flex items-end gap-[3px] shrink-0" aria-label={`Difficulty ${i + 1} of ${BOT_LEVELS.length}`}>
-                    {BOT_LEVELS.map((_, k) => (
-                      <span key={k} className="rounded-sm" style={{ width: 4, height: 6 + k * 3, background: k <= i ? (on ? '#ff6b6b' : '#e5e7eb') : 'rgba(255,255,255,0.12)' }} />
-                    ))}
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-bold text-white">{L.name}</span>
-                    <span className="block text-[11px] leading-snug text-gray-400">{L.blurb}</span>
-                  </span>
-                  <span className="text-right shrink-0">
-                    <span className="block text-xs font-bold tabular-nums" style={{ color: '#f0a500' }}>{shortChips(L.sb)}/{shortChips(L.bb)}</span>
-                    <span className="block text-[10px] text-gray-500 tabular-nums">
-                      {open ? `buy-in ${shortChips(minBuyIn(L))}+` : `🔒 need ${shortChips(minBuyIn(L))}`}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <LevelPicker
+          levelId={level.id}
+          bank={savedChips}
+          onPick={(id) => { chooseLevel(id, savedChips); savePref('poker-trainer-botLevel', id); }}
+        />
 
         <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
           <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Number of Opponents</p>

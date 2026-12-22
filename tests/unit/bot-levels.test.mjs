@@ -19,12 +19,16 @@ ok(BOT_LEVELS.every(L => L.sb * 2 === L.bb), 'small blind is half the big blind'
 ok(BOT_LEVELS.every(L => minBuyIn(L) === 100 * L.bb), 'minimum buy-in is 100 big blinds');
 ok(BOT_LEVELS[0].sb === 500 && BOT_LEVELS[0].bb === 1000, 'Beginner keeps the old 500/1,000 blinds');
 ok(levelById('nope').id === 'beginner', 'unknown level falls back to Beginner');
+ok(BOT_LEVELS.map(L => minBuyIn(L)).join() === '100000,500000,2000000,10000000,50000000', 'buy-ins 100K, 500K, 2M, 10M, 50M');
+ok(BOT_LEVELS.every((L, i) => i === 0 || minBuyIn(L) >= 4 * minBuyIn(BOT_LEVELS[i - 1])), 'each buy-in is at least 4 times the one below');
+ok(BOT_LEVELS.every(L => L.chip && L.chip.rim && L.chip.ins), 'every level has chip colors');
 
 // ── Opening levels with the bank ──
 const open1M = BOT_LEVELS.filter(L => levelUnlocked(L, 1_000_000)).map(L => L.id);
-ok(open1M.join() === 'beginner,casual,regulars,sharks', 'a 1,000,000 bank opens the first four levels');
-ok(!levelUnlocked(levelById('pros'), 1_999_999) && levelUnlocked(levelById('pros'), 2_000_000), 'Pros opens at 2,000,000');
-ok(playableLevelId('pros', 1_000_000) === 'sharks', 'a locked level steps down to the highest open one');
+ok(open1M.join() === 'beginner,casual', 'a 1,000,000 bank opens Beginner and Casual');
+ok(!levelUnlocked(levelById('pros'), 49_999_999) && levelUnlocked(levelById('pros'), 50_000_000), 'Pros opens at 50,000,000');
+ok(playableLevelId('pros', 1_000_000) === 'casual', 'a locked level steps down to the highest open one');
+ok(playableLevelId('pros', 12_000_000) === 'sharks', 'a 12,000,000 bank reaches Sharks');
 ok(playableLevelId('casual', 1_000_000) === 'casual', 'an open level is kept');
 ok(playableLevelId('sharks', 50_000) === 'beginner', 'with too few chips for any level, Beginner is shown');
 
@@ -55,10 +59,10 @@ ok(avgTrait('beginner', 'sizeTell') > 0.4 && avgTrait('pros', 'sizeTell') < 0.02
 }
 
 // ── Table seats and advice at a level ──
-ok(makeBot(0, 'sharks').chips === BOT_STACK_BB * 10_000, 'Sharks bots sit with 1,000 of the level\'s big blinds');
+ok(makeBot(0, 'sharks').chips === BOT_STACK_BB * 100_000, 'Sharks bots sit with 1,000 of the level\'s big blinds');
 ok(makeBot(0, 'beginner').chips === 1_000_000, 'Beginner bots sit with 1,000,000 as before');
 ok(makeBot(0, 'pros').brain.levelId === 'pros', 'table bots are drawn for the table\'s level');
-ok(suggestBetSize({ street: 'preflop', tableBet: 10_000, bigBlind: 10_000 }).to === 30_000, 'open-size advice uses the table\'s big blind');
+ok(suggestBetSize({ street: 'preflop', tableBet: 100_000, bigBlind: 100_000 }).to === 300_000, 'open-size advice uses the table\'s big blind');
 ok(suggestBetSize({ street: 'preflop', tableBet: 1000 }).to === 3000, 'open-size advice defaults to 1,000 big blinds');
 
 // ── Tougher is tougher: Pros beat Beginners at a mixed table ──
