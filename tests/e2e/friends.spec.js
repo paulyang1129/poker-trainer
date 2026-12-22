@@ -25,8 +25,8 @@ async function joinTable(page, code, name, seat) {
 }
 
 // Whoever has action buttons checks or calls, until the hand's result shows.
-async function checkDown(pages) {
-  for (let step = 0; step < 40; step++) {
+async function checkDown(pages, steps = 40) {
+  for (let step = 0; step < steps; step++) {
     const status = await pages[0].getByTestId('friends-status').textContent();
     if (/wins? /.test(status)) return status;
     let acted = false;
@@ -147,4 +147,60 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await sam.getByTestId('friends-sit-8').click();
   await expect(sam.getByTestId('friends-seat-8')).toContainText('250,000');
   await expect(page.getByTestId('friends-seat-8')).toContainText('Sam');
+});
+
+test('FR-05 the host adds bots; friends and bots play hands with the same chips on every screen', async ({ page }) => {
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { friendBotDelay: 150 }; });
+  const code = await hostTable(page, 'Paul', 100000);
+  // Alone at the table, the host is told they can add a bot.
+  await expect(page.getByTestId('friends-status')).toContainText('add a bot');
+  // One bot from the seat itself, one from the button under the table.
+  await page.getByTestId('friends-add-bot-4').click();
+  await expect(page.getByTestId('friends-seat-4')).toHaveAttribute('data-bot', 'true');
+  await page.getByTestId('friends-add-bot').click();
+  await expect(page.locator('[data-bot="true"]')).toHaveCount(2);
+
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 6);
+  // Sam sees both bots, tagged, and can't add or remove them.
+  await expect(sam.locator('[data-testid^="friends-bot-tag-"]')).toHaveCount(2);
+  await expect(sam.locator('[data-testid^="friends-add-bot"]')).toHaveCount(0);
+  await expect(sam.locator('[data-testid^="friends-remove-bot-"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="friends-remove-bot-"]')).toHaveCount(2);
+
+  await page.getByTestId('friends-deal').click();
+  const chipsOn = async (p, mine) => {
+    const out = {};
+    for (const seat of [0, 1, 4, 6]) {
+      const id = seat === mine ? 'chip-player' : `chip-bot-${seat}`;
+      const el = p.getByTestId('friends-screen').getByTestId(id).first();
+      out[seat] = (await el.count()) ? (await el.textContent()).replace(/\D/g, '') : null;
+    }
+    return out;
+  };
+  for (let hand = 1; hand <= 3; hand++) {
+    const result = await checkDown([page, sam], 300);
+    expect(result).toMatch(/wins? [\d,]+/);
+    // Once the pot has landed, both screens show the same stacks and no chips
+    // are missing (while it flies, the winner's stack doesn't count it yet).
+    await expect.poll(async () => {
+      const mine = await chipsOn(page, 0), theirs = await chipsOn(sam, 6);
+      const total = Object.values(mine).reduce((t, v) => t + Number(v || 0), 0);
+      return JSON.stringify(mine) === JSON.stringify(theirs) && total >= 400000;
+    }, { timeout: 8_000 }).toBe(true);
+    // Anyone who went broke takes a new stack (play chips), then the next hand deals by itself.
+    for (const p of [page, sam]) {
+      const rebuy = p.getByTestId('friends-rebuy');
+      if (await rebuy.isVisible()) await rebuy.click();
+    }
+    await expect(page.getByTestId('friends-status')).not.toContainText(/wins? /, { timeout: 15_000 });
+  }
+
+  // The host takes a bot off: it folds now (if it's in a hand) and is gone for
+  // Sam too once the hand is over and the next one deals.
+  await page.getByTestId('friends-remove-bot-4').click();
+  await expect(page.locator('[data-testid^="friends-remove-bot-"]')).toHaveCount(1);
+  if (!/wins? /.test(await page.getByTestId('friends-status').textContent())) await checkDown([page, sam], 300);
+  await expect(sam.getByTestId('friends-seat-4')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId('friends-add-bot-4')).toBeVisible();
 });
