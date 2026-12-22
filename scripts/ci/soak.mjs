@@ -115,7 +115,10 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
         games++;
         if (games > 12) break;
         await page.locator('button', { hasText: 'Play Again' }).click({ timeout: 5000 });
-        await page.locator('header button').filter({ hasText: /^\+/ }).first().click({ timeout: 2000 }).catch(() => {});
+        // Top the bank back up to 1M through the chip shop (+ Chips opens it).
+        await page.getByTestId('add-chips').click({ timeout: 2000 }).catch(() => {});
+        await page.getByTestId('chip-shop-refill').click({ timeout: 2000 }).catch(() => {});
+        await page.getByTestId('chip-shop-close').click({ timeout: 2000 }).catch(() => {});
         await page.locator('button').filter({ hasText: new RegExp(`^${bots}$`) }).click({ timeout: 5000 });
         await page.locator('button', { hasText: 'Start Playing' }).click({ timeout: 5000 });
         await page.waitForTimeout(300);
