@@ -158,6 +158,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   // The pot amount on the table right now (see potOnTable below).
   const shownPotRef = useRef(0);
+  // When the latest sweep set off, so the winnings can wait for one still in flight
+  // (a street's bets can be swept just before the hand ends).
+  const lastCollectAtRef = useRef(-Infinity);
   const captureOutgoingBets = (pSB, oSB) => {
     if (pSB <= 0 && oSB <= 0) return false;
     // Cancel any in-flight bet-fly animation: when a call/raise both forms a bet AND
@@ -175,6 +178,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       oppToPot:    offsetToPot('trainer', 'bet-chip-opp')    ?? offsetToPotFromEdge('trainer', 'top', 10),
     }));
     // Clear only this collect: an older timer must not cut a newer one short.
+    lastCollectAtRef.current = performance.now();
     setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), COLLECT_CLEAR_MS);
     return true;
   };
@@ -254,7 +258,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       }
       // Start the winnings only once the last bets have landed in the pot (see
       // COLLECT_LANDED_MS): at 480ms they could still be sliding in.
-      const collectDelay = (collecting ? COLLECT_LANDED_MS : 0) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
+      // A sweep from the street just before may still be in flight too: wait for it
+      // as well, or the winnings left while its piles were still sliding in.
+      const collectLeftMs = Math.max(0, lastCollectAtRef.current + COLLECT_LANDED_MS - performance.now());
+      const collectDelay = (collecting ? COLLECT_LANDED_MS : collectLeftMs) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
       setTimeout(() => {
         if (!live()) return;
         // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
