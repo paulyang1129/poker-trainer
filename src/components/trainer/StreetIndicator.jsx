@@ -29,7 +29,7 @@ export default function StreetIndicator({ currentStreet, decisions, hideResults 
               <div className="w-6 h-6 flex items-center justify-center">
                 {dot}
               </div>
-              <span className={`text-[9px] uppercase tracking-widest font-semibold
+              <span className={`street-label text-[9px] uppercase tracking-widest font-semibold
                 ${isCurrent ? 'text-yellow-400' : isPast ? 'text-gray-400' : 'text-gray-600'}`}>
                 {street}
               </span>

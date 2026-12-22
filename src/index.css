@@ -503,3 +503,10 @@ body {
   .table-side .street-indicator .w-16 { width: 46px; }
   .table-side .street-indicator > div > span { margin: 0; }
 }
+
+/* Trainer on short screens: the practice situation's story keeps to one line until
+   tapped, and the street dots go without their names. */
+@media (max-height: 780px) {
+  .situation-story:not(.open) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .street-label { display: none; }
+}

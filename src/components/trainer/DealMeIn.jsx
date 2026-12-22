@@ -34,6 +34,10 @@ import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges
 import { startingHandName } from '../../engine/handNames.js';
 import { useSideLayout } from '../shared/useTableFit';
 
+// Your bet pile sits this far left of the table's centre: centred, a tall pile
+// (a big bet, postflop) ran into the pot pill above it.
+const PLAYER_BET_X = -84;
+
 // The avatars moved to shared/PlayerAvatars.jsx. Re-exported here until the
 // friends screens switch their imports (they're being changed in another PR).
 export { PLAYER_AVATARS, SeatAvatar } from '../shared/PlayerAvatars';
@@ -55,6 +59,7 @@ function toOppAct(a, checkAmount = 0) {
 function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
   const side = useSideLayout(); // phone held sideways: buttons beside the table
+  const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
   const [stats, setStats]           = useState(() => loadStats());
@@ -868,8 +873,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
         {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
       </p>
-      {/* Sideways the column beside the table is short: the story keeps to one line. */}
-      <p className={`text-[11px] leading-snug text-gray-400 mt-0.5 ${side ? 'truncate' : ''}`} title={side ? drill.situation.story : undefined}>{drill.situation.story}</p>
+      {/* On short screens the story keeps to one line (index.css); a tap shows it all. */}
+      <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
+        className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
     </div>
   ) : null;
 
@@ -901,6 +907,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         // The pot empties as the winnings leave it: the pot-win chip carries it away.
         pot={potOnTable > 0 && !potWinAnim?.length ? potOnTable : 0}
         playerBetAnim={playerBetAnim}
+        playerBetX={PLAYER_BET_X}
         oppBetAnim={oppBetAnim}
         potWinAnim={potWinAnim}
       >
@@ -956,17 +963,18 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         )}
         {outgoingBets?.playerBet > 0 && (
           <div key={`out-${outgoingBets.id}-player`}
-               className="absolute left-1/2 -translate-x-1/2"
-               style={{ bottom: 14 }}>
-            <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: 0, dy: -60 })}>
+               className="absolute -translate-x-1/2"
+               style={{ bottom: 14, left: `calc(50% + ${PLAYER_BET_X}px)` }}>
+            <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: -PLAYER_BET_X, dy: -60 })}>
               <ChipStack amount={outgoingBets.playerBet} size="sm" />
             </div>
           </div>
         )}
 
-        {/* Player bet — mirrors opponent bet at bottom: 14; same suppression guard */}
+        {/* Player bet — at bottom: 14, left of centre (PLAYER_BET_X) so a tall pile
+            never runs into the pot; same suppression guard as the opponent's */}
         {playerSB > 0 && !playerBetAnim && !outgoingBets && (
-          <div data-testid="bet-chip-player" className="absolute left-1/2 -translate-x-1/2" style={{ bottom: 14 }}>
+          <div data-testid="bet-chip-player" className="absolute -translate-x-1/2" style={{ bottom: 14, left: `calc(50% + ${PLAYER_BET_X}px)` }}>
             <ChipStack amount={playerSB} size="sm" />
           </div>
         )}
@@ -1066,7 +1074,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   return (
     <div className="space-y-2">
       {banner}
-      {oppSeat}
+      {/* Up against the table's top rail, so the table and buttons fit short screens. */}
+      <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
       {table}
       {heroSeat}
       {streetRow}

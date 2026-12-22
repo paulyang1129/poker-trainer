@@ -85,6 +85,7 @@ export default function PokerTable({
   oppBetAnim = null,
   potWinAnim = null,
   potTop = 118,      // the pot row's top; a taller table (Friends) moves it down to stay centred
+  playerBetX = 0,    // your bet pile's offset from the centre (the Trainer moves it left, clear of the pot)
   children,
 }) {
   return (
@@ -135,7 +136,7 @@ export default function PokerTable({
           to the static bet-chip piles — so the bet-fly reads as that same small stack
           arriving, not a differently-styled element. */}
       {playerBetAnim && (
-        <div data-testid="player-bet-anim" style={{ position: 'absolute', left: '50%', bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
+        <div data-testid="player-bet-anim" style={{ position: 'absolute', left: `calc(50% + ${playerBetX}px)`, bottom: 14, transform: 'translateX(-50%)', pointerEvents: 'none', zIndex: 20 }}>
           <div key={playerBetAnim.id}
                ref={n => aimAt(n, playerBetAnim.from ?? '[data-testid="chip-player"]', '--fx', '--fy')}
                style={{ animation: 'chip-arc-player 340ms var(--ease-out-soft) both' }}>
