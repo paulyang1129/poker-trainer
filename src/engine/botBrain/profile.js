@@ -6,6 +6,7 @@
 // plays with (effectiveTraits).
 
 import { clamp, gauss } from './rng.js';
+import { levelById, shiftTrait } from '../botLevels.js';
 
 // Trait meanings (0..1 unless noted):
 //   vpip       share of hands it wants to play (about its voluntarily-put-in rate)
@@ -37,35 +38,45 @@ const SIGNED = new Set(['sizing']);
 // kind of player with some of another (say a solid regular with a sticky
 // streak), then its own variation on top. A named style is only used by tests
 // and by the end-to-end test hook that pins a bot's play.
-export function createProfile(styleId, rng = Math.random) {
-  const center = ARCHETYPES[styleId] ? ARCHETYPES[styleId] : blendCenter(rng);
+//
+// levelId (optional, see ../botLevels.js) picks the table's difficulty: which
+// player types the blend draws from and how the traits are shifted (weaker
+// levels make more careless choices and pay less attention to you). Without
+// it, a blend uses the default mix (the Regulars level) with no shift.
+export function createProfile(styleId, rng = Math.random, levelId = null) {
+  const level = levelId ? levelById(levelId) : null;
+  const center = ARCHETYPES[styleId] ? ARCHETYPES[styleId] : blendCenter(rng, level?.mix);
   const traits = {};
   for (const k of TRAIT_KEYS) {
     const sd = k === 'vpip' ? 0.03 : k === 'noise' ? 0.015 : 0.06;
-    const v  = center[k] + gauss(rng, sd);
+    let v = center[k] + gauss(rng, sd);
+    if (level) v = shiftTrait(v, level.shift[k]);
     traits[k] = SIGNED.has(k) ? clamp(v, -1, 1) : clamp(v, 0.01, 0.99);
   }
-  return { styleId: ARCHETYPES[styleId] ? styleId : 'blend', blendOf: center.blendOf || { [styleId]: 1 }, traits };
+  return {
+    styleId: ARCHETYPES[styleId] ? styleId : 'blend', blendOf: center.blendOf || { [styleId]: 1 }, traits,
+    ...(level ? { levelId: level.id } : {}),
+  };
 }
 
 // How common each kind of player is when blending (a regular is most likely;
-// maniacs are rare, as at a real table).
+// maniacs are rare, as at a real table). A level passes its own mix.
 const BLEND_WEIGHTS = { gto: 0.3, lag: 0.18, nit: 0.17, callingStation: 0.17, tilting: 0.1, maniac: 0.08 };
 
-function pickArchetype(rng, exclude) {
-  const ids = Object.keys(BLEND_WEIGHTS).filter(id => id !== exclude);
-  const total = ids.reduce((t, id) => t + BLEND_WEIGHTS[id], 0);
+function pickArchetype(rng, weights, exclude) {
+  const ids = Object.keys(weights).filter(id => id !== exclude && ARCHETYPES[id] && weights[id] > 0);
+  const total = ids.reduce((t, id) => t + weights[id], 0);
   let r = rng() * total;
-  for (const id of ids) { r -= BLEND_WEIGHTS[id]; if (r < 0) return id; }
+  for (const id of ids) { r -= weights[id]; if (r < 0) return id; }
   return ids[ids.length - 1];
 }
 
-export function blendCenter(rng = Math.random) {
-  const a = pickArchetype(rng), b = pickArchetype(rng, a);
+export function blendCenter(rng = Math.random, weights = BLEND_WEIGHTS) {
+  const a = pickArchetype(rng, weights), b = pickArchetype(rng, weights, a) ?? a;
   const w = 0.55 + 0.4 * rng();          // 55–95% of the main type
   const out = {};
   for (const k of TRAIT_KEYS) out[k] = w * ARCHETYPES[a][k] + (1 - w) * ARCHETYPES[b][k];
-  out.blendOf = { [a]: +w.toFixed(2), [b]: +(1 - w).toFixed(2) };
+  out.blendOf = a === b ? { [a]: 1 } : { [a]: +w.toFixed(2), [b]: +(1 - w).toFixed(2) };
   return out;
 }
 

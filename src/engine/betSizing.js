@@ -17,14 +17,15 @@ const round100 = n => Math.max(100, Math.round(n / 100) * 100);
 //   score       made-hand score from evaluateBestHand (0 high card … 8 straight flush)
 //   isWet       the board has flush or straight draws
 //   drawEq      equity from draws alone (0 when no draw)
+//   bigBlind    the table's big blind (BIG_BLIND by default; the Bots table's level sets it)
 // Returns { to, label, why } or null when there is no sensible bet size.
-export function suggestBetSize({ street, pot = 0, tableBet = 0, stack = Infinity, inPosition = false, score = 0, isWet = false, drawEq = 0 }) {
+export function suggestBetSize({ street, pot = 0, tableBet = 0, stack = Infinity, inPosition = false, score = 0, isWet = false, drawEq = 0, bigBlind = BIG_BLIND }) {
   let to, label, why;
 
   if (street === 'preflop') {
-    if (tableBet <= BIG_BLIND) {
+    if (tableBet <= bigBlind) {
       const bbs = inPosition ? 2.5 : 3;
-      to    = BIG_BLIND * bbs;
+      to    = bigBlind * bbs;
       label = `${bbs} big blinds`;
       why   = inPosition
         ? 'From the button a smaller open risks less and still takes the blinds often.'
@@ -71,7 +72,7 @@ export function suggestBetSize({ street, pot = 0, tableBet = 0, stack = Infinity
     label = frac === 0.75 ? '¾ pot' : frac === 0.66 ? '⅔ pot' : '½ pot';
   }
 
-  to = round100(Math.max(to, BIG_BLIND, tableBet * 2));
+  to = round100(Math.max(to, bigBlind, tableBet * 2));
   // When the size would commit most of the stack anyway, going all in is the cleaner play.
   if (Number.isFinite(stack) && stack > 0 && to >= stack * 0.6) {
     return { to: stack, label: 'all in', allIn: true, why: `${why} At this stack size that size commits you anyway, so all in is simplest.` };

@@ -26,12 +26,18 @@ import { decidePreflop } from './preflop.js';
 import { decidePostflop } from './postflop.js';
 import { createReads, recordHand, getRead } from './reads.js';
 import { seededRng, defaultRng } from './rng.js';
+import { levelById } from '../botLevels.js';
 
 export { createReads, recordHand, getRead, seededRng, ARCHETYPES };
 
 // styleId is optional: leave it out for a blended bot (what the game uses).
-export function createBrain(styleId, rng = defaultRng) {
-  return { ...createProfile(styleId, rng), mood: createMood() };
+// levelId (optional) is the table's difficulty level (../botLevels.js).
+export function createBrain(styleId, rng = defaultRng, levelId = null) {
+  const profile = createProfile(styleId, rng, levelId);
+  // How carefully the bot works out its chances after the flop: weaker levels run
+  // fewer simulated run-outs, so their equity guesses are rougher.
+  const equityScale = profile.levelId ? (levelById(profile.levelId).equityScale ?? 1) : 1;
+  return { ...profile, equityScale, mood: createMood() };
 }
 
 export function decideBotAction(sit, brain, reads, rng = defaultRng, opts = {}) {
@@ -39,6 +45,9 @@ export function decideBotAction(sit, brain, reads, rng = defaultRng, opts = {}) 
   const traits = effectiveTraits(brain.traits, brain.mood, stackBB);
   const ctx = buildContext(sit, traits, reads);
   const toCall = Math.max(0, sit.tableBet - (sit.streetBet || 0));
+  if ((brain.equityScale ?? 1) !== 1) {
+    opts = { ...opts, iterations: Math.max(40, Math.round((opts.iterations ?? 220) * brain.equityScale)) };
+  }
   const d = sit.street === 'preflop'
     ? decidePreflop(sit, ctx, traits, rng, opts)
     : decidePostflop(sit, ctx, traits, rng, opts);

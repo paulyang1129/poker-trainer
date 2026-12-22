@@ -10,8 +10,9 @@ import PreActionButtons from '../shared/PreActionButtons';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
   getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
-  BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES,
+  fmt, BOT_STYLES,
 } from '../../engine/constants';
+import { BOT_LEVELS, levelById, levelUnlocked, minBuyIn, playableLevelId } from '../../engine/botLevels.js';
 import { createReads } from '../../engine/botBrain/index.js';
 import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
@@ -32,7 +33,7 @@ import { fitSeatLayout } from '../../ui/seatLayout';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
-import { TABLE_MIN, BUY_IN_PICKS, defaultBuyIn } from './buyIn';
+import { tableMin, BUY_IN_PICKS, defaultBuyIn, defaultLevelId, shortChips } from './buyIn';
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 
@@ -147,8 +148,25 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const handRecordRef      = useRef(null); // in-flight hand history record; null between hands
   const readsRef           = useRef(createReads()); // what the bots have seen of everyone this session
   const playerBetRef       = useRef(0);
-  const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player));
-  const [buyInText, setBuyInText] = useState(() => defaultBuyIn(loadBotChips().player).toLocaleString());
+  // The table's difficulty level (engine/botLevels.js): its blinds, minimum
+  // buy-in and how tough the bots are. Picked at the setup screen.
+  const [levelId, setLevelId] = useState(() => defaultLevelId(loadBotChips().player));
+  const level      = levelById(levelId);
+  const bigBlind   = level.bb;
+  const smallBlind = level.sb;
+  const TABLE_MIN  = tableMin(bigBlind);
+  const levelRef   = useRef(level);
+  levelRef.current = level;
+  const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb));
+  const [buyInText, setBuyInText] = useState(() => defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb).toLocaleString());
+  // Switch the setup screen to a level and start its buy-in on the usual pick.
+  const chooseLevel = (id, bank) => {
+    const L = levelById(id);
+    setLevelId(L.id);
+    const b = defaultBuyIn(bank, L.bb);
+    setBuyIn(b);
+    setBuyInText(b.toLocaleString());
+  };
 
   const triggerPlayerBet = (amount) => {
     setPlayerBetAnim({ id: Date.now(), amount });
@@ -282,8 +300,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       const newTotal = e.detail?.player ?? 1_000_000;
       if (phaseRef.current === 'setup') {
         setPlayerChips(newTotal);
-        setBuyIn(defaultBuyIn(newTotal));
-        setBuyInText(defaultBuyIn(newTotal).toLocaleString());
+        chooseLevel(playableLevelId(levelRef.current.id, newTotal), newTotal);
         return;
       }
       reserveChipsRef.current = Math.max(0, newTotal - playerChipsRef.current);
@@ -378,7 +395,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     };
     const r = runBotTurns({
       bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, raiseCap: STREET_RAISE_CAP,
-      heroCanAct, pot: potNow, decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable }),
+      heroCanAct, pot: potNow, decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable, bigBlind }),
     });
     roundRef.current = { pending: r.pending, raiseCount: r.raiseCount };
     try {
@@ -391,7 +408,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // turned face up ({ botId | 'player': cards }).
   const settleBrains = (finishedBots, shown, board = []) => {
     try {
-      return finishHandForBrains({ bots: finishedBots, record: handRecordRef.current, reads: readsRef.current, bigBlind: BIG_BLIND, shown, board });
+      return finishHandForBrains({ bots: finishedBots, record: handRecordRef.current, reads: readsRef.current, bigBlind, shown, board });
     } catch { return finishedBots; }
   };
 
@@ -507,7 +524,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
     // Seat 0 = player, seats 1..N = bots[i-1].
     // Cap blinds at the actual chip count to handle short-stack all-ins.
-    const rawPlayerBlind = sbSeatIdx === 0 ? SMALL_BLIND : bbSeatIdx === 0 ? BIG_BLIND : 0;
+    const rawPlayerBlind = sbSeatIdx === 0 ? smallBlind : bbSeatIdx === 0 ? bigBlind : 0;
     const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
 
     // Allow tests to override a specific bot's chip count, e.g. { 0: 500 } to short-stack bot 0.
@@ -515,7 +532,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const freshBots = botsForHand.map((bot, i) => {
       const seatIdx  = i + 1;
       const chips    = _testChips[i] != null ? _testChips[i] : bot.chips;
-      const rawBlind = seatIdx === sbSeatIdx ? SMALL_BLIND : seatIdx === bbSeatIdx ? BIG_BLIND : 0;
+      const rawBlind = seatIdx === sbSeatIdx ? smallBlind : seatIdx === bbSeatIdx ? bigBlind : 0;
       const blind    = Math.min(rawBlind, chips); // cap to actual chips
       return {
         ...bot,
@@ -560,7 +577,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         handNum:        handNumRef.current,
         timestamp:      Date.now(),
         playerPosition: playerPositionRef.current,
-        blinds:         { sb: SMALL_BLIND, bb: BIG_BLIND },
+        blinds:         { sb: smallBlind, bb: bigBlind },
         startingStacks: { player: currentPlayerChips, bots: freshBots.map(b => ({ id: b.id, name: b.name, chips: b.handStartChips, position: b.position })) },
         playerHoleCards: pCards,
       });
@@ -620,7 +637,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         setPot(startPot + potAdded);
         setTableBet(tBet);
         // An incomplete all-in blind (< BIG_BLIND) does not reopen betting.
-        const isIncompleteBlind = tBet > 0 && tBet < BIG_BLIND;
+        const isIncompleteBlind = tBet > 0 && tBet < bigBlind;
         setRaiseLocked(isIncompleteBlind);
       }
     });
@@ -830,10 +847,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   const returnToSetup = () => {
     const total = loadBotChips().player;
-    const startBuyIn = defaultBuyIn(total);
     setPlayerChips(total);
-    setBuyIn(startBuyIn);
-    setBuyInText(startBuyIn.toLocaleString());
+    // After a losing session the bank may no longer cover this level: step down.
+    chooseLevel(playableLevelId(levelId, total), total);
     setBots([]);
     setPlayerHoleCards([]);
     setFullBoard([]);
@@ -884,7 +900,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     let newPlayerStreetBet = playerStreetBet; // bumped below for 'call'; unchanged for 'check'/'fold'
 
     const _actionBoard = getBoardAtStreet(fullBoard, phase);
-    const _gradeCtx    = { pot, toCall, tableBet, stack: playerChips + playerStreetBet };
+    const _gradeCtx    = { pot, toCall, tableBet, stack: playerChips + playerStreetBet, bigBlind };
     const _facing      = toCall > 0;
 
     if (action === 'fold') {
@@ -1028,7 +1044,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       const playerRaiseAction = finalPlayerChips === 0 ? 'all-in' : (currentToCall === 0 ? 'bet' : 'raise');
       let _grade = null;
       try {
-        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet });
+        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet, bigBlind });
         _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
       } catch {}
@@ -1191,6 +1207,51 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           <p className="text-sm text-gray-500 mt-1">Casual play — no coaching, just poker.</p>
         </div>
 
+        {/* Table level: tougher bots at higher blinds. A level opens once the
+            bank covers its minimum buy-in (100 big blinds). */}
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2">
+          <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Table Level</p>
+          <div className="space-y-2" role="group" aria-label="Table level">
+            {BOT_LEVELS.map((L, i) => {
+              const open = levelUnlocked(L, savedChips);
+              const on = L.id === level.id;
+              return (
+                <button
+                  key={L.id}
+                  data-testid={`level-${L.id}`}
+                  disabled={!open}
+                  aria-pressed={on}
+                  onClick={() => { chooseLevel(L.id, savedChips); savePref('poker-trainer-botLevel', L.id); }}
+                  className="w-full rounded-xl border text-left px-3 py-2 flex items-center gap-3 transition-all duration-150 active:scale-[0.99] disabled:cursor-not-allowed"
+                  style={{
+                    minHeight: 56,
+                    opacity: open ? 1 : 0.45,
+                    background: on ? 'rgba(192,32,32,0.16)' : 'rgba(255,255,255,0.03)',
+                    borderColor: on ? '#e03030' : 'rgba(255,255,255,0.1)',
+                  }}
+                >
+                  {/* Difficulty: one to five bars */}
+                  <span className="flex items-end gap-[3px] shrink-0" aria-label={`Difficulty ${i + 1} of ${BOT_LEVELS.length}`}>
+                    {BOT_LEVELS.map((_, k) => (
+                      <span key={k} className="rounded-sm" style={{ width: 4, height: 6 + k * 3, background: k <= i ? (on ? '#ff6b6b' : '#e5e7eb') : 'rgba(255,255,255,0.12)' }} />
+                    ))}
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-bold text-white">{L.name}</span>
+                    <span className="block text-[11px] leading-snug text-gray-400">{L.blurb}</span>
+                  </span>
+                  <span className="text-right shrink-0">
+                    <span className="block text-xs font-bold tabular-nums" style={{ color: '#f0a500' }}>{shortChips(L.sb)}/{shortChips(L.bb)}</span>
+                    <span className="block text-[10px] text-gray-500 tabular-nums">
+                      {open ? `buy-in ${shortChips(minBuyIn(L))}+` : `🔒 need ${shortChips(minBuyIn(L))}`}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
           <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Number of Opponents</p>
           <div className="flex justify-center gap-3">
@@ -1233,8 +1294,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                     whole bank is thousands of big blinds deep. */}
                 <div className="grid grid-cols-4 gap-2" role="group" aria-label="Buy-in size">
                   {BUY_IN_PICKS.map(pick => {
-                    const amount = pick === 'max' ? savedChips : Math.min(pick * BIG_BLIND, savedChips);
-                    const disabled = pick !== 'max' && pick * BIG_BLIND > savedChips;
+                    const amount = pick === 'max' ? savedChips : Math.min(pick * bigBlind, savedChips);
+                    const disabled = pick !== 'max' && pick * bigBlind > savedChips;
                     const on = !disabled && clampedBuyIn === amount;
                     return (
                       <button
@@ -1320,7 +1381,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                   <div className="flex justify-between text-[10px]" style={{ color: '#6b7280' }}>
                     <span>{TABLE_MIN.toLocaleString()}</span>
                     <span data-testid="buyin-bb" style={{ color: '#d1d5db', fontWeight: 700 }}>
-                      {Math.round(clampedBuyIn / BIG_BLIND).toLocaleString()} big blinds · blinds {SMALL_BLIND.toLocaleString()}/{BIG_BLIND.toLocaleString()}
+                      {Math.round(clampedBuyIn / bigBlind).toLocaleString()} big blinds · blinds {smallBlind.toLocaleString()}/{bigBlind.toLocaleString()}
                     </span>
                     <span>{savedChips.toLocaleString()}</span>
                   </div>
@@ -1353,7 +1414,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
               reserveChipsRef.current = savedChips - amount;
               sessionRef.current = { startStack: amount, hands: 0, biggestWin: 0, mistakes: 0 };
               setLastSession(null);
-              const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i));
+              const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));
               readsRef.current = createReads(); // a new table hasn't seen anyone play yet
               setBots(initialBots);
               dealHand(initialBots, amount);
@@ -1428,7 +1489,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         <div className="flex items-center gap-2">
           {!isResult && (
             <span className="text-[11px] text-gray-500">
-              {bots.filter(b => !b.folded).length}/{bots.length} active
+              <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
+              {' · '}{bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
           <button
@@ -1636,6 +1698,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                   })()}
                   onRaise={handleRaise}
                   onCancel={() => setShowRaiseMenu(false)}
+                  bigBlind={bigBlind}
                 />
               )}
               <ActionButtons
