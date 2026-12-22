@@ -26,6 +26,7 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
+import { useSideLayout } from '../shared/useTableFit';
 
 // The avatars moved to shared/PlayerAvatars.jsx. Re-exported here until the
 // friends screens switch their imports (they're being changed in another PR).
@@ -47,6 +48,7 @@ function toOppAct(a, checkAmount = 0) {
 
 function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
+  const side = useSideLayout(); // phone held sideways: buttons beside the table
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
   const [stats, setStats]           = useState(() => loadStats());
@@ -727,15 +729,19 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
   shownPotRef.current = potOnTable;
 
-  return (
-    <div className="space-y-3 pt-2">
+  const badge = (
+    <>
       {/* Position badge (the street shows in the progress dots below) */}
       <div className="flex justify-end items-center px-1">
         <span className="sr-only">{STREET_LABEL[phase]}</span>
         <PositionBadge position={game.position} />
       </div>
-
+    </>
+  );
+  const oppSeat = (
+    <>
       {/* Opponent seat */}
+      <div data-testid="opp-seat" className="w-fit mx-auto">
       <PlayerSeat
         variant="opp"
         avatarEmoji={OPP_AVATAR.emoji}
@@ -750,7 +756,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             : oppAction && <OppActionBadge key={`${oppAction.action}-${oppAction.amount ?? 0}`} oppAction={oppAction} />
         }
       />
-
+      </div>
+    </>
+  );
+  const table = (
+    <>
       {/* Oval poker table */}
       <PokerTable
         // The pot empties as the winnings leave it: the pot-win chip carries it away.
@@ -836,7 +846,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           </div>
         )}
       </PokerTable>
-
+    </>
+  );
+  const heroSeat = (
+    <>
       {/* Player seat */}
       <PlayerSeat
         variant="hero"
@@ -850,10 +863,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         label={heroLabel}
         chipFlash={chipFlash}
       />
-
+    </>
+  );
+  const streetRow = (
+    <>
       {/* Street progress */}
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
-
+    </>
+  );
+  const actionBar = (
+    <>
       {/* Action buttons — sticky bottom bar so they stay under your thumb */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
       <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
@@ -886,6 +905,34 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         )}
       </div>
       </div>
+    </>
+  );
+
+  // Phones held sideways: the table on the left, your seat and buttons beside it.
+  if (side) {
+    return (
+      <div className="table-screen-side pt-1">
+        <div className="space-y-2">
+          {oppSeat}
+          {table}
+          {streetRow}
+        </div>
+        <div className="table-side">
+          {badge}
+          {heroSeat}
+          {actionBar}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3 pt-2">
+      {badge}
+      {oppSeat}
+      {table}
+      {heroSeat}
+      {streetRow}
+      {actionBar}
     </div>
   );
 }

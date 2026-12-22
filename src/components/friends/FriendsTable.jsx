@@ -337,18 +337,22 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     .filter(([k, q]) => Number(k) !== view.mySeat && !q.folded && (view.seats[k]?.chips ?? 0) > 0)
     .map(([k, q]) => view.seats[k].chips + q.streetBet)) : 0;
 
-  return (
-    <div data-testid="friends-table" className="space-y-2">
+  // The table's bar and street go above the table (beside it on a phone held
+  // sideways) and the action bar below it: FriendsFelt places them.
+  const top = (
+    <>
       {/* Table bar: code (tap to copy), invite link, leave — styled like the Bots header */}
       <div className="flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
-          <p className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
-            {copied === 'code' ? 'Code copied' : 'Tap to copy code'}
-          </p>
-          <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em] text-white">{meta.code}</p>
-          <p data-testid="friends-table-stack" className="text-[10px] text-gray-500 whitespace-nowrap truncate">
+          <span className="flex items-baseline gap-2 min-w-0">
+            <span data-testid="friends-table-code" className="text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>
+            <span className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
+              {copied === 'code' ? 'Copied' : 'Tap to copy'}
+            </span>
+          </span>
+          <span data-testid="friends-table-stack" className="block text-[10px] leading-4 text-gray-500 whitespace-nowrap truncate">
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
-          </p>
+          </span>
         </button>
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
@@ -359,16 +363,13 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
       </div>
-
-      {h && !h.result && (
-        <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)' }}>
-          {STREET_LABEL[h.street] || ''}
-        </p>
-      )}
-
-      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} />
-
-      {/* Bottom action bar, as on the Bots table */}
+      <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16, lineHeight: '16px' }}>
+        {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
+      </p>
+    </>
+  );
+  // Bottom action bar, as on the Bots table
+  const bar = (
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
         {h?.result ? (
           <div data-testid="hand-result" role="status" className="rounded-2xl border px-4 py-3" style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.08)' }}>
@@ -437,6 +438,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           </div>
         )}
       </div>
+  );
+
+  return (
+    <div data-testid="friends-table">
+      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} top={top} bar={bar} />
     </div>
   );
 }

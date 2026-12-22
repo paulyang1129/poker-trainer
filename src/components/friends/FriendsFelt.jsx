@@ -6,7 +6,7 @@
 //
 // The host sends a fresh view after every change, so the flights are worked out
 // here by comparing each view with the one before it.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Card from '../shared/Card';
 import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -14,21 +14,31 @@ import PokerTable from '../shared/PokerTable';
 import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../trainer/DealMeIn';
 import { HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
-import { fitSeatLayout, SEAT_SIZES } from '../../ui/seatLayout';
+import { fitSeatLayout } from '../../ui/seatLayout';
+import { useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
 
 // A 9-seat table needs a taller oval than the Bots one (220px) for eight seats to
-// fit around it without touching. Everything on the felt moves down by the same
-// 30px so the board and pot stay in the middle.
-export const FRIEND_FELT_H = 280;
-const SHIFT = (FRIEND_FELT_H - 220) / 2;
-const BOARD_TOP = 52 + SHIFT;
-const POT_TOP = 118 + SHIFT;
-const POT_FROM_CENTRE = POT_TOP + 13 - (FRIEND_FELT_H - 40) / 2; // pot pill centre below the felt's centre
-const HERO_BET_FROM_CENTRE = (FRIEND_FELT_H - 40) / 2 - 14 - 12;  // your bet pile (bottom 14) below the centre
+// fit around it without touching; when the screen is short, shorter seats let it
+// come down to 220. Everything on the felt moves with the height (feltSpots) so
+// the board and pot stay in the middle.
+export const FRIEND_FELT_HS = [280, 260, 240, 220];
+export const FRIEND_FELT_H = FRIEND_FELT_HS[0];
+function feltSpots(tableH) {
+  const shift = (tableH - 220) / 2;
+  const potTop = 118 + shift;
+  return {
+    boardTop: 52 + shift,
+    potTop,
+    potFromCentre: potTop + 13 - (tableH - 40) / 2,  // pot pill centre below the felt's centre
+    heroBetFromCentre: (tableH - 40) / 2 - 14 - 12,  // your bet pile (bottom 14) below the centre
+  };
+}
+const SMALL_AVATAR = { top: 32, side: 28, row: 28, mini: 24 };
+const NAME_MAX = { top: 10, side: 8, row: 9, mini: 8 };
 
 const BET_FLY_MS = 360;
 const COLLECT_MS = COLLECT_CLEAR_MS;   // the piles come off the table (and the pot grows) when they land
@@ -47,13 +57,16 @@ function chipStyle(layout, i) {
 }
 function chipToPot(layout, i) {
   const p = layout.chips[i];
-  return { dx: -(p.x - layout.tableW / 2), dy: POT_FROM_CENTRE - (p.y - layout.tableH / 2) };
+  return { dx: -(p.x - layout.tableW / 2), dy: feltSpots(layout.tableH).potFromCentre - (p.y - layout.tableH / 2) };
 }
 
 const POSITION = (h, seat) => (!h ? null : h.dealer === seat ? 'BTN' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null);
 const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
 
-export default function FriendsFelt({ view, meta, stamp, send }) {
+// top: the table's bar (code, invite, leave) and street; bar: the action bar.
+// Upright they go above and below the table; on a phone held sideways (side) they
+// go in a column beside it, with your seat.
+export default function FriendsFelt({ view, meta, stamp, send, top = null, bar = null }) {
   const h = view.hand;
   const n = view.seats.length;
   // Your seat is at the bottom. Before you sit, the bottom is the first open seat,
@@ -63,20 +76,13 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
   const others = useMemo(() => Array.from({ length: n - 1 }, (_, k) => (anchor + k + 1) % n), [anchor, n]);
 
   // ── Seat layout (same fit as the Bots table) ──────────────────────────────
-  const [areaW, setAreaW] = useState(360);
-  const obs = useRef(null);
-  const areaRef = useCallback((node) => {
-    obs.current?.disconnect();
-    obs.current = null;
-    if (!node) return;
-    setAreaW(node.clientWidth);
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(entries => { const w = entries[0]?.contentRect?.width; if (w) setAreaW(w); });
-      ro.observe(node);
-      obs.current = ro;
-    }
-  }, []);
-  const layout = useMemo(() => fitSeatLayout({ containerW: areaW, botCount: n - 1, tableH: FRIEND_FELT_H }), [areaW, n]);
+  const side = useSideLayout();
+  const { room, areaRef, blockRef, heroRef } = useTableRoom({ side });
+  const layout = useMemo(() => fitSeatLayout({
+    containerW: room.width, botCount: n - 1, tableHs: FRIEND_FELT_HS, availH: room.availH,
+    heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
+  }), [room, side, n]);
+  const spots = feltSpots(layout.tableH);
   const layoutIndex = (seat) => others.indexOf(seat);
 
   // ── Chip flights, worked out from the change between two views ────────────
@@ -180,7 +186,6 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
       Open
     </div>
   );
-  const smallAvatar = layout.variant === 'top' ? 32 : 28;
 
   // ── Your seat, under the table ────────────────────────────────────────────
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
@@ -230,18 +235,14 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
   }
 
   const heroInHand = !!myP;
-  // How far the lowest seat around the rail reaches below the padded table area.
-  const seatH = SEAT_SIZES[layout.variant]?.h ?? 0;
-  const sideBelow = Math.max(0, Math.ceil(Math.max(0, ...layout.seats.map(q => q.y + seatH / 2)) - layout.tableH - layout.padBottom) + 6);
   const showBets = h && !h.result && !ghosts;
 
-  return (
-    <div>
-      <div ref={areaRef} style={{ paddingTop: layout.padTop, paddingBottom: layout.padBottom }}>
+  const tableArea = (
+      <div ref={areaRef} style={{ paddingTop: layout.padTop, paddingBottom: side ? Math.max(layout.padBottom, layout.sideBelow) : layout.padBottom }}>
         <div className="relative mx-auto" style={{ width: layout.tableW, maxWidth: '100%' }}>
           <PokerTable
-            height={FRIEND_FELT_H}
-            potTop={POT_TOP}
+            height={layout.tableH}
+            potTop={spots.potTop}
             pot={pot}
             potWinAnim={potWin}
             playerBetAnim={heroInHand && flights[view.mySeat]
@@ -255,7 +256,7 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
               if (!s) {
                 return (
                   <div key={`open-${seat}`} style={seatStyle(layout, i)}>
-                    {view.mySeat < 0 ? sitBtn(seat, smallAvatar + 22) : openSpot(smallAvatar + 4)}
+                    {view.mySeat < 0 ? sitBtn(seat, SMALL_AVATAR[layout.variants[i]] + 22) : openSpot(SMALL_AVATAR[layout.variants[i]] + 4)}
                   </div>
                 );
               }
@@ -264,15 +265,15 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
               return (
                 <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} style={{ ...seatStyle(layout, i), opacity: away && !p ? 0.6 : 1 }}>
                   <PlayerSeat
-                    variant={layout.variant}
-                    avatarNode={<SeatAvatar avatarId={s.avatar} size={smallAvatar} />}
+                    variant={layout.variants[i]}
+                    avatarNode={<SeatAvatar avatarId={s.avatar} size={SMALL_AVATAR[layout.variants[i]]} />}
                     cards={p?.hole || []}
                     faceDown={!p?.hole}
                     showCards={!!p}
                     dealKey={h?.num ?? 0}
                     seatId={seat}
                     chips={chipsAt(seat)}
-                    name={shortName(s.name, layout.variant === 'top' ? 10 : 8)}
+                    name={shortName(s.name, NAME_MAX[layout.variants[i]])}
                     folded={!!p?.folded}
                     position={POSITION(h, seat)}
                     acting={!!h && !h.result && h.toAct === seat}
@@ -330,7 +331,7 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
                 <div key={`out-${ghosts.id}-${b.seat}`}
                   className={isMe ? 'absolute left-1/2 -translate-x-1/2' : undefined}
                   style={isMe ? { bottom: 14 } : chipStyle(layout, i)}>
-                  <div className="chip-collect-to-pot" style={collectVars(isMe ? { dx: 0, dy: POT_FROM_CENTRE - HERO_BET_FROM_CENTRE } : chipToPot(layout, i))}>
+                  <div className="chip-collect-to-pot" style={collectVars(isMe ? { dx: 0, dy: spots.potFromCentre - spots.heroBetFromCentre } : chipToPot(layout, i))}>
                     <ChipStack amount={b.amount} size="sm" />
                   </div>
                 </div>
@@ -339,7 +340,7 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
 
             {/* Board */}
             {h && h.board.length > 0 && (
-              <div data-testid="friends-board" className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: BOARD_TOP }}>
+              <div data-testid="friends-board" className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: spots.boardTop }}>
                 {h.board.map((c, i) => (
                   <Card key={`${h.num}-c${i}`} card={c} size="sm" animDelay={i < 3 ? i * 150 : 0} />
                 ))}
@@ -350,13 +351,40 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
           </PokerTable>
         </div>
       </div>
+  );
 
-      {/* Your seat. It is at least as tall as the seats that hang below the
-          table beside it, so the status line under it never runs into them. */}
-      <div data-testid={view.mySeat >= 0 ? `friends-seat-${view.mySeat}` : undefined}
-        style={{ minHeight: sideBelow, paddingTop: heroInHand ? 0 : 6 }}>
-        <div data-testid="friends-my-cards" data-cards={myP?.hole?.length ?? 0}>{hero}</div>
+  // Your seat (data-testid friends-seat-N, as the seats round the rail).
+  const heroNode = (
+    <div data-testid={view.mySeat >= 0 ? `friends-seat-${view.mySeat}` : undefined} style={{ paddingTop: !side && !heroInHand ? 6 : 0 }}>
+      <div ref={side ? undefined : heroRef} data-testid="friends-my-cards" data-cards={myP?.hole?.length ?? 0} className="w-fit mx-auto">{hero}</div>
+    </div>
+  );
+
+  if (side) {
+    return (
+      <div className="table-screen-side">
+        <div ref={blockRef}>{tableArea}</div>
+        <div className="table-side">
+          {top}
+          {heroNode}
+          {bar}
+        </div>
       </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {top}
+      <div ref={blockRef}>
+        {tableArea}
+        {/* Under the table: a little below it, or up on the rail when space is
+            short (heroGap < 0); at least as tall as the seats hanging below the
+            table beside it, so the action bar never runs into them. */}
+        <div style={{ position: 'relative', zIndex: 6, marginTop: layout.heroGap, minHeight: Math.max(0, layout.sideBelow - layout.padBottom - layout.heroGap) }}>
+          {heroNode}
+        </div>
+      </div>
+      {bar}
     </div>
   );
 }
