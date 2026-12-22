@@ -854,15 +854,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           </div>
         )}
 
-        {/* Showdown transition overlay — shown while finishHand plays out */}
-        {showingOutcome && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none"
-               style={{ borderRadius: 100, background: 'rgba(0,0,0,0.38)' }}>
-            <span className="raise-popup text-white text-[11px] font-bold uppercase tracking-[0.3em] opacity-80">
-              {handOutcome?.includes('folded') ? 'Folded' : 'Showdown'}
-            </span>
-          </div>
-        )}
+        {/* No grey cover at the end of a hand: the table stays as it is while the
+            pot goes to the winner and the review opens. */}
       </PokerTable>
 
       {/* Player seat */}
