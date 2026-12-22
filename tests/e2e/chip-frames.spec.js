@@ -19,7 +19,8 @@
  *   4. a seat's bet pile and its sweep into the pot never show together;
  *   5. no flight outlives its animation;
  *   6. every sweep that flew its course ends on the pot;
- *   7. the pot's flight takes off from the pot pile (no jump at take-off).
+ *   7. the pot's flight takes off from the pot pile (no jump at take-off);
+ *   8. the pot goes straight to the winner: it never slows to a stop on the way.
  */
 import { test, expect } from '@playwright/test';
 import { installSampler, rand, findings, describe } from './lib/chip-frames.js';
