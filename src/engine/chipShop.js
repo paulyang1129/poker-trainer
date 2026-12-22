@@ -2,15 +2,14 @@
 // no payments. Each package is one level's minimum buy-in (Beginner 100K,
 // Casual 500K, Regulars 2M) and can be claimed again after its wait, so the
 // shop keeps you playing without handing out the top levels: Sharks (10M) and
-// Pros (50M) still have to be won at the table. Below the refill line the shop
-// also tops the bank back up to 1M for free, any time (what + Chips used to do).
+// Pros (50M) still have to be won at the table. There is no free refill: a
+// busted bank waits for the next package (or the profile's Reset progress).
 // Pure data and helpers: no React or browser APIs.
 import { BOT_LEVELS, minBuyIn } from './botLevels.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-export const REFILL_TO = 1_000_000;
 // The most a code can add at once (keeps the bank a safe whole number).
 export const MAX_CODE_GRANT = 1_000_000_000_000;
 
@@ -37,11 +36,6 @@ export function canClaim(pkg, claims, now) {
 export function claimPackage(bank, pkg, claims, now) {
   if (!canClaim(pkg, claims, now)) return null;
   return { bank: bank + pkg.chips, claims: { ...claims, [pkg.id]: now } };
-}
-
-// Chips the free refill adds (0 at or above the refill line).
-export function refillAmount(bank) {
-  return Math.max(0, REFILL_TO - bank);
 }
 
 // "45m", "3h 12m", "30s": time left before a package comes back.

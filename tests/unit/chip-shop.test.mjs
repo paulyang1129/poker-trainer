@@ -1,10 +1,11 @@
 // Unit: the chip shop (src/engine/chipShop.js) and chip codes
 // (src/platform/chipCode.js): packages match level buy-ins, each comes back
-// after its wait, the refill tops the bank up to 1M, and a code is checked
+// after its wait, there is no free refill, and a code is checked
 // against its salted hash (a test code here; the real one isn't in the repo).
 import {
-  CHIP_PACKAGES, REFILL_TO, claimPackage, canClaim, nextClaimAt, refillAmount, fmtWait, shortAmount,
+  CHIP_PACKAGES, claimPackage, canClaim, nextClaimAt, fmtWait, shortAmount,
 } from '../../src/engine/chipShop.js';
+import * as shop from '../../src/engine/chipShop.js';
 import { BOT_LEVELS, minBuyIn } from '../../src/engine/botLevels.js';
 import { checkChipCode, hashCode } from '../../src/platform/chipCode.js';
 
@@ -26,8 +27,7 @@ ok(claimPackage(c1.bank, small, c1.claims, t0 + HOUR)?.bank === 1_200_000, 'agai
 ok(canClaim(large, c1.claims, t0), 'packages wait separately');
 ok(nextClaimAt(small, c1.claims) === t0 + HOUR, 'next claim time');
 
-ok(refillAmount(250_000) === 750_000, 'refill tops a 250K bank up to 1M');
-ok(refillAmount(REFILL_TO) === 0 && refillAmount(5_000_000) === 0, 'no refill at or above 1M');
+ok(!('refillAmount' in shop) && !('REFILL_TO' in shop), 'no free refill');
 
 ok(fmtWait(30_000) === '30s' && fmtWait(45 * 60_000) === '45m' && fmtWait(3 * HOUR + 12 * 60_000) === '3h 12m' && fmtWait(24 * HOUR) === '24h', 'wait labels');
 ok(shortAmount(100_000) === '100K' && shortAmount(2_000_000) === '2M' && shortAmount(1e12) === '1T', 'short amounts');

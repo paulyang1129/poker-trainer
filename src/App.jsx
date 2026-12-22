@@ -9,7 +9,7 @@ import FriendsTable from './components/friends/FriendsTable';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
 import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
-import { claimPackage, refillAmount } from './engine/chipShop';
+import { claimPackage } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -263,10 +263,6 @@ export default function App() {
     saveShopClaims(done.claims);
     setShopClaims(done.claims);
     setBank(done.bank);
-  };
-  const handleRefill = () => {
-    const bank = loadBotChips().player;
-    setBank(bank + refillAmount(bank));
   };
   const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
 
@@ -539,7 +535,6 @@ export default function App() {
           bank={headerChips}
           claims={shopClaims}
           onClaim={handleClaimPackage}
-          onRefill={handleRefill}
           onCodeGrant={handleCodeGrant}
           onClose={() => setShopOpen(false)}
         />
