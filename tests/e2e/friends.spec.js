@@ -421,3 +421,34 @@ test('FR-11 the host gives and takes chips, changes the blinds and removes a pla
   await page.getByTestId('friends-deal').click();
   await expect(page.getByTestId('friends-pot')).toContainText('$300');
 });
+
+test('FR-12 the host closes their tab: a friend runs the table and the game goes on', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  const jo = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await joinTable(jo, code, 'Jo', 4);
+  await page.getByTestId('friends-deal').click();
+  await checkDown([page, sam, jo]);
+
+  // Between hands the host's tab goes away (leaving the page, like closing it).
+  await page.goto('about:blank');
+
+  // Sam is next in line: Sam's screen gets the host's buttons, same code, same seats.
+  await expect(sam.getByTestId('friends-host-open')).toBeVisible({ timeout: 25_000 });
+  await expect(sam.getByTestId('friends-table-code')).toHaveText(code);
+  for (const p of [sam, jo]) {
+    await expect(p.getByTestId('friends-seat-0')).toContainText('Paul', { timeout: 15_000 });
+    await expect(p.getByTestId('friends-seat-2')).toContainText('Sam');
+    await expect(p.getByTestId('friends-seat-4')).toContainText('Jo');
+  }
+  await expect(jo.getByTestId('friends-host-open')).toHaveCount(0);
+  // The game goes on by itself (the host had dealt), without Paul, once everyone
+  // has had a few seconds to rejoin. (The last hand's result, with its cards, can
+  // still show until then, so wait for the new hand's turn on Sam's screen.)
+  await expect(sam.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 25_000 });
+  await expect(jo.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 10_000 });
+  await expect(sam.getByTestId('friends-seat-0')).not.toContainText('(you)');
+  const status = await checkDown([sam, jo]);
+  expect(status).toMatch(/wins? /);
+});
