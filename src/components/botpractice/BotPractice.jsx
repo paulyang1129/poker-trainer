@@ -179,7 +179,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const smallBlind = sngBlinds ? sngBlinds.sb : level.sb;
   const bigBlindNow = bigBlind, smallBlindNow = smallBlind; // for dealHand, whose own blinds shadow these
   const TABLE_MIN  = tableMin(bigBlind);
-  const TABLE_MAX  = tableMax(bigBlind);   // 250 BB (no cap in automated test browsers)
+  const TABLE_MAX  = tableMax(bigBlind);   // 500 BB (no cap in automated test browsers)
   const levelRef   = useRef(level);
   levelRef.current = level;
   const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb));
@@ -1437,7 +1437,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <p className="text-[10px] uppercase tracking-widest text-gray-500">
               Buy In <span data-testid="buyin-range" className="text-gray-500 normal-case tracking-normal">
                 · {Number.isFinite(TABLE_MAX)
-                  ? `${TABLE_MIN.toLocaleString()} to ${TABLE_MAX.toLocaleString()} (100–250 BB)`
+                  ? `${TABLE_MIN.toLocaleString()} to ${TABLE_MAX.toLocaleString()} (100–500 BB)`
                   : `min ${TABLE_MIN.toLocaleString()} (100 BB)`}
               </span>
             </p>

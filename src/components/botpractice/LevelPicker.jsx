@@ -1,6 +1,6 @@
 // The Bots table's level picker: one row per level, each with a casino chip in
 // the level's color showing its buy-in, its blinds and how tough the bots are.
-// The right column is the buy-in range (100 to 250 big blinds). Rows sit on
+// The right column is the buy-in range (100 to 500 big blinds). Rows sit on
 // a "ladder" line so the stakes read as steps; a locked level shows
 // how much of its buy-in the bank already holds.
 import { BOT_LEVELS, levelUnlocked, minBuyIn, maxBuyIn } from '../../engine/botLevels.js';
