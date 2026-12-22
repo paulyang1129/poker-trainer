@@ -518,3 +518,19 @@ body {
 @media (orientation: landscape) and (max-height: 500px) {
   .table-side .header-btn { padding-left: 6px; padding-right: 6px; font-size: 11px; }
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Your seat beside the table: one ~70px row (avatar over chips, the cards, name
+     over hand name), as on short upright screens, so the action buttons fit. */
+  .table-side .hero-seat {
+    grid-template-columns: auto auto minmax(0, auto);
+    grid-template-areas: "avatar cards name" "chips cards label";
+    column-gap: 8px;
+    row-gap: 2px;
+  }
+  .table-side .hero-avatar, .table-side .hero-name { align-self: end; }
+  .table-side .hero-chips, .table-side .hero-label { align-self: start; }
+  .table-side .hero-name, .table-side .hero-label  { justify-self: start; }
+  .table-side .hero-name { flex-wrap: wrap; row-gap: 2px; }
+  /* The street shows on the board; the column keeps the Sit out and Pause links. */
+  .table-side [data-testid="friends-street"] { display: none; }
+}
