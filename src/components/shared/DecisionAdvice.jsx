@@ -4,7 +4,7 @@
 //   Best play      Raise to $3,000 (3 big blinds)        ✓ You did this
 //   Why            Limping with pocket Aces invites cheap flops …
 //   Your size      Your $2,000 was on the small side …    (only when you bet or raised)
-//   Size tip       From the button a smaller open …       (only when a bet or raise is best)
+//   Sizing         From the button a smaller open …       (when a bet or raise is a right play)
 //   More ▾         the long explanation, folded away     (Trainer only)
 //
 // Used by the Trainer's review and by Bot Practice's hand history so both read the same.
@@ -62,9 +62,11 @@ export default function DecisionAdvice({ street, isCorrect, correctActions, faci
         </Row>
       )}
       {sizing && (
-        <Row label="Size tip" testId="sizing-tip">
+        <Row label="Sizing" testId="sizing-tip">
           <span className="text-gray-400">
-            <span className="text-gray-200">{sizingText(sizing)}.</span> {sizing.why}
+            {/* The size itself is on the Best play row; repeat it only when that row is missing */}
+            {!best && <span className="text-gray-200">{sizingText(sizing)}. </span>}
+            {sizing.why}
           </span>
         </Row>
       )}
