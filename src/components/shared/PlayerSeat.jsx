@@ -83,7 +83,7 @@ function ActingRing({ acting, children }) {
 // name: display label (empty = hide)
 // label: secondary label below name (e.g. hand name)
 // folded: dims the seat and shows FOLD badge
-// badge: extra React node rendered below chip amount (e.g. style badge)
+// badge: extra React node: below the chip amount (opp), beside the name (hero)
 // actionBadge: React node shown inline with avatar+cards row (opp variant)
 export default function PlayerSeat({
   variant = 'hero',
@@ -175,7 +175,7 @@ export default function PlayerSeat({
           style={CHIP_TEXT.lg}
           className={`hero-chips ${chipFlash === 'win' ? 'chip-flash-win' : chipFlash === 'lose' ? 'chip-flash-lose' : ''}`}
         >{fmt(chips)}</span>
-        {(name || position) && (
+        {(name || position || badge) && (
           <span className="hero-name flex items-center gap-1.5">
             {name && (
               <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
@@ -183,6 +183,7 @@ export default function PlayerSeat({
               </span>
             )}
             <PositionTag position={position} seatId={seatId} />
+            {badge}
           </span>
         )}
         {label && <span className="hero-label text-xs font-semibold bg-yellow-900/30 px-2 py-0.5 rounded" style={{ color: '#f0a500' }}>{label}</span>}

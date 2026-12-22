@@ -486,3 +486,13 @@ body {
      raise sheet to them; beside the table they only glow. */
   .table-side .action-ready { animation: action-glow-pulse 1.8s ease-in-out infinite; }
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* The table's own row of buttons, in the narrow column: two lines if need be. */
+  .table-side [data-testid="table-top-row"],
+  .table-side .friends-bar { flex-wrap: wrap; row-gap: 6px; }
+  .table-side [data-testid="table-top-row"] > div { margin-left: auto; }
+  .table-side .active-count { display: none; }
+  .table-side .friends-bar > button:first-child { flex-basis: 100%; }
+  .table-side .friends-bar > button:not(:first-child) { flex: 1; justify-content: center; }
+  .table-side .raise-popup { width: 268px; }
+}

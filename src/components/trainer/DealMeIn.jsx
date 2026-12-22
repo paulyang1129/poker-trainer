@@ -729,15 +729,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
   shownPotRef.current = potOnTable;
 
-  const badge = (
-    <>
-      {/* Position badge (the street shows in the progress dots below) */}
-      <div className="flex justify-end items-center px-1">
-        <span className="sr-only">{STREET_LABEL[phase]}</span>
-        <PositionBadge position={game.position} />
-      </div>
-    </>
-  );
   const oppSeat = (
     <>
       {/* Opponent seat */}
@@ -862,12 +853,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         name={playerName || 'You'}
         label={heroLabel}
         chipFlash={chipFlash}
+        badge={<PositionBadge position={game.position} />}
       />
     </>
   );
   const streetRow = (
     <>
-      {/* Street progress */}
+      {/* Street progress (and the street's name for screen readers) */}
+      <span className="sr-only">{STREET_LABEL[phase]}</span>
       <StreetIndicator currentStreet={phase} decisions={decisions} hideResults />
     </>
   );
@@ -909,25 +902,24 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   );
 
   // Phones held sideways: the table on the left, your seat and buttons beside it.
+  // The opponent's seat sits up against the table's top rail there.
   if (side) {
     return (
       <div className="table-screen-side pt-1">
-        <div className="space-y-2">
-          {oppSeat}
+        <div>
+          <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
           {table}
-          {streetRow}
         </div>
         <div className="table-side">
-          {badge}
           {heroSeat}
+          {streetRow}
           {actionBar}
         </div>
       </div>
     );
   }
   return (
-    <div className="space-y-3 pt-2">
-      {badge}
+    <div className="space-y-2 pt-2">
       {oppSeat}
       {table}
       {heroSeat}

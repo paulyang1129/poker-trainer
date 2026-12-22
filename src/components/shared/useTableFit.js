@@ -76,13 +76,17 @@ export function useTableRoom({ side, active = true }) {
   }, [measure]);
   const scheduleRef = useRef(schedule);
   scheduleRef.current = schedule;
+  const measureRef = useRef(measure);
+  measureRef.current = measure;
 
   // One observer for the table area, your seat and the page's main column: any
   // change in their size measures again (on the next frame).
   const ro = useRef(null);
   const observe = useCallback((node) => {
     if (!node || typeof ResizeObserver === 'undefined') return;
-    if (!ro.current) ro.current = new ResizeObserver(() => scheduleRef.current());
+    // Measured right in the observer's callback (after layout, before paint): a
+    // frame callback can wait a long time in a page that isn't in front.
+    if (!ro.current) ro.current = new ResizeObserver(() => measureRef.current());
     ro.current.observe(node);
     const main = node.closest?.('main');
     if (main) ro.current.observe(main);
@@ -106,7 +110,7 @@ export function useTableRoom({ side, active = true }) {
   const refFor = (box) => useCallback((node) => { // eslint-disable-line react-hooks/rules-of-hooks
     unobserve(box.current);
     box.current = node;
-    if (node) { observe(node); scheduleRef.current(); }
+    if (node) { observe(node); measureRef.current(); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { room, areaRef: refFor(areaEl), blockRef: refFor(blockEl), heroRef: refFor(heroEl) };

@@ -141,10 +141,13 @@ export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 't
 
 // Height the table area takes: seats above, the table, then the player's own seat
 // (heroH, pushed down by seats in its way) or the seats hanging lowest beside it.
+// heroGap: where your seat may start, from the table's bottom edge (6, or -12 on
+// the rail); seats in its way push it down to clear them by HERO_GAP.
+const heroTopOf = (l, heroGap) => Math.max(Math.ceil(l.below) + HERO_GAP, heroGap);
 function heightOf(l, heroH, heroGap = HERO_GAP) {
   const top = Math.ceil(l.above) + 4;
   const under = heroH > 0
-    ? Math.max(Math.ceil(l.below) + heroGap + heroH, Math.ceil(l.sideBelow))
+    ? Math.max(heroTopOf(l, heroGap) + heroH, Math.ceil(l.sideBelow))
     : Math.ceil(Math.max(l.below, l.sideBelow));
   return top + l.tableH + under;
 }
@@ -194,7 +197,8 @@ function toPixels(l, total, fitsHeight, heroGap = HERO_GAP) {
     variants: l.variants,
     padTop: Math.ceil(l.above) + 4,
     padBottom: Math.ceil(l.below),
-    heroGap,
+    // Your seat's top, from the table's bottom edge (negative: up on the rail).
+    heroTop: heroTopOf(l, heroGap),
     sideBelow: Math.ceil(l.sideBelow),
     height: total,
     fitsHeight,

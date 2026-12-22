@@ -342,7 +342,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const top = (
     <>
       {/* Table bar: code (tap to copy), invite link, leave — styled like the Bots header */}
-      <div className="flex items-center gap-2 px-1">
+      <div className="friends-bar flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
           <span className="flex items-baseline gap-2 min-w-0">
             <span data-testid="friends-table-code" className="text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>

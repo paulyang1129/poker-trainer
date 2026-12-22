@@ -1428,14 +1428,14 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         </span>
         <div className="flex items-center gap-2">
           {!isResult && (
-            <span className="text-[11px] text-gray-500">
+            <span className="active-count text-[11px] text-gray-500 whitespace-nowrap">
               {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
           <button
             data-testid="history-btn"
             onClick={() => setShowHistory(true)}
-            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border"
+            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap"
             style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#c6a128'; e.currentTarget.style.borderColor = 'rgba(198,161,40,0.4)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}
@@ -1445,7 +1445,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           <button
             data-testid="stand-up-btn"
             onClick={() => (handLive ? setConfirmLeave(true) : handleLeave())}
-            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border"
+            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap"
             style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}
@@ -1464,7 +1464,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           column width (measured for the fit); its padding reserves the room the
           seats need above and below the table so nothing runs into the header or
           the player's own seat. */}
-      <div ref={tableAreaRef} style={{ paddingTop: seatLayout.padTop, paddingBottom: side ? Math.max(seatLayout.padBottom, seatLayout.sideBelow) : seatLayout.padBottom }}>
+      <div ref={tableAreaRef} data-fit={`${room.width}x${room.availH} you ${room.heroH}/${room.heroHalfW}: ${seatLayout.tableW}x${seatLayout.tableH} ${seatLayout.variants.join(',')} spread ${seatLayout.spread} ${seatLayout.fitsHeight ? 'fits' : 'scrolls'}`} style={{ paddingTop: seatLayout.padTop, paddingBottom: side ? Math.max(seatLayout.padBottom, seatLayout.sideBelow) : seatLayout.padBottom }}>
       <div className="relative mx-auto" style={{ width: seatLayout.tableW, maxWidth: '100%' }}>
         <PokerTable
           // The pot empties as the winnings leave it: the pot-win chips carry it away.
@@ -1560,7 +1560,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   );
 
   // Your seat: under the table (a little below the table area or, when space is
-  // short, up on the rail: heroGap < 0), or beside it when the phone is sideways.
+  // short, up on the rail: heroTop < 0), or beside it when the phone is sideways.
   const heroSeat = (
       <PlayerSeat
         variant="hero"
@@ -1692,7 +1692,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             {tableArea}
             {/* At least as tall as the seats hanging below the table beside it, so the
                 action bar never runs into them. */}
-            <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: seatLayout.heroGap, minHeight: Math.max(0, seatLayout.sideBelow - seatLayout.padBottom - seatLayout.heroGap) }}>
+            <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: seatLayout.heroTop - seatLayout.padBottom, minHeight: Math.max(0, seatLayout.sideBelow - seatLayout.heroTop) }}>
               <div ref={heroRef} className="w-fit mx-auto" style={{ pointerEvents: 'auto' }}>{heroSeat}</div>
             </div>
           </div>

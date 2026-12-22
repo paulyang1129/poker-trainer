@@ -124,6 +124,7 @@ async function check(page, label, mode, seatSel, chipSel) {
     const bar = root.querySelector('[data-testid="action-bar"]');
     const tabs = document.querySelector('[data-testid="bottom-tabs"]');
     const hero = root.querySelector('[data-testid="hero-seat"]');
+    const fit = root.querySelector('[data-fit]')?.dataset.fit ?? '';
     // The felt: the table box less its 20px rail.
     const felt = table && (() => { const t = r(table); return { x: t.x + 20, y: t.y + 20, width: t.width - 40, height: t.height - 40 }; })();
     return {
@@ -131,7 +132,7 @@ async function check(page, label, mode, seatSel, chipSel) {
       docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight,
       table: table ? r(table) : null, felt, seats, chips, pot: pot ? r(pot) : null,
       topRow: topRow ? r(topRow) : null, actions: actions ? r(actions) : null,
-      bar: bar ? r(bar) : null, tabs: tabs ? r(tabs) : null, hero: hero ? r(hero) : null,
+      bar: bar ? r(bar) : null, tabs: tabs ? r(tabs) : null, hero: hero ? r(hero) : null, fit,
     };
   }, { mode, seatSel, chipSel });
 
@@ -160,12 +161,13 @@ async function check(page, label, mode, seatSel, chipSel) {
     if (offScreen(m.hero)) p.push('your seat is off the screen without scrolling');
     if (m.bar && overlap(m.hero, m.bar, 1)) p.push('your seat is under the action bar');
     if (m.table && overlap(m.hero, m.felt, 1)) p.push('your seat overlaps the felt');
+    for (const s of m.seats) if (overlap(m.hero, s, 1)) p.push(`your seat overlaps ${s.id}`);
   }
   if (m.actions && offScreen(m.actions)) p.push('the action buttons are off the screen');
   if (m.actions && m.tabs && overlap(m.actions, m.tabs)) p.push('the action buttons are under the tab bar');
 
   const fmtBox = b => b ? `${Math.round(b.width)}x${Math.round(b.height)}@${Math.round(b.x)},${Math.round(b.y)}` : '-';
-  console.log(`${label}: screen ${m.vw}x${m.vh}, page ${m.docW}x${m.docH}, table ${fmtBox(m.table)}, you ${fmtBox(m.hero)}, buttons ${fmtBox(m.actions)}${p.length ? `\n    ${p.join('\n    ')}` : ''}`);
+  console.log(`${label}: screen ${m.vw}x${m.vh}, page ${m.docW}x${m.docH}, table ${fmtBox(m.table)}, you ${fmtBox(m.hero)}, buttons ${fmtBox(m.actions)}${m.fit ? `\n    fit: ${m.fit}` : ''}${p.length ? `\n    ${p.join('\n    ')}` : ''}`);
   for (const x of p) problems.push(`${label}: ${x}`);
 }
 

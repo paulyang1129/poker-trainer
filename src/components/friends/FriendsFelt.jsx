@@ -238,7 +238,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
   const showBets = h && !h.result && !ghosts;
 
   const tableArea = (
-      <div ref={areaRef} style={{ paddingTop: layout.padTop, paddingBottom: side ? Math.max(layout.padBottom, layout.sideBelow) : layout.padBottom }}>
+      <div ref={areaRef} data-fit={`${room.width}x${room.availH} you ${room.heroH}/${room.heroHalfW}: ${layout.tableW}x${layout.tableH} ${layout.variants.join(',')} spread ${layout.spread} ${layout.fitsHeight ? 'fits' : 'scrolls'}`} style={{ paddingTop: layout.padTop, paddingBottom: side ? Math.max(layout.padBottom, layout.sideBelow) : layout.padBottom }}>
         <div className="relative mx-auto" style={{ width: layout.tableW, maxWidth: '100%' }}>
           <PokerTable
             height={layout.tableH}
@@ -378,9 +378,9 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
       <div ref={blockRef}>
         {tableArea}
         {/* Under the table: a little below it, or up on the rail when space is
-            short (heroGap < 0); at least as tall as the seats hanging below the
+            short (heroTop < 0); at least as tall as the seats hanging below the
             table beside it, so the action bar never runs into them. */}
-        <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: layout.heroGap, minHeight: Math.max(0, layout.sideBelow - layout.padBottom - layout.heroGap) }}>
+        <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: layout.heroTop - layout.padBottom, minHeight: Math.max(0, layout.sideBelow - layout.heroTop) }}>
           {heroNode}
         </div>
       </div>
