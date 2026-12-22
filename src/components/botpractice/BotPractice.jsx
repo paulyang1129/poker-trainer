@@ -345,6 +345,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (playerChips > 0 && !allInRunout) return;
     if (!STREETS.includes(phase)) return;
     if (botActing || potWinAnim?.length) return;
+    if (handEnding) return; // the hand is already being settled: never end it twice
     if (activeBots.length === 0) return;
     const streetIdx = STREETS.indexOf(phase);
     const isLast    = streetIdx === STREETS.length - 1;
@@ -628,27 +629,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
     animateEvents(freshBots, preflop.events, () => {
       if (activePre.length === 0) {
-        const gainedPot = startPot + potAdded;
-        saveBotChips(reserveChipsRef.current + newPlayerChips + gainedPot, 'table');
-        setPlayerChips(newPlayerChips + gainedPot);
-        setBots(settleBrains(finalBots.map(b => ({ ...b, streetBet: 0 })), {}));
-        setPot(0); setTableBet(0); setPlayerStreetBet(0);
-        setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
-        setResultBoardStreet('preflop');
-        // No collect ghost or bet-fly may still be crossing the table on the result screen.
-        setOutgoingBets(null); setBotBetAnim(null); setPlayerBetAnim(null);
-        try {
-          const hRec = handRecordRef.current;
-          if (hRec) {
-            finalizeHandRecord(hRec, { pot: gainedPot, won: true, message: `All folded! +${fmt(gainedPot)}`, playerNet: gainedPot - playerBlind, handName: null, revealedBots: [], board: community,
-              endStacks: { player: newPlayerChips + gainedPot, bots: finalBots.map(b => ({ id: b.id, chips: b.chips })) } });
-            saveHandToHistory(hRec);
-            handRecordRef.current = null;
-          }
-        } catch {}
-        setResult({ message: `All folded! +${fmt(gainedPot)}`, sub: '', won: true });
-        setChipFlash('win');
-        setPhase('result');
+        // Everyone folded to the player before it was their turn: the blinds slide
+        // into the pot and the pot slides to the player, as at any other hand end
+        // (the piles used to vanish from the felt with nothing moving).
+        doEndHand(false, startPot + potAdded, newPlayerChips, finalBots, community, pCards, playerBlind, 'preflop');
       } else {
         setPot(startPot + potAdded);
         setTableBet(tBet);
@@ -763,11 +747,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setResultBoardStreet(((playerFolded && !botShowdown) || activeBots.length === 0) ? endStreet : 'river');
     setShowRaiseMenu(false);
 
-    // Skip the collect animation when the player folds — chips don't need to
-    // visibly gather into the pot since there's no showdown.
-    const collecting = (!playerFolded || playedOut)
-      ? captureOutgoingBets(finalBots, playedOut ? 0 : currentPlayerBet)
-      : false;
+    // Every bet still on the felt slides into the pot, whatever ended the hand (a
+    // fold too: the piles used to sit there and then vanish).
+    // (After a fold with the hand played out, the player's own bet from that street is
+    // still on the felt too, and goes in with the rest.)
+    const collecting = captureOutgoingBets(finalBots, currentPlayerBet);
+    // The bets now live in the pot (the sweep above draws them flying in). Take them
+    // off the seats at once: the bet piles are drawn from these, and with the street
+    // bets left in place until the result they came back on the felt the moment the
+    // sweep's ghosts cleared, and sat there while the pot flew to the winner.
+    setBots(finalBots.map(b => ({ ...b, streetBet: 0 })));
+    setPlayerStreetBet(0);
+    // Once the sweep lands, the pot shows everything in it.
+    setStreetPot(finalPot);
     // A collect may already be in flight from the street that just closed: the
     // winnings wait for it too, or clearing the ghosts below would cut it short.
     const collectLeftMs = Math.max(0, lastCollectAtRef.current + COLLECT_LANDED_MS - performance.now());
@@ -815,11 +807,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (_commitMs != null) {
       // Fast path: skip all hand-end animations, commit immediately (E2E speed mode).
       setTimeout(commitResult, _commitMs);
-    } else if (playerFolded && !playedOut) {
-      // Cards thrown to center; no pot-win chip arc needed.
-      setHeroFolding(true);
-      setTimeout(commitResult, Math.max(370, collectLeftMs)); // let a collect in flight land first
     } else if (showWinAnim) {
+      // A fold: the cards go in at once, then the pot goes to the winner like any other.
+      if (playerFolded && !playedOut) setHeroFolding(true);
       // When the player wins at showdown, give it a moment: the cards stay up with the
       // pot in the middle, a banner names the hand, and the pot travels more slowly.
       const bigWin = heroWinHand != null && (winnings['player'] ?? 0) > 0 && slowWinMoment();
@@ -1604,7 +1594,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           {/* Outer div: the pile's position (with its translate(-50%,-50%)); inner div:
               the flight to the pot, so the animation doesn't replace the centring. */}
           {outgoingBets?.botBets.map(bet => (
-            <div key={`out-${outgoingBets.id}-${bet.id}`} className="absolute" style={bet.style}>
+            <div key={`out-${outgoingBets.id}-${bet.id}`} data-testid={`collect-ghost-${bet.id}`} className="absolute" style={bet.style}>
               <div className="chip-collect-to-pot" style={collectVars(bet.toPot)}>
                 <ChipStack amount={bet.amount} size="sm" />
               </div>
@@ -1612,7 +1602,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           ))}
           <WinBanner win={winBanner} />
           {outgoingBets?.playerBet > 0 && (
-            <div key={`out-${outgoingBets.id}-player`}
+            <div key={`out-${outgoingBets.id}-player`} data-testid="collect-ghost-player"
                  className="absolute left-1/2 -translate-x-1/2"
                  style={{ bottom: 14 }}>
               <div className="chip-collect-to-pot" style={collectVars(outgoingBets.playerToPot, { dx: 0, dy: -60 })}>
