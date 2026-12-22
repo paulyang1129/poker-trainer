@@ -14,6 +14,7 @@
  * TS-05 Done with situations goes back to the picker; the Trainer deals situations only (no regular hand)
  * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
  * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
+ * TS-08 a saved group / stack filter from an older version falls back to Mix / Any and Deal Hand still deals
  */
 import { test, expect } from '@playwright/test';
 
@@ -160,4 +161,18 @@ test('TS-07 · the same hand at 25 BB against a tight shove is a fold; the stack
   await expect(page.locator('[data-testid="spot-review"]')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('Mistake');
   await expect(page.locator('[data-testid="advice-why"]').first()).toContainText('10-big-blind shove');
+});
+
+test('TS-08 · an unknown saved group or stack filter falls back to Mix and Any', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem('poker-trainer-situations');
+    localStorage.setItem('poker-trainer-situation-group', 'old-group');
+    localStorage.setItem('poker-trainer-situation-stack', 'old-stack');
+  });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.locator('button', { hasText: 'Trainer' }).click();
+  await expect(page.locator('[data-testid="situation-group-mix"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-testid="situation-stack-any"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-testid="deal-situation"]').click();
+  await expect(page.locator('[data-testid="situation-banner"]')).toBeVisible();
 });

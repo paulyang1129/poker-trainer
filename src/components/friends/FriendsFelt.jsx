@@ -104,7 +104,8 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
 
   // ── Seat layout (same fit as the Bots table) ──────────────────────────────
   const side = useSideLayout();
-  const inHand = view.mySeat >= 0 && !!h?.players?.[view.mySeat];
+  // dealtIn: the record at your seat is yours, not the last player's in a seat you just took.
+  const inHand = !!h?.dealtIn;
   const { room, areaRef, blockRef, heroRef } = useTableRoom({ side, heroKey: `${view.mySeat}:${inHand}:${h?.num ?? ''}` });
   const layout = useMemo(() => fitSeatLayout({
     containerW: room.width, botCount: n - 1, tableHs: FRIEND_FELT_HS, availH: room.availH,
@@ -177,9 +178,9 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       const pend = {};
       wins.forEach(w => { pend[w.seat] = (pend[w.seat] || 0) + w.amount; });
       setPending(pend);
-      const meIn = view.mySeat >= 0 && !!h.players[view.mySeat];
+      const meIn = !!h.dealtIn;
       const mine = wins.find(w => w.seat === view.mySeat);
-      if (mine && h.result.showdown) {
+      if (meIn && mine && h.result.showdown) {
         const net = mine.amount - (h.players[view.mySeat]?.invested ?? 0);
         setBanner({ handName: mine.handName, amount: Math.max(0, net) });
       }
@@ -226,7 +227,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
 
   // ── Your seat, under the table ────────────────────────────────────────────
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
-  const myP = me && h ? h.players[view.mySeat] : null;
+  const myP = me && h?.dealtIn ? h.players[view.mySeat] : null;
   const anchorSeat = view.seats[anchor];
 
   let hero;

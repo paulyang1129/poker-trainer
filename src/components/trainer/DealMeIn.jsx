@@ -23,7 +23,7 @@ import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref,
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
-  gradeSituationDecision, bbText, depthInfo,
+  gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack,
 } from '../../engine/situations.js';
 import StackBadge from './StackBadge';
 import { testOverrides } from '../../engine/testOverrides.js';
@@ -79,10 +79,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const drillOppRef                 = useRef(null);
   const savedChipsRef               = useRef(null);
   const recentSpotsRef              = useRef([]);
-  const [drillGroup, setDrillGroup] = useState(() => loadPref('poker-trainer-situation-group', 'mix'));
+  const [drillGroup, setDrillGroup] = useState(() => knownGroup(loadPref('poker-trainer-situation-group', 'mix')));
   const [drillStats, setDrillStats] = useState(() => loadDrillStats());
   // Stack depth filter for the situations: 'any' | 'short' | 'deep' (STACK_FILTERS).
-  const [drillStack, setDrillStack] = useState(() => loadPref('poker-trainer-situation-stack', 'any'));
+  const [drillStack, setDrillStack] = useState(() => knownStack(loadPref('poker-trainer-situation-stack', 'any')));
   const getOpp = () => (drillRef.current
     ? drillOppRef.current
     : (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND })));
@@ -287,7 +287,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       const bigWin = outcome === 'win' && slowWinMoment();
       if (bigWin) {
         const handName = evaluateBestHand([...game.holeCards, ...game.board])?.name || '';
-        setWinBanner({ handName, amount: currentPot });
+        // The hand's net win, the same figure the review shows (not the whole pot).
+        setWinBanner({ handName, amount: delta });
       }
       // Start the winnings only once the last bets have landed in the pot (see
       // COLLECT_LANDED_MS): at 480ms they could still be sliding in.
@@ -304,7 +305,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         const toPlayerAnim = { animClass: bigWin ? 'chip-fly-pot-player chip-fly-slow' : 'chip-fly-pot-player', seatId: 'player', to: '[data-testid="chip-player"]' };
         const toOppAnim    = { animClass: 'chip-fly-pot-opp', seatId: 'opp', to: '[data-testid="chip-opp"]' };
         const flightId = Date.now() * 10;
-        setPotWinAnim(outcome === 'tie'
+        setPotWinAnim(outcome === 'split'
           ? [{ ...toPlayerAnim, id: flightId, amount: finalP - pChips }, { ...toOppAnim, id: flightId + 1, amount: finalO - oChips }]
           : [{ ...(toPlayer ? toPlayerAnim : toOppAnim), id: flightId, amount: currentPot }]);
 
@@ -313,7 +314,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           // Arc has landed — pay the winner and flash their stack
           setPlayerChips(finalP);
           setOppChips(finalO);
-          setChipFlash(outcome === 'tie' ? null : toPlayer ? 'win' : 'lose');
+          setChipFlash(outcome === 'split' ? null : toPlayer ? 'win' : 'lose');
 
           setTimeout(() => {
             if (!live()) return;
@@ -360,7 +361,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       setTimeout(() => {
         if (handIdRef.current !== handId) return;
         setIsAllInRunout(false);
-        finishHand(false, false, currentPot, pChips, oChips, allDec ?? decisions);
+        // The street's bets were swept above already: nothing left on the felt.
+        finishHand(false, false, currentPot, pChips, oChips, allDec ?? decisions, 0, 0);
       }, 550 + runStreets.length * 700);
       return;
     }
@@ -570,6 +572,43 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       return;
     }
 
+    // The button limped (completed the small blind): the big blind still has its
+    // option to check or raise before the flop. It's only a limp when the
+    // opponent hasn't acted yet this street (just posted the blind).
+    const bbOption = phase === 'preflop' && game.position === 'BTN' && action === 'call' && toCall > 0
+      && newP > 0 && newO > 0 && newPSB >= oppSB
+      && !getOpp().history.some(e => e.street === 'preflop' && e.id === 'opp' && e.action !== 'post');
+    if (bbOption) {
+      const oppAct = toOppAct(getOpp().act({
+        street: phase, board, pot: newPot, oppStack: newO, playerStack: newP,
+        oppStreetBet: oppSB, playerStreetBet: newPSB,
+      }));
+      if (oppAct.action === 'bet' && oppAct.amount > oppSB) {
+        // The big blind raises: the player answers it on the same street.
+        const extra   = Math.min(oppAct.amount - oppSB, newO);
+        const nextOSB = oppSB + extra;
+        const nextO   = newO - extra;
+        const nextPot = newPot + extra;
+        setIsOppThinking(true);
+        setOppAction(null);
+        setPlayerChips(newP);
+        setPlayerSB(newPSB);
+        setPot(newPot);
+        const handId = handIdRef.current;
+        setTimeout(() => {
+          if (handIdRef.current !== handId) return;
+          setIsOppThinking(false);
+          triggerOppBet(nextOSB); // full new total, like the other bets
+          setOppChips(nextO);
+          setPot(nextPot);
+          setOppSB(nextOSB);
+          setOppAction({ ...oppAct, amount: nextOSB });
+        }, 300);
+        return;
+      }
+      // The big blind checks its option: on to the flop, as before.
+    }
+
     if (isLast) {
       finishHand(false, false, newPot, newP, newO, newDec, newPSB);
     } else {
@@ -586,11 +625,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const newPot = pot + extra;
 
     getOpp().playerAction(phase, oppSB === 0 && playerSB === 0 ? 'bet' : 'raise', raiseTotal);
-    const resp      = getOpp().respond({
+    // An all-in opponent has nothing left to decide: they can't fold, their chips
+    // are in (the extra over their bet comes back below).
+    const oppAllIn  = oppChips <= 0;
+    const resp      = oppAllIn ? { action: 'call' } : getOpp().respond({
       street: phase, board, pot: newPot, oppStack: oppChips, playerStack: playerChips - extra,
       oppStreetBet: oppSB, playerStreetBet: raiseTotal,
     });
-    const oppFolded = resp.action === 'fold';
+    const oppFolded = !oppAllIn && resp.action === 'fold';
 
     // Hoist oppExtra so the triggerOppBet closure can capture it.
     let oppExtra = 0;
@@ -704,7 +746,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
       if (valid) handleAction(newToCall === 0 ? 'check' : 'call');
     } else if (pendingAction === 'raise') {
-      setShowRaiseMenu(true);
+      // Nothing to raise against an all-in opponent (raising is locked then).
+      if (oppChips > 0) setShowRaiseMenu(true);
     }
   }, [isOppThinking, preAction]); // eslint-disable-line react-hooks/exhaustive-deps
 

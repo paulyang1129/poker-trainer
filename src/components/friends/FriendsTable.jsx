@@ -7,9 +7,10 @@ import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import PreActionButtons from '../shared/PreActionButtons';
 import RebuyDialog from './RebuyDialog';
+import LeaveConfirm from '../shared/LeaveConfirm';
 import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
-import { HostSession, GuestSession } from './friendSession';
+import { HostSession, GuestSession, preActionMove, closeNeedsConfirm } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
 import {
   fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
@@ -163,7 +164,8 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     else s.send(m);
   };
 
-  const myHandLive = !!view?.hand && !view.hand.result && view.mySeat >= 0 && !!view.hand.players[view.mySeat] && !view.hand.players[view.mySeat].folded;
+  // dealtIn: the hand's record at your seat is yours (not whoever sat there before you).
+  const myHandLive = !!view?.hand?.dealtIn && !view.hand.result && !view.hand.players[view.mySeat].folded;
   useEffect(() => { onHandActiveChange?.(myHandLive); }, [myHandLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const copyCode = async () => {
@@ -333,6 +335,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   useEffect(() => { if (view.mySeat >= 0 || (sitSeat >= 0 && view.seats[sitSeat])) setSitSeat(-1); }, [view.mySeat, sitSeat >= 0 && !!view.seats[sitSeat]]); // eslint-disable-line react-hooks/exhaustive-deps
   // Host controls: null when closed, else the seat to open on (-1 = none).
   const [hostPanel, setHostPanel] = useState(null);
+  // The host's Close table asks first while it would end a game: a hand is
+  // being played, or other people are sitting at the table.
+  const [confirmClose, setConfirmClose] = useState(false);
   const h = view.hand;
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
@@ -344,9 +349,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     return -1;
   })();
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
-  const myPlayer = h && view.mySeat >= 0 ? h.players[view.mySeat] : null;
+  // Only your own record: a seat you took after the hand ended still holds the
+  // last player's (it mustn't count in your stats or show as your hand).
+  const myPlayer = h?.dealtIn ? h.players[view.mySeat] : null;
   const nameAt = (s) => view.seats[s]?.name || 'A player';
   const legal = view.legal;
+  const onLeaveClick = () => (closeNeedsConfirm(view, meta.isHost) ? setConfirmClose(true) : leave());
 
   // A finished hand you were dealt into adds to your profile stats, once: the
   // hand's key is kept for the tab so a reload on the result doesn't count it again.
@@ -373,12 +381,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     const queued = preAction;
     setPreAction(null);
     if (queued.key !== roundKey) return;
-    if (queued.id === 'fold') send({ t: 'act', action: { type: 'fold' } });
-    else if (queued.id === 'checkCall') {
-      // Dropped if it was a check and someone bet, or the call got bigger.
-      const ok = queued.callCost === 0 ? legal.toCall === 0 : legal.toCall <= queued.callCost;
-      if (ok) send({ t: 'act', action: { type: 'call' } });
-    } else if (queued.id === 'raise' && legal.canRaise) setRaising(true);
+    // preActionMove: a queued fold checks when checking is free; a queued call is
+    // dropped if the price went up; a queued raise opens the raise sheet.
+    const move = preActionMove(queued, legal);
+    if (move?.openRaise) setRaising(true);
+    else if (move) send({ t: 'act', action: { type: move.type } });
   }, [turnKey, !!legal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Out of chips: the add-chips pop-up opens once you're out of a hand ──
@@ -475,7 +482,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
           {copied === 'link' ? 'Link copied' : 'Invite link'}
         </button>
-        <button data-testid="friends-leave" onClick={leave} className={headerBtn}
+        <button data-testid="friends-leave" onClick={onLeaveClick} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
           {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
@@ -626,6 +633,17 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       )}
       {hostPanel != null && meta.isHost && (
         <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)} />
+      )}
+      {confirmClose && meta.isHost && (
+        <LeaveConfirm
+          title="Close this table?"
+          body={h && !h.result
+            ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby.'
+            : 'Everyone at the table goes back to the lobby and the table is gone.'}
+          confirmLabel="Close table"
+          onConfirm={() => { setConfirmClose(false); leave(); }}
+          onCancel={() => setConfirmClose(false)}
+        />
       )}
       {rebuyOpen && busted && (
         <RebuyDialog

@@ -40,7 +40,11 @@
  *     streets), tableBet, minRaise, toAct, runout (true while an all-in board
  *     is being dealt out street by street; toAct is -1 then),
  *     players: { [seat]: Player }, result }
- *   Player: { hole, folded, streetBet, invested, acted, lastAction }
+ *   Player: { playerId, hole, folded, streetBet, invested, acted, lastAction, facedBet }
+ *     playerId: who was dealt these cards (a freed seat can get a new player
+ *     while the result still shows; only the one dealt in sees the cards).
+ *     facedBet: the table bet right after this player's last own action this
+ *     street (null before they act): decides whether they may raise again.
  */
 
 import { buildSidePots, findPotWinners } from './sidePots.js';
@@ -128,7 +132,9 @@ export function fmtChips(n) { return Number(n || 0).toLocaleString('en-US'); }
 // gets the stack they left with instead, whatever they ask for.
 export function sitDown(state, seatIdx, { playerId, name, avatar, buyIn }) {
   if (!playerId) throw new TableError('Missing player.');
-  if (seatIdx < 0 || seatIdx >= state.seats.length) throw new TableError('No such seat.');
+  // A whole seat number only: 1.5 or NaN would write a seat the next copy drops,
+  // after the banked chips were already handed over (and so lost).
+  if (!Number.isInteger(seatIdx) || seatIdx < 0 || seatIdx >= state.seats.length) throw new TableError('No such seat.');
   if (state.seats[seatIdx]) throw new TableError('That seat is taken.');
   if (isBanned(state, playerId)) throw new TableError(REMOVED_MSG);
   if (seatOf(state, playerId) >= 0) throw new TableError('You already have a seat.');
@@ -172,10 +178,16 @@ export function standUp(state, playerId) {
 // deal them in again until they say they're back.
 export function setAway(state, playerId, away) {
   const seat = seatOf(state, playerId);
-  if (seat < 0 || state.seats[seat].away === away) return state;
+  if (seat < 0) return state;
+  const s = state.seats[seat];
+  // Coming back online after tapping Leave (the seat is still held because the
+  // hand is on) means they're back at the table: keep the seat.
+  const rejoined = !away && s.leaving && !s.bot;
+  if (s.away === away && !rejoined) return state;
   const next = clone(state);
   next.seats[seat].away = away;
   if (away) next.seats[seat].sittingOut = true;
+  if (rejoined) next.seats[seat].leaving = false;
   return next;
 }
 
@@ -193,10 +205,12 @@ export function sitOut(state, playerId) {
 export function comeBack(state, playerId) {
   const seat = seatOf(state, playerId);
   if (seat < 0) throw new TableError('You are not seated.');
-  if (!state.seats[seat].sittingOut && !state.seats[seat].away) return state;
+  if (!state.seats[seat].sittingOut && !state.seats[seat].away && !state.seats[seat].leaving) return state;
   const next = clone(state);
   next.seats[seat].sittingOut = false;
   next.seats[seat].away = false;
+  // Tapped Leave earlier in this hand, then came back: they keep the seat.
+  next.seats[seat].leaving = false;
   return next;
 }
 
@@ -395,7 +409,9 @@ export function startHand(state, rng = Math.random) {
   // Deal one card at a time, starting left of the button, like a real dealer.
   const order = [];
   for (let i = nextSeat(n, dealer, inHand), k = 0; k < live.length; k++, i = nextSeat(n, i, inHand)) order.push(i);
-  order.forEach(i => { players[i] = { hole: [], folded: false, streetBet: 0, invested: 0, acted: false, lastAction: null }; });
+  order.forEach(i => {
+    players[i] = { playerId: next.seats[i].playerId, hole: [], folded: false, streetBet: 0, invested: 0, acted: false, lastAction: null, facedBet: null };
+  });
   for (let r = 0; r < 2; r++) order.forEach(i => players[i].hole.push(deck.pop()));
   const board = [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()];
 
@@ -417,7 +433,10 @@ export function startHand(state, rng = Math.random) {
   };
   post(sb, next.settings.smallBlind, 'SB');
   post(bb, next.settings.bigBlind, 'BB');
-  next.hand.tableBet = Math.max(players[sb].streetBet, players[bb].streetBet);
+  // The price to come in is the full big blind even when the big blind is
+  // all-in for less (a short stack can't make the game cheaper for everyone
+  // else); chips beyond what the short blind can match come back via side pots.
+  next.hand.tableBet = Math.max(next.settings.bigBlind, players[sb].streetBet, players[bb].streetBet);
 
   // Preflop the seat after the big blind acts first (heads-up that's the button).
   next.hand.toAct = bb;
@@ -427,7 +446,8 @@ export function startHand(state, rng = Math.random) {
 // What the player to act may do. null when it isn't their turn.
 export function legalActions(state, seat) {
   const h = state.hand;
-  if (!h || h.result || h.toAct !== seat) return null;
+  // seat < 0: nobody's turn (toAct is -1 during a run-out and between hands).
+  if (!h || h.result || seat < 0 || h.toAct !== seat) return null;
   const p = h.players[seat];
   const chips = state.seats[seat].chips;
   const toCall = Math.min(chips, h.tableBet - p.streetBet);
@@ -436,7 +456,13 @@ export function legalActions(state, seat) {
   // Raising is possible when you have chips beyond the call and someone else could still respond.
   const others = Object.keys(h.players).map(Number)
     .filter(s => s !== seat && !h.players[s].folded && state.seats[s].chips > 0);
-  const canRaise = maxTarget > h.tableBet && others.length > 0;
+  // A player who has already acted this street may only raise again if what was
+  // added since their last action adds up to at least a full raise (TDA rule:
+  // an all-in for less than a full raise, or several short all-ins that together
+  // are less, doesn't reopen the betting). They can still call or fold. Someone
+  // who hasn't acted yet (facedBet null) keeps every option, e.g. the BB option.
+  const reopened = p.facedBet == null || h.tableBet - p.facedBet >= h.minRaise;
+  const canRaise = maxTarget > h.tableBet && others.length > 0 && reopened;
   return { toCall, canCheck: toCall === 0, canRaise, minTarget, maxTarget, betLabel: h.tableBet === 0 ? 'Bet' : 'Raise' };
 }
 
@@ -465,6 +491,8 @@ export function applyAction(state, seat, action, { forced = false } = {}) {
   const pay = (amt) => { s.chips -= amt; p.streetBet += amt; p.invested += amt; };
   const record = (label, amount = 0) => {
     p.acted = true;
+    // The bet this player has now answered (see legalActions: re-opening).
+    p.facedBet = h.tableBet;
     p.lastAction = amount ? `${label} ${fmtChips(amount)}` : label;
     h.log.push({ seat, street: h.street, action: label.toLowerCase(), amount, total: p.streetBet });
   };
@@ -494,7 +522,9 @@ export function applyAction(state, seat, action, { forced = false } = {}) {
     // A full raise sets the new minimum raise size; a short all-in doesn't.
     if (increment >= h.minRaise) h.minRaise = increment;
     h.tableBet = target;
-    // Everyone else still in with chips has to answer the new bet.
+    // Everyone else still in with chips has to answer the new bet. Whether they
+    // may raise again depends on facedBet (a short all-in leaves those who
+    // already acted only call or fold).
     Object.entries(h.players).forEach(([k, q]) => { if (Number(k) !== seat && !q.folded) q.acted = false; });
     record(s.chips === 0 ? 'All-in' : wasBet ? 'Bet' : 'Raise', target);
   } else {
@@ -512,8 +542,17 @@ function settleIfOver(state) {
   const live = Object.keys(h.players).map(Number).filter(s => !h.players[s].folded);
   if (live.length === 1) return awardUncontested(state, live[0]);
   if (h.runout) return state; // the board is already running out
-  if (roundClosed(state)) return endStreet(state);
+  if (roundClosed(state) || nobodyToRespond(state)) return endStreet(state);
   return state;
+}
+
+// At most one player still in has chips, and they've matched the bet: there is
+// nobody left to bet against, so giving them a turn would only run their clock.
+function nobodyToRespond(state) {
+  const h = state.hand;
+  const canBet = Object.keys(h.players).map(Number)
+    .filter(s => !h.players[s].folded && state.seats[s].chips > 0);
+  return canBet.length === 0 || (canBet.length === 1 && h.players[canBet[0]].streetBet >= h.tableBet);
 }
 
 function roundClosed(state) {
@@ -531,7 +570,7 @@ function advance(state, fromSeat) {
   const n = state.seats.length;
   const live = Object.keys(h.players).map(Number).filter(s => !h.players[s].folded);
   if (live.length === 1) return awardUncontested(state, live[0]);
-  if (roundClosed(state)) return endStreet(state);
+  if (roundClosed(state) || nobodyToRespond(state)) return endStreet(state);
   h.toAct = nextSeat(n, fromSeat, (i) => {
     const q = h.players[i];
     return !!q && !q.folded && state.seats[i].chips > 0 && (!q.acted || q.streetBet < h.tableBet);
@@ -542,7 +581,7 @@ function advance(state, fromSeat) {
 function endStreet(state) {
   const h = state.hand;
   const n = state.seats.length;
-  Object.values(h.players).forEach(q => { h.pot += q.streetBet; q.streetBet = 0; q.acted = false; });
+  Object.values(h.players).forEach(q => { h.pot += q.streetBet; q.streetBet = 0; q.acted = false; q.facedBet = null; });
   h.tableBet = 0;
   h.minRaise = state.settings.bigBlind;
   const live = Object.keys(h.players).map(Number).filter(s => !h.players[s].folded);
@@ -649,6 +688,11 @@ function showdown(state) {
 export function viewFor(state, playerId) {
   const mySeat = playerId ? seatOf(state, playerId) : -1;
   const h = state.hand;
+  // Dealt into this hand in the seat this viewer holds now. Someone who took a
+  // seat freed after the hand ended must not see (or count) the cards of the
+  // person who sat there before. Hands from before playerId was kept: by seat.
+  const dealtIn = !!h && mySeat >= 0 && !!h.players[mySeat]
+    && (h.players[mySeat].playerId == null || h.players[mySeat].playerId === playerId);
   const view = {
     settings: state.settings,
     seats: state.seats.map(s => s && {
@@ -676,13 +720,15 @@ export function viewFor(state, playerId) {
     const revealed = h.result?.shown?.[seat];
     players[seat] = {
       folded: q.folded, streetBet: q.streetBet, invested: q.invested, acted: q.acted, lastAction: q.lastAction,
-      hole: seat === mySeat ? q.hole : (revealed || null),
+      hole: seat === mySeat && dealtIn ? q.hole : (revealed || null),
     };
   });
   view.hand = {
     num: h.num, dealer: h.dealer, sb: h.sb, bb: h.bb, street: h.street,
     board: h.board.slice(0, h.shown), pot: h.pot, tableBet: h.tableBet, minRaise: h.minRaise,
     toAct: h.toAct, runout: !!h.runout, players, result: h.result,
+    // players[mySeat] is this viewer's own record only when this is true.
+    dealtIn,
     // Everyone's actions this hand (no cards): the same list every player watched play out.
     log: h.log || [],
     potTotal: h.pot + Object.values(h.players).reduce((t, q) => t + q.streetBet, 0),

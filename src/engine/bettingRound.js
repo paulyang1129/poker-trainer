@@ -63,8 +63,13 @@ export function openingPending(heroChips, heroFolded, bots) {
  *       { action: 'fold'|'check'|'call'|'raise', target?, ctx? }
  *       target = the bot's new TOTAL street bet for a raise.
  *   pot         — pot before this walk (passed to decide)
+ *   lastRaise   — size of the last full raise this street (a new street starts at
+ *                 one big blind). A raise must add at least this much to re-open
+ *                 the betting.
+ *   callOnly    — seats that may only call or fold: they already acted and the bet
+ *                 since went up by an all-in smaller than a full raise.
  *
- * returns { bots, tableBet, raiseCount, pending, potAdded, events, heroToAct }
+ * returns { bots, tableBet, raiseCount, pending, potAdded, events, heroToAct, lastRaise, callOnly }
  *   events: one per bot action, in order:
  *     { seat, botIdx, action: 'fold'|'check'|'call'|'bet'|'raise'|'all-in',
  *       amount (chips added), snapshot (bots after this action) }
@@ -78,6 +83,8 @@ export function runBotTurns(opts) {
   let raiseCount = opts.raiseCount ?? 0;
   let pot        = opts.pot ?? 0;
   let potAdded   = 0;
+  let lastRaise  = opts.lastRaise ?? 0;
+  const callOnly = new Set(opts.callOnly || []);
   const events   = [];
 
   let seat = ((startSeat % numSeats) + numSeats) % numSeats;
@@ -86,7 +93,7 @@ export function runBotTurns(opts) {
   for (let guard = 0; pending.size > 0 && guard < numSeats * 40; guard++) {
     if (seat === 0) {
       if (pending.has(0)) {
-        return { bots, tableBet, raiseCount, pending, potAdded, events, heroToAct: true };
+        return { bots, tableBet, raiseCount, pending, potAdded, events, heroToAct: true, lastRaise, callOnly };
       }
       seat = 1 % numSeats;
       continue;
@@ -110,7 +117,12 @@ export function runBotTurns(opts) {
     let target = already;
     if (action === 'raise') {
       target = Math.min(d.target ?? 0, already + bot.chips);
+      // A raise smaller than the last full raise is only allowed as an all-in:
+      // otherwise it goes up to the minimum legal raise.
+      if (target > tableBet && target - tableBet < lastRaise) target = Math.min(tableBet + lastRaise, already + bot.chips);
       if (raiseCount >= raiseCap || target <= tableBet) action = toCall > 0 ? 'call' : 'check';
+      // A short all-in raised the bet after this seat acted: it can call, not raise.
+      else if (callOnly.has(seat)) action = toCall > 0 ? 'call' : 'check';
     }
 
     let added = 0;
@@ -124,11 +136,18 @@ export function runBotTurns(opts) {
       added = target - already;
       label = tableBet === 0 ? 'bet' : 'raise';
       bots[botIdx] = { ...bot, chips: bot.chips - added, streetBet: target, ...(d.ctx ? { ctx: d.ctx } : {}) };
+      // A full raise (at least the last raise size) re-opens the betting for
+      // everyone. A smaller all-in only asks the others to call the extra: seats
+      // that already acted may call or fold but not raise again (TDA / standard
+      // no-limit rule); seats still waiting to act keep every option.
+      const full = target - tableBet >= lastRaise;
+      if (full) { lastRaise = target - tableBet; callOnly.clear(); }
       tableBet = target;
       raiseCount++;
-      // A bet or raise reopens the action for every other live seat with chips.
-      if (heroCanAct) pending.add(0);
-      bots.forEach((b, i) => { if (i !== botIdx && !b.folded && b.chips > 0) pending.add(i + 1); });
+      callOnly.delete(seat);
+      const reopen = (s) => { if (!full && !pending.has(s)) callOnly.add(s); pending.add(s); };
+      if (heroCanAct) reopen(0);
+      bots.forEach((b, i) => { if (i !== botIdx && !b.folded && b.chips > 0) reopen(i + 1); });
     }
     if (added > 0 && bots[botIdx].chips === 0) label = 'all-in';
 
@@ -138,5 +157,58 @@ export function runBotTurns(opts) {
     seat = (seat + 1) % numSeats;
   }
 
-  return { bots, tableBet, raiseCount, pending, potAdded, events, heroToAct: false };
+  return { bots, tableBet, raiseCount, pending, potAdded, events, heroToAct: false, lastRaise, callOnly };
+}
+
+/**
+ * Where an all-in from the player leaves the betting.
+ *   raiseTo     — the player's new total street bet
+ *   tableBet    — the bet before it
+ *   lastRaise   — the last full raise size this street
+ *   pending     — seats that still owed an action before the player acted
+ *   liveSeats   — bot seats that are live with chips
+ *   callOnly    — seats already limited to calling
+ * A full raise re-opens every live seat; a short all-in makes the seats that
+ * already acted call-only.
+ */
+export function afterHeroRaise({ raiseTo, tableBet, lastRaise, pending, liveSeats, callOnly = [] }) {
+  const full = raiseTo - tableBet >= lastRaise;
+  const nextCallOnly = new Set(full ? [] : callOnly);
+  liveSeats.forEach(s => { if (!full && !pending.has(s)) nextCallOnly.add(s); });
+  return { lastRaise: full ? raiseTo - tableBet : lastRaise, callOnly: nextCallOnly, pending: new Set(liveSeats) };
+}
+
+/**
+ * The uncalled part of the highest bet once a betting round is over: whatever the
+ * top bettor put in above the next-highest bet (folded players count, since their
+ * chips stay in). Returns { seat, amount } or null.
+ */
+export function uncalledTopBet(bets) {
+  let top = -1, second = 0, seat = -1;
+  bets.forEach((b, s) => {
+    const v = b || 0;
+    if (v > top) { second = Math.max(second, top); top = v; seat = s; }
+    else if (v > second) second = v;
+  });
+  const amount = top - second;
+  return amount > 0 ? { seat, amount } : null;
+}
+
+/**
+ * The next hand's dealer seat when seats may have emptied (a bot busted).
+ *   prevIds       — seat ids of the hand just played, in seat order ('player', bot ids…)
+ *   prevDealerIdx — the dealer's seat index in prevIds
+ *   newIds        — seat ids for the new hand (same order, busted seats gone)
+ * The button moves to the next seat clockwise from the last dealer that is still
+ * at the table, so nobody skips a blind or gets the button twice because the
+ * seat numbers shrank. With no previous hand the player has the button (seat 0).
+ */
+export function nextDealerSeat(prevIds, prevDealerIdx, newIds) {
+  if (!prevIds || prevIds.length === 0 || prevDealerIdx == null) return 0;
+  for (let step = 1; step <= prevIds.length; step++) {
+    const id = prevIds[(prevDealerIdx + step) % prevIds.length];
+    const at = newIds.indexOf(id);
+    if (at >= 0) return at;
+  }
+  return 0;
 }
