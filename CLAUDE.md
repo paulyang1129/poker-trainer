@@ -134,6 +134,7 @@ src/
 │   ├── sitAndGo.js         # Sit & Go rules: blind schedule, entries, prizes, finishing places
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
+│   ├── spotHistory.js      # A dealt situation's action so far, street by street (for "How the hand got here")
 │   ├── cloudSave.js        # Cloud save rules: synced keys, snapshots, which save wins when a device links
 │   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
 │   ├── leakFinder.js       # Leak finder: spot grades + drill stats + profile stats → ranked leaks and the spots that practise them
@@ -221,10 +222,18 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   depth. A deal picks the depth first, then a variant. `oppStackBB` lets the two stacks differ.
 - The start screen has a stack filter (Any / Short ≤ 25 BB / Deep 100+ BB, saved pref `poker-trainer-situation-stack`);
   the banner and the review show a `StackBadge` with the depth. Raising is locked while the opponent is all in.
+- A mid-hand spot (anything after the blinds in its `script`) shows "How the hand got here" (`SpotHistory.jsx`, built by
+  `engine/spotHistory.js` from the same script as the table): one row per street with the board cards that came, the pot at
+  the street's start and every action with positions and sizes in big blinds ("Big blind 3-bets to 9 BB", "Button bets
+  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (below 860px tall it stays folded away
+  and a "How it got here" pill beside the stack badge opens it, so it takes no line) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
+  dealt pot, stacks and board for every variant.
+- When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
+  their hand ("Opponent's hand · after your fold").
 - e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.
-- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Done with situations".
+- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Customize situations" (back to the picker).
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).

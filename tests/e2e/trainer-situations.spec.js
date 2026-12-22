@@ -11,10 +11,13 @@
  * TS-02 facing a flop c-bet with nothing: pot, stacks, bet and banner set up; fold is graded right
  * TS-03 facing a check-raise: the call amount is the raise minus your bet
  * TS-04 river value bet missed: checking is graded a mistake, best play shows the bet size
- * TS-05 Done with situations goes back to the picker; the Trainer deals situations only (no regular hand)
+ * TS-05 Customize situations goes back to the picker; the Trainer deals situations only (no regular hand)
  * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
  * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
  * TS-08 a saved group / stack filter from an older version falls back to Mix / Any and Deal Hand still deals
+ * TS-09 a mid-hand spot shows how the hand got here: every street's action, sizes in BB and the board; the review repeats it
+ * TS-10 an unopened spot has no history box; a tall screen shows the history without a tap
+ * TS-11 once the hand is over the opponent's cards show, after a fold too (on the table and in the review)
  */
 import { test, expect } from '@playwright/test';
 
@@ -111,6 +114,7 @@ test('TS-05 · situations only: done goes back to the picker, and Deal Hand deal
   await main(page).locator('button', { hasText: 'Fold' }).click();
   await expect(page.locator('[data-testid="spot-review"]')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('Mistake');
+  await expect(page.locator('[data-testid="situations-done"]')).toHaveText('Customize situations');
   await page.locator('[data-testid="situations-done"]').click();
 
   await expect(page.getByText('Practice Situations')).toBeVisible();
@@ -175,4 +179,70 @@ test('TS-08 · an unknown saved group or stack filter falls back to Mix and Any'
   await expect(page.locator('[data-testid="situation-stack-any"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-testid="deal-situation"]').click();
   await expect(page.locator('[data-testid="situation-banner"]')).toBeVisible();
+});
+
+test('TS-09 · a mid-hand spot shows how the hand got here, street by street', async ({ page }) => {
+  await open(page, 'rv-bluff-catch#0');
+  await page.locator('[data-testid="deal-situation"]').click();
+  const hist = page.locator('[data-testid="situation-banner"] [data-testid="spot-history"]');
+  // 1280x720 is a short screen: the box stays folded until the pill beside the stack badge is tapped.
+  await expect(hist).toBeHidden();
+  await page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]').click();
+  await expect(hist).toBeVisible();
+  const streets = hist.locator('[data-testid="spot-history-street"]');
+  await expect(streets).toHaveCount(4);
+  await expect(streets.nth(0)).toContainText('Button opens to 2.5 BB');
+  await expect(streets.nth(0)).toContainText('You call 2.5 BB (1.5 more)');
+  await expect(streets.nth(1)).toContainText('pot 5 BB');
+  await expect(streets.nth(1).locator('[data-testid="spot-history-card"]')).toHaveCount(3);
+  await expect(streets.nth(2)).toContainText('Button bets 5.6 BB (⅔ pot)');
+  await expect(streets.nth(2).locator('[data-testid="spot-history-card"]')).toHaveCount(1);
+  await expect(streets.nth(3)).toContainText('pot 19.6 BB');
+  await expect(streets.nth(3)).toContainText('Button bets 14.7 BB (¾ pot)');
+  // It ends on the table as dealt: 34,300 in the pot, 14,700 to call.
+  await expect(hist.locator('[data-testid="spot-history-now"]')).toHaveText('Your decision: pot 34.3 BB, 14.7 BB to call');
+  const st = await page.evaluate(() => window.__TRAINER_STATE__);
+  expect(st.pot).toBe(34_300);
+  await expect(main(page).locator('button', { hasText: 'Call' })).toContainText('$14,700');
+
+  // The board cards in the history are the ones on the table.
+  const histCards = await hist.locator('[data-testid="spot-history-card"]').allInnerTexts();
+  expect(histCards).toHaveLength(5);
+
+  await main(page).locator('button', { hasText: 'Fold' }).click();
+  const review = page.locator('[data-testid="spot-review"]');
+  await expect(review).toBeVisible({ timeout: 10_000 });
+  // The review shows the whole history without a tap.
+  await expect(review.locator('[data-testid="spot-history-street"]')).toHaveCount(4);
+  await expect(review.locator('[data-testid="spot-history-street"]').nth(3)).toBeVisible();
+});
+
+test('TS-10 · no history box for an unopened spot; a tall screen shows it without a tap', async ({ page }) => {
+  await open(page, 'pf-btn-open#0');
+  await page.locator('[data-testid="deal-situation"]').click();
+  await expect(page.locator('[data-testid="situation-banner"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history"]')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 420, height: 900 });
+  await open(page, 'pf-face-3bet#0');
+  await page.locator('[data-testid="deal-situation"]').click();
+  const hist = page.locator('[data-testid="spot-history"]');
+  await expect(hist.locator('[data-testid="spot-history-street"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history-toggle"]')).toBeHidden();
+  await expect(hist).toContainText('You open to 2.5 BB');
+  await expect(hist).toContainText('Big blind 3-bets to 9 BB');
+  await expect(hist.locator('[data-testid="spot-history-now"]')).toHaveText('Your decision: pot 11.5 BB, 6.5 BB to call');
+});
+
+test('TS-11 · after a fold the opponent\'s cards show, on the table and in the review', async ({ page }) => {
+  await open(page, 'fl-face-cbet-draw#3');
+  await page.locator('[data-testid="deal-situation"]').click();
+  const oppSeat = page.locator('[data-testid="opp-seat"]');
+  await expect(oppSeat.locator('[data-face-up="true"]')).toHaveCount(0);
+  await main(page).locator('button', { hasText: 'Fold' }).click();
+  const oppHand = page.locator('[data-testid="opp-hand"]');
+  await expect(oppHand).toBeVisible({ timeout: 10_000 });
+  await expect(oppHand).toContainText('after your fold');
+  // Their two cards, face up, then the flop that was out when you folded.
+  await expect(oppHand.locator('[data-face-up="true"]')).toHaveCount(5);
 });

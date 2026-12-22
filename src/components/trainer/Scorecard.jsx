@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import StackBadge from './StackBadge';
+import SpotHistory from './SpotHistory';
 import DecisionAdvice from '../shared/DecisionAdvice';
 import Card from '../shared/Card';
 import { evaluateBestHand } from '../../engine/handEvaluator';
@@ -35,7 +36,7 @@ function fmtEV(evDelta) {
   return evDelta > 0 ? `+${evDelta.toFixed(1)}bb` : `${evDelta.toFixed(1)}bb`;
 }
 
-// spot: for a practice situation, { title, group, story, result, leak? }; its first decision
+// spot: for a practice situation, { title, group, story, history?, result, leak? }; its first decision
 // (the key one) shows in "The spot" card at the top. onDone: back to the start screen.
 export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain, spot = null, onDone = null }) {
   const [oppRevealed, setOppRevealed] = useState(false);
@@ -67,6 +68,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             <p className="text-white font-bold text-lg leading-tight mt-0.5">{spot.title}</p>
             {spot.depth && <StackBadge depth={spot.depth} className="mt-1" />}
             <p className="text-xs text-gray-400 mt-1 leading-snug">{spot.story}</p>
+            {spot.history && <SpotHistory log={spot.history} alwaysOpen className="mt-2" />}
           </div>
           {key && (
             <>
@@ -112,10 +114,13 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
         </div>
       )}
 
-      {/* Opponent's revealed cards — only at an actual showdown (win/lose/split), never on a fold */}
-      {oppHoleCards && (handOutcome === 'win' || handOutcome === 'lose' || handOutcome === 'split') && (
-        <div className="bg-white/5 rounded-xl p-4">
-          <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">Opponent's hand</p>
+      {/* The opponent's cards once the hand is over: at a showdown, and after a fold too,
+          so you see what you were up against. */}
+      {oppHoleCards && handOutcome && (
+        <div data-testid="opp-hand" className="bg-white/5 rounded-xl p-4">
+          <p className="text-xs text-gray-500 uppercase tracking-widest mb-3">
+            Opponent's hand{handOutcome === 'player-folded' ? ' · after your fold' : handOutcome === 'opp-folded' ? ' · after their fold' : ''}
+          </p>
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               {oppBest && (
@@ -272,7 +277,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           onClick={onDone}
           className="w-full text-xs text-gray-400 hover:text-white py-1 underline underline-offset-2"
         >
-          Done with situations
+          Customize situations
         </button>
       )}
       </div>
