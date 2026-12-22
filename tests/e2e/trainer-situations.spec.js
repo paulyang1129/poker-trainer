@@ -11,7 +11,7 @@
  * TS-02 facing a flop c-bet with nothing: pot, stacks, bet and banner set up; fold is graded right
  * TS-03 facing a check-raise: the call amount is the raise minus your bet
  * TS-04 river value bet missed: checking is graded a mistake, best play shows the bet size
- * TS-05 Done with situations goes back to the picker; the Trainer deals situations only (no regular hand)
+ * TS-05 Customize situations goes back to the picker; the Trainer deals situations only (no regular hand)
  * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
  * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
  * TS-08 a saved group / stack filter from an older version falls back to Mix / Any and Deal Hand still deals
@@ -114,6 +114,7 @@ test('TS-05 · situations only: done goes back to the picker, and Deal Hand deal
   await main(page).locator('button', { hasText: 'Fold' }).click();
   await expect(page.locator('[data-testid="spot-review"]')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('Mistake');
+  await expect(page.locator('[data-testid="situations-done"]')).toHaveText('Customize situations');
   await page.locator('[data-testid="situations-done"]').click();
 
   await expect(page.getByText('Practice Situations')).toBeVisible();

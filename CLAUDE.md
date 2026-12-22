@@ -232,6 +232,6 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.
-- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Done with situations".
+- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Customize situations" (back to the picker).
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).
