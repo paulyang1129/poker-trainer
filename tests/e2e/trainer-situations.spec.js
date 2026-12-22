@@ -12,6 +12,8 @@
  * TS-03 facing a check-raise: the call amount is the raise minus your bet
  * TS-04 river value bet missed: checking is graded a mistake, best play shows the bet size
  * TS-05 Done with situations goes back to the picker; the Trainer deals situations only (no regular hand)
+ * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
+ * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
  */
 import { test, expect } from '@playwright/test';
 
@@ -118,4 +120,44 @@ test('TS-05 · situations only: done goes back to the picker, and Deal Hand deal
   const st = await page.evaluate(() => window.__TRAINER_STATE__);
   expect(st.drill).toBe('pf-btn-open');
   expect(st.playerChips + st.oppChips + st.pot).toBe(200_000);
+});
+
+test('TS-06 · stack depth: a 10 BB shove shows the depth, locks raising, and calling is right', async ({ page }) => {
+  await open(page, 'pf-call-shove#0');
+  await page.locator('[data-testid="deal-situation"]').click();
+  const banner = page.locator('[data-testid="situation-banner"]');
+  await expect(banner).toContainText('Facing an all-in');
+  await expect(banner.locator('[data-testid="stack-badge"]')).toContainText('10 BB stacks');
+  await expect(banner.locator('[data-testid="stack-badge"]')).toHaveAttribute('data-band', 'short');
+  const st = await page.evaluate(() => window.__TRAINER_STATE__);
+  expect(st.oppChips).toBe(0);
+  expect(st.playerChips).toBe(9_000);
+  expect(st.pot).toBe(11_000);
+  await expect(main(page).locator('[data-testid="action-raise"]')).toBeDisabled();
+  await expect(main(page).locator('button', { hasText: 'Call' })).toContainText('$9,000');
+
+  await main(page).locator('button', { hasText: 'Call' }).click();
+  const review = page.locator('[data-testid="spot-review"]');
+  await expect(review).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('GTO / Optimal');
+  await expect(review.locator('[data-testid="stack-badge"]')).toContainText('10 BB stacks');
+  // Both all in preflop: the board ran out and the review shows all five cards.
+  expect((await page.evaluate(() => window.__TRAINER_STATE__)).handEndPhase).toBe('river');
+});
+
+test('TS-07 · the same hand at 25 BB against a tight shove is a fold; the stack filter is kept', async ({ page }) => {
+  // Variant 4 is king-seven at 25 big blinds.
+  await open(page, 'pf-call-shove#4');
+  await page.locator('[data-testid="situation-stack-short"]').click();
+  await expect(page.locator('[data-testid="situation-stack-short"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-testid="situation-list"]')).toContainText('Facing an all-in (10/25 BB)');
+  await expect(page.locator('[data-testid="situation-list"]')).not.toContainText('Value bet or check back?');
+  expect(await page.evaluate(() => localStorage.getItem('poker-trainer-situation-stack'))).toBe('short');
+
+  await page.locator('[data-testid="deal-situation"]').click();
+  await expect(page.locator('[data-testid="situation-banner"] [data-testid="stack-badge"]')).toContainText('25 BB stacks');
+  await main(page).locator('button', { hasText: 'Call' }).click();
+  await expect(page.locator('[data-testid="spot-review"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('Mistake');
+  await expect(page.locator('[data-testid="advice-why"]').first()).toContainText('10-big-blind shove');
 });

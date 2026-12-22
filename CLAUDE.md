@@ -32,11 +32,11 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 set-up spots: Mix / Preflop / Flop / Turn / River), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level (100K, 500K, 2M, 10M, 50M); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
-| Chip shop | Header + Chips opens the chip shop (`components/shop/ChipShop.jsx`, rules in `engine/chipShop.js`): free play-money packages, one per lower level's buy-in (100K every hour, 500K every 4 hours, 2M every day; claim times saved by `platform/storage.js`), a free refill to 1M whenever the bank is below it, and a chip-code box. A valid code opens an amount box that adds any amount up to 1T. The code is checked against a salted PBKDF2 hash in `platform/chipCode.js` (the code itself is not in the repo); tests swap in their own with the `chipCode` test override. No real payments anywhere |
+| Chip shop | Header + Chips opens the chip shop (`components/shop/ChipShop.jsx`, rules in `engine/chipShop.js`): free play-money packages, one per lower level's buy-in (100K every hour, 500K every 4 hours, 2M every day; claim times saved by `platform/storage.js`) and a chip-code box. No free refill: a busted bank waits for the next package. A valid code opens an amount box that adds any amount up to 1T. The code is checked against a salted PBKDF2 hash in `platform/chipCode.js` (the code itself is not in the repo); tests swap in their own with the `chipCode` test override. No real payments anywhere |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -193,6 +193,14 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 ### Practice situations (Trainer)
 - Templates live in `engine/situations.js`: each has a group, story, hero position, stack depth, the action so far
   (`script`, in big blinds), an opponent range and variants (hero cards, board, best play, size, why).
+- Stack depth is part of the spot: a template can list `otherDepths` (the same spot at 3–200 big blinds, each with its own
+  story, script, range and variants), so the same hand can have a different answer short and deep (king-seven calls a
+  10 BB shove but folds to a tight 25 BB one). Templates are normalized at load: `depths` lists every depth, `variants`
+  is one flat list with the template's own variants first (each has `depth`), `spotOf(sit, v)` gives the spot at that
+  depth. A deal picks the depth first, then a variant. `oppStackBB` lets the two stacks differ.
+- The start screen has a stack filter (Any / Short ≤ 25 BB / Deep 100+ BB, saved pref `poker-trainer-situation-stack`);
+  the banner and the review show a `StackBadge` with the depth. Raising is locked while the opponent is all in.
+- e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.

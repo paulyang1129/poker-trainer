@@ -22,8 +22,9 @@ import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref } from '../../platform/storage';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
-  gradeSituationDecision, bbText,
+  gradeSituationDecision, bbText, depthInfo,
 } from '../../engine/situations.js';
+import StackBadge from './StackBadge';
 import { testOverrides } from '../../engine/testOverrides.js';
 import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
@@ -79,6 +80,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const recentSpotsRef              = useRef([]);
   const [drillGroup, setDrillGroup] = useState(() => loadPref('poker-trainer-situation-group', 'mix'));
   const [drillStats, setDrillStats] = useState(() => loadDrillStats());
+  // Stack depth filter for the situations: 'any' | 'short' | 'deep' (STACK_FILTERS).
+  const [drillStack, setDrillStack] = useState(() => loadPref('poker-trainer-situation-stack', 'any'));
   const getOpp = () => (drillRef.current
     ? drillOppRef.current
     : (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND })));
@@ -131,6 +134,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       position: game?.position ?? null,
       // Situations have their own stacks: chips are conserved within one hand.
       drill: drill?.situation.id ?? null, hand: handIdRef.current,
+      handEndPhase,
     };
   });
 
@@ -205,7 +209,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setOppBetAnim(null);
     setPlayerBetAnim(null);
     setOppBetPending(false);
-    setHandEndPhase(phase);
+    // A fold ends the hand on the street it happened. A showdown uses the whole
+    // board: after an all-in run-out this closure still holds the street the
+    // chips went in on, so `phase` here would cut the review's board short.
+    setHandEndPhase(playerFolded || oppFolded ? phase : 'river');
     let outcome, finalP = pChips, finalO = oChips;
 
     if (playerFolded) {
@@ -394,10 +401,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // set up from the spot, and the hand plays on from the player's decision.
   const dealSituationHand = () => {
     if (STREETS.includes(phase)) return;
-    const ov = testOverrides().trainerSituation; // 'spot-id' or 'spot-id#variant'
-    const [ovId, ovVariant] = ov ? String(ov).split('#') : [];
-    const sit = SITUATION_BY_ID[ovId] ?? pickSituation(drillGroup, recentSpotsRef.current);
-    const d = dealSituation(sit, { variantIndex: ovVariant !== undefined ? Number(ovVariant) : undefined });
+    // Test override: 'spot-id', 'spot-id#variant' or 'spot-id@depthBB'.
+    const ov = testOverrides().trainerSituation;
+    const [ovSpot, ovVariant] = ov ? String(ov).split('#') : [];
+    const [ovId, ovDepth] = ovSpot ? ovSpot.split('@') : [];
+    const sit = SITUATION_BY_ID[ovId] ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack);
+    const d = dealSituation(sit, {
+      variantIndex: ovVariant !== undefined ? Number(ovVariant) : undefined,
+      depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
+      stack: drillStack,
+    });
     if (!d) return;
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
@@ -409,7 +422,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       oppPosted: heroBTN ? BIG_BLIND : SMALL_BLIND, playerPosted: heroBTN ? SMALL_BLIND : BIG_BLIND });
     opp.setHistory(d.history);
     drillOppRef.current = opp;
-    oppStackRef.current = d.stackStart;
+    oppStackRef.current = d.oppStackStart ?? d.stackStart;
     drillRef.current = d;
     setDrill(d);
 
@@ -455,6 +468,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   };
 
   const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
+  const chooseStack = (st) => { setDrillStack(st); savePref('poker-trainer-situation-stack', st); };
 
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
@@ -699,7 +713,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             </p>
           </div>
 
-          <SituationPicker group={drillGroup} onGroup={chooseGroup} stats={drillStats} />
+          <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack} stats={drillStats} />
 
           <button
             data-testid="deal-situation"
@@ -741,6 +755,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             title: drill.situation.title,
             group: SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label,
             story: drill.situation.story,
+            depth: depthInfo(drill),
             result: bbText(chipDelta),
           } : null}
           onDone={drill ? finishSituations : null}
@@ -764,13 +779,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
   shownPotRef.current = potOnTable;
 
-  // A practice situation's name and story, above the table (beside it on a phone
-  // held sideways). Your position shows beside your name.
+  // A practice situation's name, stack depth and story, above the table (beside
+  // it on a phone held sideways). Your position shows beside your name.
   const banner = drill ? (
     <div data-testid="situation-banner" className="min-w-0 text-left px-1">
-      <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
-        {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
+          {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
+        </p>
+        <StackBadge depth={depthInfo(drill)} />
+      </div>
       {/* On short screens the story keeps to one line (index.css); a tap shows it all. */}
       <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
         className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
@@ -927,6 +945,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           disabled={!!handOutcome || showingOutcome || isOppThinking}
           toCall={toCall}
           chipsIn={playerSB}
+          raiseLocked={oppChips <= 0}
         />
         {isOppThinking && !showingOutcome && (
           <PreActionButtons

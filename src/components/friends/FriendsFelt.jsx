@@ -25,7 +25,7 @@ import { fmt } from '../../engine/constants';
 // fit around it without touching; when the screen is short, shorter seats let it
 // come down to 220. Everything on the felt moves with the height (feltSpots) so
 // the board and pot stay in the middle.
-export const FRIEND_FELT_HS = [280, 260, 240, 220];
+export const FRIEND_FELT_HS = [280, 260, 240, 220, 200];
 export const FRIEND_FELT_H = FRIEND_FELT_HS[0];
 function feltSpots(tableH) {
   const shift = (tableH - 220) / 2;

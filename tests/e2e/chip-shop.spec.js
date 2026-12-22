@@ -5,7 +5,7 @@
  *        the package then waits, and the Bots setup screen opens Regulars.
  * CS-02: a wrong code shows an error; the right code (a test code, swapped in
  *        with the chipCode override) opens an amount box that adds any amount.
- * CS-03: below 1M the shop offers a free refill back to 1M.
+ * CS-03: a busted bank gets no free refill: only packages and codes add chips.
  */
 import { test, expect } from '@playwright/test';
 
@@ -28,7 +28,7 @@ async function open(page, bank) {
     window.__POKER_TEST_OVERRIDES__ = { defaultBuyInBB: 100, chipCode: code };
   }, { bank, code: TEST_CODE });
   await page.goto('/');
-  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByTestId('add-chips')).toBeVisible({ timeout: 8_000 });
   await page.getByTestId('add-chips').click();
   await expect(page.getByTestId('chip-shop')).toBeVisible();
 }
@@ -75,9 +75,11 @@ test('CS-02 · a wrong code is refused; the right code adds any amount', async (
   await expect(page.getByTestId('level-pros')).toBeEnabled();
 });
 
-test('CS-03 · below 1M the shop refills the bank to 1M for free', async ({ page }) => {
-  await open(page, 250_000);
-  await page.getByTestId('chip-shop-refill').click();
-  await expect(page.getByTestId('chip-shop-bank')).toHaveText('1,000,000');
+test('CS-03 · a low bank gets no free refill', async ({ page }) => {
+  await open(page, 0);
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('0');
   await expect(page.getByTestId('chip-shop-refill')).toHaveCount(0);
+  await expect(page.getByTestId('chip-shop')).not.toContainText('Refill');
+  await page.getByTestId('chip-package-beginner-claim').click();
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('100,000');
 });

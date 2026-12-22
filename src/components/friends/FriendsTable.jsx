@@ -430,7 +430,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   if (!h?.result && view.mySeat < 0) status = `Pick an open seat to play. ${status}`;
   else if (me?.sittingOut && !legal && !h?.result) status = `You're sitting out. ${status}`;
 
-  const headerBtn = 'text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border';
+  const headerBtn = 'header-btn text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap';
   const won = h?.result && h.result.winners.some(w => w.seat === view.mySeat && w.amount > 0);
   const maxOppTotal = h ? Math.max(0, ...Object.entries(h.players)
     .filter(([k, q]) => Number(k) !== view.mySeat && !q.folded && (view.seats[k]?.chips ?? 0) > 0)
@@ -475,9 +475,25 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           Reconnecting… Friends can't join or see your moves until you're back online.
         </p>
       )}
-      <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16, lineHeight: '16px' }}>
-        {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
-      </p>
+      {/* The street, with the sit-out and pause links beside it (here and not
+          under the action buttons, so the table keeps its room on a phone). */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1" style={{ minHeight: 16 }}>
+        <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16, lineHeight: '16px' }}>
+          {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
+        </p>
+        <div className="flex gap-3 ml-auto">
+          {me && !me.sittingOut && me.chips > 0 && (
+            <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
+              {h && !h.result && myPlayer ? 'Sit out after this hand' : 'Sit out'}
+            </button>
+          )}
+          {meta.isHost && meta.running && h && !h.result && (
+            <button data-testid="friends-pause" onClick={pause} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
+              Pause after this hand
+            </button>
+          )}
+        </div>
+      </div>
     </>
   );
   // Bottom action bar, as on the Bots table
@@ -581,18 +597,6 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             <span className="text-xs" style={{ color: '#9ca3af' }}>You’re dealt in from the next hand after you tap I’m back.</span>
           </div>
         ))}
-        <div className="flex justify-center gap-4">
-          {me && !me.sittingOut && me.chips > 0 && (
-            <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-xs underline" style={{ color: '#9ca3af' }}>
-              {h && !h.result && myPlayer ? 'Sit out after this hand' : 'Sit out'}
-            </button>
-          )}
-          {meta.isHost && meta.running && h && !h.result && (
-            <button data-testid="friends-pause" onClick={pause} className="text-xs underline" style={{ color: '#9ca3af' }}>
-              Pause after this hand
-            </button>
-          )}
-        </div>
       </div>
   );
 

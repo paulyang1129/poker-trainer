@@ -513,3 +513,8 @@ body {
   .situation-story:not(.open) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .street-label { display: none; }
 }
+
+/* Sideways: the table bar's three buttons share the column, so they slim down. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .table-side .header-btn { padding-left: 6px; padding-right: 6px; font-size: 11px; }
+}

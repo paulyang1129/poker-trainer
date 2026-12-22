@@ -1,10 +1,10 @@
-// The chip shop sheet behind the header's + Chips button: a free refill to 1M,
-// three free play-money packages that come back after a wait, and a box for a
+// The chip shop sheet behind the header's + Chips button: three free
+// play-money packages that come back after a wait, and a box for a
 // chip code. Nothing here costs money. Rules live in engine/chipShop.js, the
 // code check in platform/chipCode.js; this file only draws them.
 import { useEffect, useState } from 'react';
 import {
-  CHIP_PACKAGES, REFILL_TO, MAX_CODE_GRANT, nextClaimAt, refillAmount, fmtWait, shortAmount,
+  CHIP_PACKAGES, MAX_CODE_GRANT, nextClaimAt, fmtWait, shortAmount,
 } from '../../engine/chipShop';
 import { checkChipCode } from '../../platform/chipCode';
 
@@ -17,7 +17,7 @@ function ChipDot({ chip }) {
   );
 }
 
-export default function ChipShop({ bank, claims, onClaim, onRefill, onCodeGrant, onClose }) {
+export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -50,8 +50,6 @@ export default function ChipShop({ bank, claims, onClaim, onRefill, onCodeGrant,
     setAmountText('');
   };
 
-  const refill = refillAmount(bank);
-
   return (
     <div data-testid="chip-shop" role="dialog" aria-modal="true" aria-label="Chip shop"
       className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center px-3 pb-3 sm:pb-0"
@@ -72,13 +70,6 @@ export default function ChipShop({ bank, claims, onClaim, onRefill, onCodeGrant,
           </button>
         </div>
 
-        {refill > 0 && (
-          <button data-testid="chip-shop-refill" onClick={onRefill}
-            className="w-full rounded-xl py-2.5 text-xs font-bold"
-            style={{ color: '#fff', background: '#15803d' }}>
-            Refill to {shortAmount(REFILL_TO)} (+{refill.toLocaleString()})
-          </button>
-        )}
 
         <div className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Packages</p>

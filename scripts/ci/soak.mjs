@@ -115,10 +115,14 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
         games++;
         if (games > 12) break;
         await page.locator('button', { hasText: 'Play Again' }).click({ timeout: 5000 });
-        // Top the bank back up to 1M through the chip shop (+ Chips opens it).
-        await page.getByTestId('add-chips').click({ timeout: 2000 }).catch(() => {});
-        await page.getByTestId('chip-shop-refill').click({ timeout: 2000 }).catch(() => {});
-        await page.getByTestId('chip-shop-close').click({ timeout: 2000 }).catch(() => {});
+        // The shop has no free refill, so put the bank back to at least 1M directly
+        // (same saved key and event as platform/storage.js saveBotChips).
+        await page.evaluate(() => {
+          const key = 'poker-trainer-botpractice-chips';
+          const player = Math.max(JSON.parse(localStorage.getItem(key) || '{}').player ?? 0, 1_000_000);
+          localStorage.setItem(key, JSON.stringify({ player }));
+          window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, source: 'soak' } }));
+        });
         await page.locator('button').filter({ hasText: new RegExp(`^${bots}$`) }).click({ timeout: 5000 });
         await page.locator('button', { hasText: 'Start Playing' }).click({ timeout: 5000 });
         await page.waitForTimeout(300);
@@ -224,7 +228,10 @@ async function soakTrainer({ label, vp, hands }) {
         const btn = (re) => main.locator('button', { hasText: re }).first();
         if (r < 0.15) await btn(/^Fold/).click().catch(() => {});
         else if (r < 0.8) await btn(/^(Call|Check)/).click().catch(() => {});
-        else {
+        else if (!(await btn(/^(Raise|Bet)/).isEnabled({ timeout: 50 }).catch(() => false))) {
+          // Raising is locked (the opponent is all in): call instead.
+          await btn(/^(Call|Check)/).click().catch(() => {});
+        } else {
           await btn(/^(Raise|Bet)/).click().catch(() => {});
           const presets = page.locator('.raise-popup button').filter({ hasText: /^(½ Pot|Pot|2×|3×|All In)/ });
           if (await presets.count()) await presets.nth(Math.floor(rand() * (await presets.count()))).click().catch(() => {});
