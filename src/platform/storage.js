@@ -1,6 +1,8 @@
 // All saved data lives here: session stats, the chip bank, hand history and
 // small preferences. Everything goes through localStorage today. A native build
 // can swap this one file for Capacitor Preferences without touching the screens.
+import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
+
 const KEY = 'poker-trainer-v1-stats';
 
 const defaults = () => ({
@@ -160,4 +162,25 @@ export function recordDrill(id, correct) {
 export function resetDrillStats() {
   try { localStorage.removeItem(DRILL_KEY); } catch {}
   return {};
+}
+
+// ── Lifetime player stats (the profile) ──────────────────────────────────────
+// Every hand you play at the Trainer, the Bots table or a Friends table adds to
+// these (rules in engine/playerStats.js). There is deliberately no reset.
+const PLAYER_STATS_KEY = 'poker-trainer-player-stats';
+
+export function loadPlayerStats() {
+  try { return normalizePlayerStats(JSON.parse(localStorage.getItem(PLAYER_STATS_KEY))); } catch { return emptyPlayerStats(); }
+}
+
+// mode: 'trainer' | 'bots' | 'friends'; summary from engine/playerStats.js;
+// graded: { decisions, good } for graded hands (Trainer).
+export function recordPlayerHand(mode, summary, graded = null) {
+  if (!summary) return loadPlayerStats();
+  const next = addHand(loadPlayerStats(), mode, summary, graded);
+  try {
+    localStorage.setItem(PLAYER_STATS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('poker-player-stats-changed'));
+  } catch {}
+  return next;
 }

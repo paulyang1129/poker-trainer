@@ -8,7 +8,8 @@ import BotPractice from './components/botpractice/BotPractice';
 import FriendsTable from './components/friends/FriendsTable';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
-import { loadBotChips, loadStats, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
+import ProfileStats from './components/profile/ProfileStats';
+import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
 import { claimPackage } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
@@ -179,7 +180,6 @@ export default function App() {
   const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileStats, setProfileStats] = useState(() => loadStats());
   const profileRef = useRef(null);
 
   useEffect(() => {
@@ -190,7 +190,6 @@ export default function App() {
 
   useEffect(() => {
     if (!profileOpen) return;
-    setProfileStats(loadStats());
     const handler = (e) => {
       if (profileRef.current && !profileRef.current.contains(e.target)) {
         setProfileOpen(false);
@@ -267,9 +266,6 @@ export default function App() {
   const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
 
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
-  const accuracy = profileStats.totalDecisions > 0
-    ? Math.round((profileStats.correctDecisions / profileStats.totalDecisions) * 100)
-    : 0;
 
   return (
     <div className="min-h-screen text-white" style={{ background: '#0d0d0f' }}>
@@ -464,21 +460,8 @@ export default function App() {
                   {/* Divider */}
                   <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
 
-                  {/* Stats row */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: '12px 16px' }}>
-                    <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
-                      <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Trainer hands
-                      </div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#fff' }}>{profileStats.totalHands}</div>
-                    </div>
-                    <div style={{ background: '#111115', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
-                      <div style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
-                        Trainer accuracy
-                      </div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981' }}>{accuracy}%</div>
-                    </div>
-                  </div>
+                  {/* Lifetime stats: hands, win rate, play style (every table) */}
+                  <ProfileStats />
 
                   {/* Chip count */}
                   <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>
