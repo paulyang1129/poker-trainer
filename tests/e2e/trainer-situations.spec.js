@@ -11,7 +11,7 @@
  * TS-02 facing a flop c-bet with nothing: pot, stacks, bet and banner set up; fold is graded right
  * TS-03 facing a check-raise: the call amount is the raise minus your bet
  * TS-04 river value bet missed: checking is graded a mistake, best play shows the bet size
- * TS-05 Done with situations goes back to the picker; the Trainer deals situations only (no regular hand)
+ * TS-05 Customize situations goes back to the picker; the Trainer deals situations only (no regular hand)
  * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
  * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
  * TS-08 a saved group / stack filter from an older version falls back to Mix / Any and Deal Hand still deals
@@ -118,6 +118,7 @@ test('TS-05 · situations only: done goes back to the picker, and Deal Hand deal
   await main(page).locator('button', { hasText: 'Fold' }).click();
   await expect(page.locator('[data-testid="spot-review"]')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('Mistake');
+  await expect(page.locator('[data-testid="situations-done"]')).toHaveText('Customize situations');
   await page.locator('[data-testid="situations-done"]').click();
 
   await expect(page.getByText('Practice Situations')).toBeVisible();
@@ -188,10 +189,10 @@ test('TS-09 · a mid-hand spot shows how the hand got here, street by street', a
   await open(page, 'rv-bluff-catch#0');
   await page.locator('[data-testid="deal-situation"]').click();
   const hist = page.locator('[data-testid="situation-banner"] [data-testid="spot-history"]');
+  // 1280x720 is a short screen: the box stays folded until the pill beside the stack badge is tapped.
+  await expect(hist).toBeHidden();
+  await page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]').click();
   await expect(hist).toBeVisible();
-  // 1280x720 is a short screen: the rows fold away until the header is tapped.
-  await expect(hist.locator('[data-testid="spot-history-street"]').first()).toBeHidden();
-  await hist.locator('[data-testid="spot-history-toggle"]').click();
   const streets = hist.locator('[data-testid="spot-history-street"]');
   await expect(streets).toHaveCount(4);
   await expect(streets.nth(0)).toContainText('Button opens to 2.5 BB');
@@ -231,6 +232,7 @@ test('TS-10 · no history box for an unopened spot; a tall screen shows it witho
   await page.locator('[data-testid="deal-situation"]').click();
   const hist = page.locator('[data-testid="spot-history"]');
   await expect(hist.locator('[data-testid="spot-history-street"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history-toggle"]')).toBeHidden();
   await expect(hist).toContainText('You open to 2.5 BB');
   await expect(hist).toContainText('Big blind 3-bets to 9 BB');
   await expect(hist.locator('[data-testid="spot-history-now"]')).toHaveText('Your decision: pot 11.5 BB, 6.5 BB to call');

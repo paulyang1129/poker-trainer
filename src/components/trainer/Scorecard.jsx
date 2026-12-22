@@ -325,7 +325,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           onClick={onDone}
           className="w-full text-xs text-gray-400 hover:text-white py-1 underline underline-offset-2"
         >
-          Done with situations
+          Customize situations
         </button>
       )}
       </div>

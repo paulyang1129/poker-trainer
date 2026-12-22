@@ -40,6 +40,7 @@
 | Sit & Go tournaments | Bots tab setup switches between Cash table and Sit & Go (`TableModeSwitch.jsx`, pref `poker-trainer-botMode`). You and 1–5 bots each pay the level's minimum buy-in as the entry (100K, 500K, 2M, 10M, 50M; the level also sets the bots' toughness), everyone starts on 3,000 tournament chips at 25/50 (60 BB), blinds rise every 8 hands (Regular) or 4 (Turbo) through `SNG_BLINDS`, no rebuys. Prize pool = entry × players: winner takes all with 2–3 players, 65%/35% with 4–6. Players out in the same hand finish by their stack at the deal (ties share). Leaving early finishes you in the worst open place (paid if it's in the money). Rules in `engine/sitAndGo.js` (tests/unit/sit-and-go.test.mjs also plays whole tournaments with `simTable` and rising blinds); screens `SitAndGoSetup.jsx` / `SitAndGoResult.jsx`; BotPractice runs the hands (tournament chips never touch the bank; the entry leaves the bank at Start and the prize goes in when you finish). Results saved by `recordSngResult` (key `poker-trainer-sng-results`, last 50). A reload mid-tournament loses the entry. e2e: `sngStack` test override sets every starting stack (tests/e2e/sit-and-go.spec.js) |
 | Player stats (profile) | The profile menu shows lifetime stats from every hand you play, with All / Trainer / Bots / Friends tabs: hands, hands won %, net in big blinds, plays hands (VPIP), raises preflop (PFR), aggression (bets+raises out of bets, raises and calls), sees the flop, showdowns won, biggest win, Trainer grade, and a play style word after 20 hands. Rules and per-table hand summaries in `engine/playerStats.js` (a Trainer spot's set-up action doesn't count as yours); saved by `platform/storage.js` (`recordPlayerHand`, key `poker-trainer-player-stats`) with no reset; drawn by `components/profile/ProfileStats.jsx`. Friends views carry the hand's public action log (`view.hand.log`) so every player's browser can count its own hands |
 | Leak finder | The Trainer's start screen lists your worst leaks, at most three (`components/trainer/LeakFinder.jsx`, rules in `engine/leakFinder.js`): four kinds of mistake from what you did in each graded spot (folding too often, calling when you should fold, checking or calling when you should bet, betting at the wrong time), streets and single spots you keep getting wrong (drill stats), short-stack spots that go worse than deep ones, and table-play style from the profile stats of Bots + Friends hands (too tight, too loose, calling instead of raising, passive, losing showdowns). Each leak gives the evidence in words and a Practice button: Deal Hand then deals only that leak's spots (half the time ones you got wrong) with a running score, until Stop. Every graded spot is saved by `platform/storage.js` (`recordSpotGrade`, key `poker-trainer-spot-grades`, last 200) |
+| Cloud save | Profile menu → Cloud save: sign in with an emailed link (or the 6-digit code in it) or Google, and your chips, chip-shop claims, lifetime and Trainer stats, spot results and leak-finder grades, Bots hand history, Sit & Go record, name, avatar and table picks follow your account between devices (`platform/cloudSync.js`, rules in `engine/cloudSave.js`, UI `components/profile/CloudSave.jsx` and `CloudChoice.jsx`). One row per account in Supabase table `cloud_saves` (`supabase/migrations/…_cloud_save.sql`, Row Level Security: own row only) holding a snapshot of the synced localStorage keys (`SYNCED_KEYS`; storage.js fires `poker-saved-data-changed` on each change) and a revision. First sign-in on a device: empty cloud takes the device's progress, an empty device takes the cloud's, both with progress → the player picks one. Changes are sent ~2s later, each building on the last revision it saw; if another device saved in between nothing is overwritten and the player is offered the newer save. A linked device loads a newer save before the app draws (`startCloud` in main.jsx). Google button shows when Vercel env `VITE_GOOGLE_SIGNIN=1`. e2e: the `cloudSave` test override swaps in `platform/cloudFake.js` (code 123456), see tests/e2e/cloud-save.spec.js |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
@@ -134,6 +135,7 @@ src/
 │   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
 │   ├── situationsMultiway.js # Multiway spot templates (3–6 players, different stacks); multiwaySpots.js plays them on a friends table
 │   ├── spotHistory.js      # A dealt situation's action so far, street by street (for "How the hand got here")
+│   ├── cloudSave.js        # Cloud save rules: synced keys, snapshots, which save wins when a device links
 │   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
 │   ├── leakFinder.js       # Leak finder: spot grades + drill stats + profile stats → ranked leaks and the spots that practise them
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
@@ -147,6 +149,7 @@ src/
 │
 ├── platform/
 │   ├── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
+│   ├── cloudSync.js        # Cloud save: Supabase Auth sign-in and the cloud_saves row (cloudFake.js: test stand-in)
 │   └── friendNet.js        # Friends-table transports: Supabase Realtime (real) and BroadcastChannel (?net=local, tests)
 │
 ├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables:
@@ -221,8 +224,8 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - A mid-hand spot (anything after the blinds in its `script`) shows "How the hand got here" (`SpotHistory.jsx`, built by
   `engine/spotHistory.js` from the same script as the table): one row per street with the board cards that came, the pot at
   the street's start and every action with positions and sizes in big blinds ("Big blind 3-bets to 9 BB", "Button bets
-  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (folded behind its header below
-  860px tall, a tap opens it) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
+  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (below 860px tall it stays folded away
+  and a "How it got here" pill beside the stack badge opens it, so it takes no line) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
   their hand ("Opponent's hand · after your fold").
@@ -230,7 +233,7 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.
-- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Done with situations".
+- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Customize situations" (back to the picker).
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).
 - Multiway spots (`engine/situationsMultiway.js`, ids `mw-*`): three to six players, each with their own stack (`players:
