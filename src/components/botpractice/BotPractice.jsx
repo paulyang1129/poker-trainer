@@ -1445,22 +1445,28 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   return (
     <div className="space-y-2">
-      {/* Street label + active count + leave button */}
-      <div className="flex justify-between items-center px-1" style={{ minHeight: 20 }}>
-        <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
-          {!isResult ? STREET_LABEL[phase] : ''}
-        </span>
-        <div className="flex items-center gap-2">
+      {/* Street label and table level, active count + leave button. The level
+          sits under the street so the row fits a 380px phone on one line. */}
+      <div className="flex justify-between items-center px-1 gap-2" style={{ minHeight: 20 }}>
+        <div className="flex flex-col leading-tight min-w-0">
+          <span data-testid="street-label" className="text-xs uppercase tracking-[0.2em] font-semibold whitespace-nowrap" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16 }}>
+            {!isResult ? STREET_LABEL[phase] : ''}
+          </span>
+          <span className="text-[10px] text-gray-500 whitespace-nowrap flex items-center gap-1">
+            <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 7, height: 7, background: level.chip.rim, boxShadow: `0 0 0 1px ${level.chip.ins}` }} />
+            <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
           {!isResult && (
-            <span className="text-[11px] text-gray-500">
-              <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
-              {' · '}{bots.filter(b => !b.folded).length}/{bots.length} active
+            <span className="text-[11px] text-gray-500 whitespace-nowrap">
+              {bots.filter(b => !b.folded).length}/{bots.length} active
             </span>
           )}
           <button
             data-testid="history-btn"
             onClick={() => setShowHistory(true)}
-            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border"
+            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap"
             style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#c6a128'; e.currentTarget.style.borderColor = 'rgba(198,161,40,0.4)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}
@@ -1470,7 +1476,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           <button
             data-testid="stand-up-btn"
             onClick={() => (handLive ? setConfirmLeave(true) : handleLeave())}
-            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border"
+            className="text-xs font-semibold transition-colors flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap"
             style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}
             onMouseEnter={e => { e.currentTarget.style.color = '#ff7070'; e.currentTarget.style.borderColor = 'rgba(224,48,48,0.4)'; }}
             onMouseLeave={e => { e.currentTarget.style.color = '#9ca3af'; e.currentTarget.style.borderColor = '#2a2a32'; }}

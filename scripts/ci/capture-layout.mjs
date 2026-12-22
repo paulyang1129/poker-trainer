@@ -96,8 +96,11 @@ for (const vp of VIEWPORTS) {
         return {
           table: table ? r(table) : null, seats, chips, pot: pot ? r(pot) : null, vw: window.innerWidth,
           topRow: topRow ? r(topRow) : null, actions: actions ? r(actions) : null,
+          standUpH: standUp ? standUp.getBoundingClientRect().height : 0,
         };
       });
+      // The row above the table (street, level, History, Stand Up) stays on one line.
+      if (m.standUpH > 44) problems.push(`${label}: the Stand Up button wraps onto two lines`);
       for (const s of m.seats) {
         if (m.table && hitsRoundedRect(s, m.table)) problems.push(`${label}: ${s.id} overlaps the table`);
         if (m.topRow && overlap(s, m.topRow, 1)) problems.push(`${label}: ${s.id} overlaps the row above the table`);
@@ -162,8 +165,11 @@ for (const vp of VIEWPORTS) {
     await shot(page, `${label}.png`);
     const m = await page.evaluate(() => {
       const r = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
-      return { seats: [...document.querySelectorAll('[data-testid^="bot-seat-"]')].map(el => ({ id: el.dataset.testid, ...r(el.firstElementChild || el) })), vw: window.innerWidth };
+      const standUp = [...document.querySelectorAll('button')].find(b => /Stand Up/.test(b.textContent));
+      return { seats: [...document.querySelectorAll('[data-testid^="bot-seat-"]')].map(el => ({ id: el.dataset.testid, ...r(el.firstElementChild || el) })), vw: window.innerWidth,
+        standUpH: standUp ? standUp.getBoundingClientRect().height : 0 };
     });
+    if (m.standUpH > 44) problems.push(`${label}: the Stand Up button wraps onto two lines`);
     for (const s of m.seats) if (s.x < 0 || s.x + s.width > m.vw) problems.push(`${label}: ${s.id} runs off the screen edge`);
     for (let i = 0; i < m.seats.length; i++)
       for (let j = i + 1; j < m.seats.length; j++)
