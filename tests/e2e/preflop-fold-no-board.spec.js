@@ -316,7 +316,8 @@ test('S3 · walk (all bots fold to BB) — no board deals (10 walks)', async ({ 
 // ══════════════════════════════════════════════════════════════════════════════
 
 test('S4 · player folds preflop — board stays hidden (20 iterations)', async ({ page }) => {
-  test.setTimeout(30_000);
+  // A fold now sweeps the bets into the pot and sends the pot to the bot (~1.4s a hand).
+  test.setTimeout(75_000);
 
   await page.addInitScript(() => {
     window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 10 };

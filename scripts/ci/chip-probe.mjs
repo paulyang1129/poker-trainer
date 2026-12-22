@@ -203,7 +203,7 @@ async function probeTrainer(browser, { label, vp, hands }) {
   let played = 0;
   const deadline = Date.now() + 150_000;
   while (played < hands && Date.now() < deadline) {
-    const deal = page.locator('button', { hasText: /Deal Hand|Deal Again/ }).first();
+    const deal = page.locator('button', { hasText: /Deal Hand|Deal Again|Next Situation/ }).first();
     if (await deal.isVisible().catch(() => false)) { await deal.click().catch(() => {}); played++; await page.waitForTimeout(200); continue; }
     const rebuy = page.locator('button', { hasText: /Rebuy/ }).first();
     if (await rebuy.isVisible().catch(() => false)) { await rebuy.click(); continue; }

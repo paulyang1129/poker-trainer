@@ -373,6 +373,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
       </div>
+      {meta.isHost && meta.offline && (
+        <p data-testid="friends-offline" role="status" className="text-xs font-semibold px-3 py-2 rounded-lg"
+          style={{ background: '#3b2a0d', border: '1px solid #7a5a12', color: '#fde68a' }}>
+          Reconnecting… Friends can't join or see your moves until you're back online.
+        </p>
+      )}
       <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16, lineHeight: '16px' }}>
         {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
       </p>

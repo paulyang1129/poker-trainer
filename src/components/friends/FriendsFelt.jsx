@@ -17,7 +17,7 @@ import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
 import { botLook } from '../../ui/botLook';
 import { fitSeatLayout } from '../../ui/seatLayout';
 import { useSideLayout, useTableRoom } from '../shared/useTableFit';
-import { collectVars } from '../../ui/chipFlight';
+import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
@@ -347,7 +347,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
               const i = layoutIndex(seat);
               if (i < 0) return null;
               return (
-                <div key={`fly-${f.id}`} style={{ ...chipStyle(layout, i), pointerEvents: 'none', zIndex: 20 }}>
+                <div key={`fly-${f.id}`} data-testid={`friends-fly-${seat}`} style={{ ...chipStyle(layout, i), pointerEvents: 'none', zIndex: 20 }}>
                   <div ref={node => {
                          if (!node) return;
                          const seatEl = node.closest('[data-testid="poker-table"]')?.querySelector(`[data-testid="friends-seat-${seat}"]`);
@@ -372,7 +372,9 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
                 <div key={`out-${ghosts.id}-${b.seat}`}
                   className={isMe ? 'absolute left-1/2 -translate-x-1/2' : undefined}
                   style={isMe ? { bottom: 14 } : chipStyle(layout, i)}>
-                  <div className="chip-collect-to-pot" style={collectVars(isMe ? { dx: 0, dy: spots.potFromCentre - spots.heroBetFromCentre } : chipToPot(layout, i))}>
+                  {/* Aimed from where the pile is on screen (aimAtPot); the layout math is
+                      only the fallback: it sent some piles about 45px wide of the pot. */}
+                  <div className="chip-collect-to-pot" ref={aimAtPot} style={collectVars(isMe ? { dx: 0, dy: spots.potFromCentre - spots.heroBetFromCentre } : chipToPot(layout, i))}>
                     <ChipStack amount={b.amount} size="sm" />
                   </div>
                 </div>

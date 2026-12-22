@@ -200,18 +200,20 @@ body {
 @keyframes chip-arc-pot-player {
   /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pot slides over as
      one pile, lifting a little off the felt, at full size and colour; it lands on
-     the winner's stack and only then sinks into it. */
-  0%   { transform: translate(0, 0) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  50%  { transform: translate(calc(var(--pot-dx, 0px) * 0.5), calc(var(--pot-dy, 72px) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
+     the winner's stack and only then sinks into it. It takes off from the pot pile
+     itself (--sx/--sy, chipFlight.startAtPotPile), not the table's centre. */
+  0%   { transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  50%  { transform: translate(calc((var(--sx, 0px) + var(--pot-dx, 0px)) * 0.5), calc((var(--sy, 0px) + var(--pot-dy, 72px)) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
   86%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, 72px)) scale(1); opacity: 1; animation-timing-function: ease-in; }
   100% { transform: translate(var(--pot-dx, 0px), calc(var(--pot-dy, 72px) + 4px)) scale(0.8); opacity: 0; }
 }
 @keyframes chip-arc-pot-opp {
   /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pot slides over as
      one pile, lifting a little off the felt, at full size and colour; it lands on
-     the winner's stack and only then sinks into it. */
-  0%   { transform: translate(0, 0) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  50%  { transform: translate(calc(var(--pot-dx, 0px) * 0.5), calc(var(--pot-dy, -72px) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
+     the winner's stack and only then sinks into it. It takes off from the pot pile
+     itself (--sx/--sy, chipFlight.startAtPotPile), not the table's centre. */
+  0%   { transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  50%  { transform: translate(calc((var(--sx, 0px) + var(--pot-dx, 0px)) * 0.5), calc((var(--sy, 0px) + var(--pot-dy, -72px)) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
   86%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -72px)) scale(1); opacity: 1; animation-timing-function: ease-in; }
   100% { transform: translate(var(--pot-dx, 0px), calc(var(--pot-dy, -72px) + 4px)) scale(0.8); opacity: 0; }
 }
@@ -227,9 +229,10 @@ body {
 @keyframes chip-arc-pot-target {
   /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pot slides over as
      one pile, lifting a little off the felt, at full size and colour; it lands on
-     the winner's stack and only then sinks into it. */
-  0%   { transform: translate(0, 0) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  50%  { transform: translate(calc(var(--pot-dx, 0px) * 0.5), calc(var(--pot-dy, -60px) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
+     the winner's stack and only then sinks into it. It takes off from the pot pile
+     itself (--sx/--sy, chipFlight.startAtPotPile), not the table's centre. */
+  0%   { transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  50%  { transform: translate(calc((var(--sx, 0px) + var(--pot-dx, 0px)) * 0.5), calc((var(--sy, 0px) + var(--pot-dy, -60px)) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
   86%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -60px)) scale(1); opacity: 1; animation-timing-function: ease-in; }
   100% { transform: translate(var(--pot-dx, 0px), calc(var(--pot-dy, -60px) + 4px)) scale(0.8); opacity: 0; }
 }

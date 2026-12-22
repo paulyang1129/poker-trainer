@@ -39,6 +39,7 @@ export default defineConfig({
         '**/preflop-fold-no-board.spec.js',
         '**/chip-conservation-slow.spec.js',
         '**/friends.spec.js',
+        '**/friends-chip-frames.spec.js',
       ],
     },
     {
@@ -60,7 +61,7 @@ export default defineConfig({
     {
       name: 'friends',
       use,
-      testMatch: '**/friends.spec.js',
+      testMatch: ['**/friends.spec.js', '**/friends-chip-frames.spec.js'],
       dependencies: ['slow-cc05'],
     },
   ],

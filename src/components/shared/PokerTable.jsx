@@ -4,7 +4,7 @@
 import ChipStack from './ChipStack';
 import { TABLE } from '../../ui/theme';
 import { fmt } from '../../engine/constants';
-import { aimAt } from '../../ui/chipFlight';
+import { aimAt, rememberPotPile, startAtPotPile } from '../../ui/chipFlight';
 
 // Layout zones (220px table height):
 //   top: 14        opp bet anim anchor
@@ -90,6 +90,7 @@ export default function PokerTable({
   return (
     <div
       data-testid="poker-table"
+      data-pot-top={potTop}
       className={`relative ${flex ? 'flex-1 min-w-0' : 'w-full'}`}
       style={{
         height,
@@ -110,7 +111,7 @@ export default function PokerTable({
         // stacked vertically it reached ~181px and the player's bet pile (top ~164)
         // printed its amount over the pot amount.
         <div className="absolute left-1/2 -translate-x-1/2 flex flex-row items-center gap-1.5" style={{ top: potTop }}>
-          <div key={pot} className="pot-collect-pulse">
+          <div key={pot} className="pot-collect-pulse" data-testid="pot-chips" ref={rememberPotPile}>
             <ChipStack amount={pot} size="sm" hideLabel />
           </div>
           <div
@@ -168,7 +169,7 @@ export default function PokerTable({
         <div key={anim.id} data-testid="pot-win-anim" className="chip-token" style={{ top: potTop }}>
           <div
             className={anim.animClass}
-            ref={n => { if (anim.to) aimAt(n, anim.to, '--pot-dx', '--pot-dy'); }}
+            ref={n => { startAtPotPile(n, '--sx', '--sy'); if (anim.to) aimAt(n, anim.to, '--pot-dx', '--pot-dy'); }}
             style={anim.dx != null && !anim.to ? { '--pot-dx': `${anim.dx}px`, '--pot-dy': `${anim.dy}px` } : {}}
           >
             <ChipStack amount={anim.amount} size="sm" />
