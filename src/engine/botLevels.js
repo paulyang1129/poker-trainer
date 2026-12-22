@@ -75,6 +75,7 @@ export const BOT_LEVELS = [
 
 export const DEFAULT_LEVEL_ID = 'beginner';
 export const MIN_BUY_IN_BB = 100;   // every level's minimum buy-in, in its big blinds
+export const MAX_BUY_IN_BB = 250;   // and its maximum: nobody sits deeper than 250 big blinds
 export const BOT_STACK_BB = 1000;   // bots sit with 1,000 big blinds (1,000,000 at Beginner)
 
 export function levelById(id) {
@@ -88,6 +89,10 @@ export function levelRank(id) {
 
 export function minBuyIn(level) {
   return MIN_BUY_IN_BB * level.bb;
+}
+
+export function maxBuyIn(level) {
+  return MAX_BUY_IN_BB * level.bb;
 }
 
 // A level is open when the bank covers its minimum buy-in.

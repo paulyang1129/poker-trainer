@@ -3,12 +3,21 @@
 import { loadPref } from '../../platform/storage';
 import { testOverrides } from '../../engine/testOverrides';
 import { isAutomatedBrowser } from '../../ui/automation';
-import { BOT_LEVELS, DEFAULT_LEVEL_ID, MIN_BUY_IN_BB, playableLevelId } from '../../engine/botLevels.js';
+import { BOT_LEVELS, DEFAULT_LEVEL_ID, MIN_BUY_IN_BB, MAX_BUY_IN_BB, playableLevelId } from '../../engine/botLevels.js';
 
 // The smallest buy-in at a table with this big blind (100 BB).
 export const tableMin = bigBlind => MIN_BUY_IN_BB * bigBlind;
-// Buy-in quick picks, in big blinds ('max' = the whole bank).
-export const BUY_IN_PICKS = [100, 200, 500, 'max'];
+// The most you can sit down with (250 BB). Automated test browsers have no
+// cap unless a test sets buyInCap, so suites that sit with the whole bank
+// (1,000,000 at 500/1,000) keep their stacks.
+export function tableMax(bigBlind) {
+  const to = testOverrides();
+  if (isAutomatedBrowser() && !to.buyInCap) return Infinity;
+  return MAX_BUY_IN_BB * bigBlind;
+}
+// Buy-in quick picks, in big blinds ('max' = the table maximum, or the whole
+// bank when that's less).
+export const BUY_IN_PICKS = [100, 150, 200, 'max'];
 
 // The last buy-in quick pick: a number of big blinds or 'max' (100 BB the first time).
 function savedBuyInPick() {
@@ -17,13 +26,14 @@ function savedBuyInPick() {
 }
 
 // The buy-in the setup screen starts on: the last pick (100 BB the first time),
-// never more than the bank. Automated test browsers keep the old default (the
-// whole bank) unless a test sets defaultBuyInBB.
+// never more than the bank or the table maximum. Automated test browsers keep
+// the old default (the whole bank) unless a test sets defaultBuyInBB.
 export function defaultBuyIn(bank, bigBlind) {
   const testBB = testOverrides().defaultBuyInBB;
   const pick = testBB ?? (isAutomatedBrowser() ? 'max' : savedBuyInPick());
-  const want = pick === 'max' ? bank : pick * bigBlind;
-  return Math.max(tableMin(bigBlind), Math.min(want, bank));
+  const top = Math.min(bank, tableMax(bigBlind));
+  const want = pick === 'max' ? top : pick * bigBlind;
+  return Math.max(tableMin(bigBlind), Math.min(want, top));
 }
 
 // The level the setup screen starts on: the last one played (Beginner the first

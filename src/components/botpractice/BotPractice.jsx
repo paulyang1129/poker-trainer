@@ -36,7 +36,7 @@ import { useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
-import { tableMin, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from './buyIn';
+import { tableMin, tableMax, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from './buyIn';
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 
@@ -149,6 +149,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const bigBlind   = level.bb;
   const smallBlind = level.sb;
   const TABLE_MIN  = tableMin(bigBlind);
+  const TABLE_MAX  = tableMax(bigBlind);   // 250 BB (no cap in automated test browsers)
   const levelRef   = useRef(level);
   levelRef.current = level;
   const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb));
@@ -1146,7 +1147,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   if (phase === 'setup') {
     const savedChips   = playerChips;
-    const clampedBuyIn = Math.max(TABLE_MIN, Math.min(buyIn, savedChips));
+    // The most you can bring: the table maximum, or the whole bank when that's less.
+    const buyInTop     = Math.min(savedChips, TABLE_MAX);
+    const clampedBuyIn = Math.max(TABLE_MIN, Math.min(buyIn, buyInTop));
     const reserve      = savedChips - clampedBuyIn;
     const canPlay      = savedChips >= TABLE_MIN;
 
@@ -1244,7 +1247,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
           <div className="space-y-3">
             <p className="text-[10px] uppercase tracking-widest text-gray-500">
-              Buy In <span className="text-gray-500 normal-case tracking-normal">· min {TABLE_MIN.toLocaleString()} (100 BB)</span>
+              Buy In <span data-testid="buyin-range" className="text-gray-500 normal-case tracking-normal">
+                · {Number.isFinite(TABLE_MAX)
+                  ? `${TABLE_MIN.toLocaleString()} to ${TABLE_MAX.toLocaleString()} (100–250 BB)`
+                  : `min ${TABLE_MIN.toLocaleString()} (100 BB)`}
+              </span>
             </p>
             {canPlay ? (
               <>
@@ -1252,8 +1259,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                     whole bank is thousands of big blinds deep. */}
                 <div className="grid grid-cols-4 gap-2" role="group" aria-label="Buy-in size">
                   {BUY_IN_PICKS.map(pick => {
-                    const amount = pick === 'max' ? savedChips : Math.min(pick * bigBlind, savedChips);
-                    const disabled = pick !== 'max' && pick * bigBlind > savedChips;
+                    const amount = pick === 'max' ? buyInTop : Math.min(pick * bigBlind, buyInTop);
+                    const disabled = pick !== 'max' && pick * bigBlind > buyInTop;
                     const on = !disabled && clampedBuyIn === amount;
                     return (
                       <button
@@ -1293,7 +1300,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                   onBlur={() => {
                     const raw = buyInText.replace(/[^0-9]/g, '');
                     const n = parseInt(raw, 10) || TABLE_MIN;
-                    const clamped = Math.max(TABLE_MIN, Math.min(n, savedChips));
+                    const clamped = Math.max(TABLE_MIN, Math.min(n, buyInTop));
                     setBuyIn(clamped);
                     setBuyInText(clamped.toLocaleString());
                   }}
@@ -1319,7 +1326,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                   <input
                     type="range"
                     min={TABLE_MIN}
-                    max={savedChips}
+                    max={buyInTop}
                     step={500}
                     value={clampedBuyIn}
                     onChange={(e) => {
@@ -1328,7 +1335,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                       // Fine steps, rounded to 10,000, with the very end snapping
                       // to the whole bank.
                       const raw = parseInt(e.target.value, 10);
-                      const n = savedChips - raw < 10_000 ? savedChips
+                      const n = buyInTop - raw < 10_000 ? buyInTop
                         : Math.max(TABLE_MIN, Math.round(raw / 10_000) * 10_000);
                       setBuyIn(n);
                       setBuyInText(n.toLocaleString());
@@ -1341,7 +1348,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                     <span data-testid="buyin-bb" style={{ color: '#d1d5db', fontWeight: 700 }}>
                       {Math.round(clampedBuyIn / bigBlind).toLocaleString()} big blinds · blinds {smallBlind.toLocaleString()}/{bigBlind.toLocaleString()}
                     </span>
-                    <span>{savedChips.toLocaleString()}</span>
+                    <span>{buyInTop.toLocaleString()}</span>
                   </div>
                 </div>
               </>
@@ -1368,7 +1375,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           <button
             disabled={!canPlay}
             onClick={() => {
-              const amount = Math.max(TABLE_MIN, Math.min(buyIn, savedChips));
+              const amount = Math.max(TABLE_MIN, Math.min(buyIn, Math.min(savedChips, TABLE_MAX)));
               reserveChipsRef.current = savedChips - amount;
               sessionRef.current = { startStack: amount, hands: 0, biggestWin: 0, mistakes: 0 };
               setLastSession(null);
