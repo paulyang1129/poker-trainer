@@ -7,7 +7,7 @@ import { BOT_LEVELS, DEFAULT_LEVEL_ID, MIN_BUY_IN_BB, MAX_BUY_IN_BB, playableLev
 
 // The smallest buy-in at a table with this big blind (100 BB).
 export const tableMin = bigBlind => MIN_BUY_IN_BB * bigBlind;
-// The most you can sit down with (250 BB). Automated test browsers have no
+// The most you can sit down with (500 BB). Automated test browsers have no
 // cap unless a test sets buyInCap, so suites that sit with the whole bank
 // (1,000,000 at 500/1,000) keep their stacks.
 export function tableMax(bigBlind) {
@@ -17,7 +17,7 @@ export function tableMax(bigBlind) {
 }
 // Buy-in quick picks, in big blinds ('max' = the table maximum, or the whole
 // bank when that's less).
-export const BUY_IN_PICKS = [100, 150, 200, 'max'];
+export const BUY_IN_PICKS = [100, 200, 300, 'max'];
 
 // The last buy-in quick pick: a number of big blinds or 'max' (100 BB the first time).
 function savedBuyInPick() {
