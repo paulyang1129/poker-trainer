@@ -94,8 +94,9 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // they go in a column beside it, with your seat. onManageSeat (host only) opens
 // the host panel for a seat.
 // mode: the data-mode of the tab it's drawn in (the Trainer's multiway spots use it too),
-// so your chips fly to and from your own seat.
-export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null, mode = 'friends' }) {
+// so your chips fly to and from your own seat. botTags: the BOT tag on bot seats
+// (off in the Trainer, where everyone else is a bot).
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null, mode = 'friends', botTags = true }) {
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
@@ -311,7 +312,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                   {...(onManageSeat ? { role: 'button', tabIndex: 0, 'aria-label': `Manage ${s.name}`, onClick: () => onManageSeat(seat),
                     onKeyDown: (e) => { if (e.key === 'Enter') onManageSeat(seat); } } : {})}
                   style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onManageSeat ? 'pointer' : undefined }}>
-                  {s.bot && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
+                  {s.bot && botTags && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variants[i]}
                     avatarNode={<Avatar seat={s} size={SMALL_AVATAR[layout.variants[i]]} folded={!!p?.folded} />}

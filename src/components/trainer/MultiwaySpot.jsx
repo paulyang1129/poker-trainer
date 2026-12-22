@@ -199,6 +199,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFin
         top={top}
         bar={bar}
         mode="trainer"
+        botTags={false}
       />
     </div>
   );
