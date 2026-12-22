@@ -202,6 +202,24 @@ export function resetDrillStats() {
   return {};
 }
 
+// What you did in each graded spot and what was right (engine/leakFinder.js
+// spotGradeEntry), newest last, for the leak finder. Last 200 kept.
+const SPOT_GRADES_KEY = 'poker-trainer-spot-grades';
+const MAX_SPOT_GRADES = 200;
+
+export function loadSpotGrades() {
+  try {
+    const all = JSON.parse(localStorage.getItem(SPOT_GRADES_KEY));
+    return Array.isArray(all) ? all.filter(isObj).slice(-MAX_SPOT_GRADES) : [];
+  } catch { return []; }
+}
+
+export function recordSpotGrade(entry) {
+  const all = [...loadSpotGrades(), { ...entry, ts: Date.now() }].slice(-MAX_SPOT_GRADES);
+  try { localStorage.setItem(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
+  return all;
+}
+
 // ── Lifetime player stats (the profile) ──────────────────────────────────────
 // Every hand you play at the Trainer, the Bots table or a Friends table adds to
 // these (rules in engine/playerStats.js). There is deliberately no reset.
@@ -221,4 +239,24 @@ export function recordPlayerHand(mode, summary, graded = null) {
     window.dispatchEvent(new CustomEvent('poker-player-stats-changed'));
   } catch {}
   return next;
+}
+
+// ── Sit & Go results ─────────────────────────────────────────────────────────
+// One line per finished tournament (newest last, the last 50 kept), for the
+// Sit & Go setup screen's record: played, won, cashed and net chips.
+const SNG_KEY = 'poker-trainer-sng-results';
+
+export function loadSngResults() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SNG_KEY));
+    if (!Array.isArray(list)) return [];
+    return list.filter(r => isObj(r) && Number.isFinite(r.place) && Number.isFinite(r.entry))
+      .map(r => ({ ts: count(r.ts), levelId: String(r.levelId ?? ''), players: count(r.players), place: count(r.place), entry: count(r.entry), prize: count(r.prize) }));
+  } catch { return []; }
+}
+
+export function recordSngResult(r) {
+  const list = [...loadSngResults(), { ts: Date.now(), ...r }].slice(-50);
+  try { localStorage.setItem(SNG_KEY, JSON.stringify(list)); } catch {}
+  return list;
 }

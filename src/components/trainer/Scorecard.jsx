@@ -35,7 +35,7 @@ function fmtEV(evDelta) {
   return evDelta > 0 ? `+${evDelta.toFixed(1)}bb` : `${evDelta.toFixed(1)}bb`;
 }
 
-// spot: for a practice situation, { title, group, story, result }; its first decision
+// spot: for a practice situation, { title, group, story, result, leak? }; its first decision
 // (the key one) shows in "The spot" card at the top. onDone: back to the start screen.
 export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain, spot = null, onDone = null }) {
   const [oppRevealed, setOppRevealed] = useState(false);
@@ -87,6 +87,11 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                 sizing={key.sizing}
               />
             </>
+          )}
+          {spot.leak && (
+            <p data-testid="spot-leak" className="text-[11px] text-amber-200/90">
+              Working on: {spot.leak.title} · {spot.leak.right} of {spot.leak.played} right so far
+            </p>
           )}
           <p data-testid="spot-result" className="text-[11px] text-gray-500">
             Hand result <span className="text-gray-300 font-semibold">{spot.result}</span>. The grade is about your decisions, not the cards.
