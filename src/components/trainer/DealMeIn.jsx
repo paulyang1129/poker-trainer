@@ -868,7 +868,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
         {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
       </p>
-      <p className="text-[11px] leading-snug text-gray-400 mt-0.5">{drill.situation.story}</p>
+      {/* Sideways the column beside the table is short: the story keeps to one line. */}
+      <p className={`text-[11px] leading-snug text-gray-400 mt-0.5 ${side ? 'truncate' : ''}`} title={side ? drill.situation.story : undefined}>{drill.situation.story}</p>
     </div>
   ) : null;
 
