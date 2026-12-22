@@ -22,9 +22,16 @@ async function joinTable(page, code, name, seat, buyIn = null) {
   await page.getByTestId('friends-join-btn').click();
   await expect(page.getByTestId('friends-table-code')).toHaveText(code);
   await page.getByTestId(`friends-sit-${seat}`).click();
-  if (buyIn !== null) await page.getByTestId('friends-buyin-amount').fill(String(buyIn));
-  await page.getByTestId('friends-buyin').click();
-  await expect(page.getByTestId(`friends-seat-${seat}`)).toContainText(`${name} (you)`);
+  // Someone coming back to the table sits straight down with their old stack;
+  // a newcomer picks a buy-in first.
+  const mine = page.getByTestId(`friends-seat-${seat}`);
+  const dialog = page.getByTestId('friends-buyin-dialog');
+  await expect(mine.or(dialog).first()).toBeVisible();
+  if (await dialog.isVisible()) {
+    if (buyIn !== null) await page.getByTestId('friends-buyin-amount').fill(String(buyIn));
+    await page.getByTestId('friends-buyin').click();
+  }
+  await expect(mine).toContainText(`${name} (you)`);
 }
 
 // Whoever has action buttons checks or calls, until the hand's result shows.
