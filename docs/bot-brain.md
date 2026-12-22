@@ -80,6 +80,10 @@ big blinds in the middle).
 - **Bot Practice**: `createTableDecider` plugs each bot's brain into the
   seat-ordered betting loop with the hand so far; `finishHandForBrains`
   updates moods and reads at the end of each hand. A new table starts fresh reads.
+- **Friends tables**: the host can seat bots. `friendBots.js` turns the friends
+  table state (`engine/friendTable.js`) into the brain's situation, plays the
+  brain's answer as a legal table action, and after each hand updates reads (on
+  people and bots) and each bot's mood. The host's browser runs it.
 - **Trainer**: `createTrainerOpponent` is a heads-up brain that learns the player
   over the session (a new opponent after a rebuy). The Trainer's flow has no
   opponent re-raise or button fold yet, so there a raise becomes a call and a
