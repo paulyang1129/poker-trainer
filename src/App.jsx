@@ -6,8 +6,10 @@ import DealMeIn from './components/trainer/DealMeIn';
 import { PLAYER_AVATARS, SeatAvatar } from './components/shared/PlayerAvatars';
 import BotPractice from './components/botpractice/BotPractice';
 import FriendsTable from './components/friends/FriendsTable';
+import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
-import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref } from './platform/storage';
+import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
+import { claimPackage, refillAmount } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -48,6 +50,8 @@ function fmtGC(n) {
 
 // 1,014,000 -> "1.01M", 25,500 -> "25.5K" — header balance on narrow screens.
 function compactChips(n) {
+  if (n >= 1e12)      return `${+(n / 1e12).toFixed(2)}T`;
+  if (n >= 1e9)       return `${+(n / 1e9).toFixed(2)}B`;
   if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(2)}M`;
   if (n >= 10_000)    return `${+(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString();
@@ -240,11 +244,31 @@ export default function App() {
 
   const dealMeInRef = useRef(null);
 
-  const handleAddChips = () => {
-    const next = Math.max(headerChips, 1_000_000);
-    saveBotChips(next, 'header');
+  // + Chips opens the chip shop (free play-money packages and chip codes).
+  // Every change reads the saved bank first, so chips won at an open table count.
+  const [shopOpen, setShopOpen] = useState(false);
+  const [shopClaims, setShopClaims] = useState(() => loadShopClaims());
+  const setBank = (next) => {
+    saveBotChips(next, 'shop');
     setHeaderChips(next);
   };
+  const handleAddChips = () => {
+    setHeaderChips(loadBotChips().player);
+    setShopClaims(loadShopClaims());
+    setShopOpen(true);
+  };
+  const handleClaimPackage = (pkg) => {
+    const done = claimPackage(loadBotChips().player, pkg, loadShopClaims(), Date.now());
+    if (!done) return;
+    saveShopClaims(done.claims);
+    setShopClaims(done.claims);
+    setBank(done.bank);
+  };
+  const handleRefill = () => {
+    const bank = loadBotChips().player;
+    setBank(bank + refillAmount(bank));
+  };
+  const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
 
   const handleResetProgress = () => {
     resetStats();
@@ -359,6 +383,7 @@ export default function App() {
 
             {/* Get Chips — compact label on narrow screens */}
             <button
+              data-testid="add-chips"
               onClick={handleAddChips}
               className="font-bold rounded transition-all duration-150 active:scale-95 whitespace-nowrap"
               style={{
@@ -488,7 +513,7 @@ export default function App() {
 
                   {/* Action buttons */}
                   <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {/* Adding chips lives in one place: the + Chips button in the top bar. */}
+                    {/* Adding chips lives in one place: the + Chips button in the top bar (the chip shop). */}
                     <button
                       onClick={handleResetProgress}
                       style={{
@@ -507,6 +532,18 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Outside the header: its backdrop blur would trap a fixed-position sheet. */}
+      {shopOpen && (
+        <ChipShop
+          bank={headerChips}
+          claims={shopClaims}
+          onClaim={handleClaimPackage}
+          onRefill={handleRefill}
+          onCodeGrant={handleCodeGrant}
+          onClose={() => setShopOpen(false)}
+        />
+      )}
 
       {/* Tab content */}
       <main className="app-main max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">

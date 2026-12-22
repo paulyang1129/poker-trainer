@@ -1,0 +1,158 @@
+// The chip shop sheet behind the header's + Chips button: a free refill to 1M,
+// three free play-money packages that come back after a wait, and a box for a
+// chip code. Nothing here costs money. Rules live in engine/chipShop.js, the
+// code check in platform/chipCode.js; this file only draws them.
+import { useEffect, useState } from 'react';
+import {
+  CHIP_PACKAGES, REFILL_TO, MAX_CODE_GRANT, nextClaimAt, refillAmount, fmtWait, shortAmount,
+} from '../../engine/chipShop';
+import { checkChipCode } from '../../platform/chipCode';
+
+const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 13);
+
+function ChipDot({ chip }) {
+  return (
+    <span aria-hidden="true" className="inline-block rounded-full shrink-0"
+      style={{ width: 26, height: 26, background: chip.rim, border: `3px dashed ${chip.ins}`, boxShadow: '0 1px 3px rgba(0,0,0,0.5)' }} />
+  );
+}
+
+export default function ChipShop({ bank, claims, onClaim, onRefill, onCodeGrant, onClose }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const [codeText, setCodeText] = useState('');
+  const [codeState, setCodeState] = useState('idle'); // idle | checking | wrong | ok
+  const [amountText, setAmountText] = useState('');
+  const [added, setAdded] = useState(null);
+
+  const tryCode = async () => {
+    if (!codeText.trim() || codeState === 'checking') return;
+    setCodeState('checking');
+    setCodeState((await checkChipCode(codeText)) ? 'ok' : 'wrong');
+  };
+
+  const digits = digitsOf(amountText);
+  const amount = Number(digits);
+  const amountOk = !!digits && amount > 0 && amount <= MAX_CODE_GRANT;
+  const grant = () => {
+    if (!amountOk) return;
+    onCodeGrant(amount);
+    setAdded(amount);
+    setAmountText('');
+  };
+
+  const refill = refillAmount(bank);
+
+  return (
+    <div data-testid="chip-shop" role="dialog" aria-modal="true" aria-label="Chip shop"
+      className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center px-3 pb-3 sm:pb-0"
+      style={{ background: 'rgba(0,0,0,0.6)' }} onClick={onClose}>
+      <div className="w-full max-w-sm rounded-2xl border p-4 space-y-4 max-h-[90vh] overflow-y-auto"
+        style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)' }}
+        onClick={e => e.stopPropagation()}>
+
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-white">Chip shop</p>
+            <p className="text-xs text-gray-400 mt-0.5">Free play chips. Bank: <span data-testid="chip-shop-bank" className="text-white font-bold tabular-nums">{bank.toLocaleString()}</span></p>
+          </div>
+          <button data-testid="chip-shop-close" onClick={onClose} aria-label="Close chip shop"
+            className="rounded-lg px-2.5 py-1 text-xs font-bold border"
+            style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}>
+            Done
+          </button>
+        </div>
+
+        {refill > 0 && (
+          <button data-testid="chip-shop-refill" onClick={onRefill}
+            className="w-full rounded-xl py-2.5 text-xs font-bold"
+            style={{ color: '#fff', background: '#15803d' }}>
+            Refill to {shortAmount(REFILL_TO)} (+{refill.toLocaleString()})
+          </button>
+        )}
+
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Packages</p>
+          {CHIP_PACKAGES.map(pkg => {
+            const at = nextClaimAt(pkg, claims);
+            const ready = now >= at;
+            return (
+              <div key={pkg.id} data-testid={`chip-package-${pkg.id}`}
+                className="flex items-center gap-3 rounded-xl px-3 py-2.5 border"
+                style={{ borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.03)' }}>
+                <ChipDot chip={pkg.chip} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-white tabular-nums">{shortAmount(pkg.chips)}</p>
+                  <p className="text-[11px] text-gray-400">{pkg.levelName} buy-in · every {fmtWait(pkg.waitMs)}</p>
+                </div>
+                <button data-testid={`chip-package-${pkg.id}-claim`} disabled={!ready} onClick={() => onClaim(pkg)}
+                  className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-100 shrink-0"
+                  style={ready
+                    ? { color: '#fff', background: '#e03030' }
+                    : { color: '#9ca3af', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  {ready ? 'Claim' : `In ${fmtWait(at - now)}`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Have a code?</p>
+          {codeState !== 'ok' ? (
+            <>
+              <div className="flex gap-2">
+                <input data-testid="chip-code" aria-label="Chip code" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                  value={codeText} placeholder="Enter code"
+                  onChange={e => { setCodeText(e.target.value); if (codeState === 'wrong') setCodeState('idle'); }}
+                  onKeyDown={e => { if (e.key === 'Enter') tryCode(); }}
+                  className="flex-1 min-w-0 rounded-lg px-3 py-2 text-sm"
+                  style={{ background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' }} />
+                <button data-testid="chip-code-apply" onClick={tryCode} disabled={!codeText.trim() || codeState === 'checking'}
+                  className="rounded-lg px-3 text-xs font-bold disabled:opacity-40"
+                  style={{ color: '#fff', background: '#2563eb' }}>
+                  {codeState === 'checking' ? 'Checking…' : 'Apply'}
+                </button>
+              </div>
+              {codeState === 'wrong' && (
+                <p data-testid="chip-code-error" className="text-xs" style={{ color: '#fca5a5' }}>That code isn’t valid. Check it and try again.</p>
+              )}
+            </>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-xs" style={{ color: '#bbf7d0' }}>Code accepted. Add any amount you like.</p>
+              <div className="flex gap-2">
+                <input data-testid="chip-code-amount" aria-label="Chips to add" inputMode="numeric" autoComplete="off"
+                  value={digits ? amount.toLocaleString() : ''} placeholder="Amount"
+                  onChange={e => { setAmountText(digitsOf(e.target.value)); setAdded(null); }}
+                  onKeyDown={e => { if (e.key === 'Enter') grant(); }}
+                  className="flex-1 min-w-0 rounded-lg px-3 py-2 text-sm font-bold tabular-nums"
+                  style={{ background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' }} />
+                <button data-testid="chip-code-add" onClick={grant} disabled={!amountOk}
+                  className="rounded-lg px-3 text-xs font-bold disabled:opacity-40"
+                  style={{ color: '#fff', background: '#15803d' }}>
+                  Add
+                </button>
+              </div>
+              {digits && amount > MAX_CODE_GRANT && (
+                <p className="text-xs" style={{ color: '#fca5a5' }}>The most you can add at once is {shortAmount(MAX_CODE_GRANT)}.</p>
+              )}
+              {added != null && (
+                <p data-testid="chip-code-added" className="text-xs text-gray-300">Added {added.toLocaleString()} chips.</p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
