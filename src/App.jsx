@@ -439,7 +439,8 @@ export default function App() {
                     <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
                       Choose Avatar
                     </p>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 6 }}>
+                    {/* 8 avatars of 32px with 4px gaps fit the menu's 288px inside width (6px gaps overflowed it). */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
                       {PLAYER_AVATARS.map(av => (
                         <button
                           key={av.id}
