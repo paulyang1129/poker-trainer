@@ -604,7 +604,9 @@ test('14 · pot display equals sum of all chips committed', async ({ page }) => 
   await doCall(page); // call/check preflop
   await waitFor(page, () => window.__POKER_STATE__?.phase === 'flop', 10_000).catch(() => {});
 
-  // Pot pill shows streetPot (the carried pot from previous streets)
+  // Pot pill shows streetPot (the carried pot from previous streets). The pill keeps
+  // its old amount while the street's bets slide in (~0.55s), so let them land first.
+  await page.waitForTimeout(700);
   const st = await gs(page);
   const potVisible = await page.locator('[data-testid="pot-display"]').isVisible();
 
