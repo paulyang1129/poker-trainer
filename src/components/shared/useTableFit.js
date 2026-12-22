@@ -10,8 +10,8 @@
 //   width   — the table area's width
 //   availH  — the height the block may take so that the page needs no scrolling:
 //             the window's height, less what is above the block and what comes
-//             after it in its column (the action bar and the page's bottom padding
-//             when upright; only the padding when sideways)
+//             after it (the action bar and the page's bottom padding when upright;
+//             only the padding when sideways, where the bar is beside the table)
 //   heroH, heroHalfW — the size of your seat under the table (0 when it isn't there)
 // What comes after the block is remembered at its tallest for the current window
 // size, so the table doesn't shift when the action bar swaps the buttons for a
@@ -51,8 +51,8 @@ export function useTableRoom({ side, active = true }) {
     const vh = window.innerHeight;
     let after;
     if (side) {
-      const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
-      after = (block.parentElement?.getBoundingClientRect().bottom ?? b.bottom) - b.bottom + pad;
+      // Beside the table nothing follows it in its column: only the page's padding.
+      after = parseFloat(getComputedStyle(main).paddingBottom) || 0;
     } else {
       after = main.getBoundingClientRect().bottom - b.bottom;
     }

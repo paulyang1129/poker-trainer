@@ -25,6 +25,7 @@ import path from 'node:path';
 const BASE = process.env.BASE_URL || 'http://localhost:5173';
 const OUT  = process.argv[2] || 'layout-shots';
 const ONLY = process.argv[3] ? new RegExp(process.argv[3]) : null;
+const MODES = (process.env.LAYOUT_MODES || 'trainer,bots,friends').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 
 // Phone sizes are the part of the screen a web page gets: iPhone SE, iPhone 15
@@ -68,6 +69,7 @@ async function newContext(vp) {
 async function freshPage(vp, overrides = true) {
   const ctx  = await newContext(vp);
   const page = await ctx.newPage();
+  watchErrors(page, vp.name);
   if (overrides) {
     await page.addInitScript(() => {
       window.__POKER_TEST_OVERRIDES__ = { botCall: true, preflopFoldIndices: [0], botActionDelay: 50, nextHandDelay: 600000 };
@@ -76,6 +78,12 @@ async function freshPage(vp, overrides = true) {
   }
   await page.goto(BASE, { waitUntil: 'networkidle' });
   return { ctx, page };
+}
+
+// Errors in the page fail the capture: a blank screenshot alone doesn't say why.
+function watchErrors(page, label) {
+  page.on('pageerror', e => problems.push(`${label}: page error: ${e.message.split('\n')[0]}`));
+  page.on('console', m => { if (m.type() === 'error') console.log(`${label} console: ${m.text().slice(0, 300)}`); });
 }
 
 async function openTab(page, label) {
@@ -211,6 +219,7 @@ async function friends(vp) {
   const label = `${vp.name}-friends9`;
   const ctx = await newContext(vp);
   const host = await ctx.newPage();
+  watchErrors(host, label);
   try {
     await host.goto(`${BASE}/?net=local`, { waitUntil: 'networkidle' });
     await openTab(host, 'Friends');
@@ -251,9 +260,9 @@ async function friends(vp) {
 
 for (const vp of VIEWPORTS) {
   if (ONLY && !ONLY.test(vp.name)) continue;
-  await trainer(vp);
-  for (const n of (vp.name === 'desktop' || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
-  await friends(vp);
+  if (MODES.includes('trainer')) await trainer(vp);
+  if (MODES.includes('bots')) for (const n of (vp.name === 'desktop' || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
+  if (MODES.includes('friends')) await friends(vp);
 }
 
 await browser.close();

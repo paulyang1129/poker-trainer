@@ -356,7 +356,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
   // Your seat (data-testid friends-seat-N, as the seats round the rail).
   const heroNode = (
     <div data-testid={view.mySeat >= 0 ? `friends-seat-${view.mySeat}` : undefined} style={{ paddingTop: !side && !heroInHand ? 6 : 0 }}>
-      <div ref={side ? undefined : heroRef} data-testid="friends-my-cards" data-cards={myP?.hole?.length ?? 0} className="w-fit mx-auto">{hero}</div>
+      <div ref={side ? undefined : heroRef} data-testid="friends-my-cards" data-cards={myP?.hole?.length ?? 0} className="w-fit mx-auto" style={{ pointerEvents: 'auto' }}>{hero}</div>
     </div>
   );
 
@@ -380,7 +380,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
         {/* Under the table: a little below it, or up on the rail when space is
             short (heroGap < 0); at least as tall as the seats hanging below the
             table beside it, so the action bar never runs into them. */}
-        <div style={{ position: 'relative', zIndex: 6, marginTop: layout.heroGap, minHeight: Math.max(0, layout.sideBelow - layout.padBottom - layout.heroGap) }}>
+        <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: layout.heroGap, minHeight: Math.max(0, layout.sideBelow - layout.padBottom - layout.heroGap) }}>
           {heroNode}
         </div>
       </div>

@@ -1692,8 +1692,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             {tableArea}
             {/* At least as tall as the seats hanging below the table beside it, so the
                 action bar never runs into them. */}
-            <div style={{ position: 'relative', zIndex: 6, marginTop: seatLayout.heroGap, minHeight: Math.max(0, seatLayout.sideBelow - seatLayout.padBottom - seatLayout.heroGap) }}>
-              <div ref={heroRef} className="w-fit mx-auto">{heroSeat}</div>
+            <div style={{ position: 'relative', zIndex: 6, pointerEvents: 'none', marginTop: seatLayout.heroGap, minHeight: Math.max(0, seatLayout.sideBelow - seatLayout.padBottom - seatLayout.heroGap) }}>
+              <div ref={heroRef} className="w-fit mx-auto" style={{ pointerEvents: 'auto' }}>{heroSeat}</div>
             </div>
           </div>
           {actionBar}

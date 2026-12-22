@@ -18,7 +18,7 @@ jobs:
         run: |
           npm run dev -- --port 5173 --strictPort &
           for i in $(seq 1 60); do curl -sf http://localhost:5173 >/dev/null && break; sleep 1; done
-          LOG_IMAGES=1 node scripts/ci/capture-layout.mjs layout-shots
+          LOG_IMAGES=1 LAYOUT_MODES="$(sed -n 2p .github/layout-only 2>/dev/null)" node scripts/ci/capture-layout.mjs layout-shots "$(sed -n 1p .github/layout-only 2>/dev/null)"
         continue-on-error: true
       - uses: actions/upload-artifact@v4
         if: always()
