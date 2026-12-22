@@ -21,7 +21,7 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand } from '../../platform/storage';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
-import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, slowWinMoment } from '../../ui/winMoment';
+import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
 
 // The opponent has no fixed play-style label: it's a blend of traits with
@@ -347,6 +347,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setTimeout(() => setOppBetAnim(null), 950);
   };
 
+  // The pot amount on the table right now (see potOnTable below).
+  const shownPotRef = useRef(0);
   const captureOutgoingBets = (pSB, oSB) => {
     if (pSB <= 0 && oSB <= 0) return;
     // Cancel any in-flight bet-fly animation: when a call/raise both forms a bet AND
@@ -355,14 +357,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setPlayerBetAnim(null);
     setOppBetAnim(null);
     const id = Date.now();
-    setOutgoingBets({
+    setOutgoingBets(cur => ({
       id, playerBet: pSB, oppBet: oSB,
+      // The pot keeps showing this until the piles land, so it grows when they reach it.
+      potBefore: cur?.potBefore ?? shownPotRef.current,
       // Measured from the piles still on screen, so each ghost lands on the pot.
       playerToPot: offsetToPot('trainer', 'bet-chip-player') ?? offsetToPotFromEdge('trainer', 'bottom', 14),
       oppToPot:    offsetToPot('trainer', 'bet-chip-opp')    ?? offsetToPotFromEdge('trainer', 'top', 10),
-    });
+    }));
     // Clear only this collect: an older timer must not cut a newer one short.
-    setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), 550);
+    setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), COLLECT_CLEAR_MS);
   };
 
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
@@ -937,6 +941,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   // Chips already collected into the pot from previous streets
   const collectedPot = pot - playerSB - oppSB;
+  // While bets fly in, the pot still shows what it held before them.
+  const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
+  shownPotRef.current = potOnTable;
 
   return (
     <div className="space-y-3 pt-2">
@@ -965,11 +972,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       {/* Oval poker table */}
       <PokerTable
         // The pot empties as the winnings leave it: the pot-win chip carries it away.
-        pot={collectedPot > 0 && !potWinAnim?.length ? collectedPot : 0}
+        pot={potOnTable > 0 && !potWinAnim?.length ? potOnTable : 0}
         playerBetAnim={playerBetAnim}
         oppBetAnim={oppBetAnim}
         potWinAnim={potWinAnim}
-        collectPulseId={outgoingBets?.id ?? null}
       >
         <WinBanner win={winBanner} />
         {/* Opponent bet — suppressed while its own bet-fly or the collect ghost is in
