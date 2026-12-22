@@ -16,6 +16,7 @@ import { SeatAvatar } from '../trainer/DealMeIn';
 import { HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
 import { fitSeatLayout, SEAT_SIZES } from '../../ui/seatLayout';
 import { collectVars } from '../../ui/chipFlight';
+import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
 
@@ -30,7 +31,7 @@ const POT_FROM_CENTRE = POT_TOP + 13 - (FRIEND_FELT_H - 40) / 2; // pot pill cen
 const HERO_BET_FROM_CENTRE = (FRIEND_FELT_H - 40) / 2 - 14 - 12;  // your bet pile (bottom 14) below the centre
 
 const BET_FLY_MS = 360;
-const COLLECT_MS = 520;
+const COLLECT_MS = COLLECT_CLEAR_MS;   // the piles come off the table (and the pot grows) when they land
 const POT_FLY_MS = 850;
 
 function centreOffset(layout, p) {
@@ -127,7 +128,10 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
         .filter(b => b.amount > 0);
       setFlights({});
       if (swept.length) {
-        setGhosts({ id, bets: swept });
+        // The pot keeps its old amount until the piles land on it, as in Bots.
+        const swTotal = swept.reduce((t, b) => t + b.amount, 0);
+        const nowPot = h.result ? h.result.winners.reduce((t, w) => t + w.amount, 0) : h.pot;
+        setGhosts({ id, bets: swept, potBefore: Math.max(0, nowPot - swTotal) });
         later(() => setGhosts(g => (g?.id === id ? null : g)), COLLECT_MS);
       }
     }
@@ -156,13 +160,13 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
           setPotWin(null); setPending({}); setBanner(null);
           if (meIn) setFlash(mine ? 'win' : 'lose');
         }, POT_FLY_MS);
-      }, swept.length ? COLLECT_MS : 150);
+      }, swept.length ? COLLECT_LANDED_MS : 150);
     }
   }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chipsAt = (seat) => Math.max(0, (view.seats[seat]?.chips ?? 0) - (pending[seat] || 0));
   const resultPot = h?.result ? h.result.winners.reduce((t, w) => t + w.amount, 0) : 0;
-  const pot = !h ? 0 : h.result ? (paying ? 0 : resultPot) : ghosts ? h.pot : h.pot;
+  const pot = !h ? 0 : ghosts ? ghosts.potBefore : h.result ? (paying ? 0 : resultPot) : h.pot;
   const sitBtn = (seat, size) => (
     <button data-testid={`friends-sit-${seat}`} onClick={() => send({ t: 'sit', seat })}
       className="rounded-full text-[10px] font-bold leading-tight"
@@ -240,7 +244,6 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
             potTop={POT_TOP}
             pot={pot}
             potWinAnim={potWin}
-            collectPulseId={ghosts?.id ?? null}
             playerBetAnim={heroInHand && flights[view.mySeat]
               ? { id: flights[view.mySeat].id, amount: flights[view.mySeat].amount, from: '[data-mode="friends"] [data-testid="chip-player"]' }
               : null}

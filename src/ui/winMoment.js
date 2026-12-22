@@ -10,6 +10,8 @@ export const WIN_FLIGHT_MS    = 1300;  // the pot's flight to the player (normal
 // so they leave an empty middle: the sweep runs 0.48s from its first paint, which
 // can lag its timer by a few frames, and the ghosts clear themselves at 550ms.
 export const COLLECT_LANDED_MS = 600;
+// When a sweep's piles are taken off the table (and the pot shows its new amount).
+export const COLLECT_CLEAR_MS = 550;
 
 export function slowWinMoment() {
   return !isAutomatedBrowser();

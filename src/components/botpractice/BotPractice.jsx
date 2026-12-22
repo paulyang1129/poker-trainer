@@ -19,7 +19,7 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref } from '../../platform/storage';
 import { isAutomatedBrowser } from '../../ui/automation';
-import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, slowWinMoment } from '../../ui/winMoment';
+import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SeatAvatar } from '../trainer/DealMeIn';
@@ -367,6 +367,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // When the latest collect started, so the winnings can wait for one already in
   // flight when the hand ends (the river's bets can be swept just before doEndHand).
   const lastCollectAtRef = useRef(-Infinity);
+  // The pot amount on the table right now. A collect keeps showing it until the
+  // piles land, so the pot grows when the chips reach it, not as they set off.
+  const shownPotRef = useRef(0);
   const captureOutgoingBets = (currentBots, currentPlayerBet) => {
     setBotBetAnim(null);
     setPlayerBetAnim(null);
@@ -385,10 +388,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (playerBet <= 0 && botBets.length === 0) return false;
     const id = Date.now();
     const playerToPot = offsetToPot('bots', 'bet-chip-player') ?? offsetToPotFromEdge('bots', 'bottom', 14);
-    setOutgoingBets({ id, playerBet, playerToPot, botBets });
+    setOutgoingBets(cur => ({ id, playerBet, playerToPot, botBets, potBefore: cur?.potBefore ?? shownPotRef.current }));
     lastCollectAtRef.current = performance.now();
     // Clear only this collect: an older timer must not cut a newer one short.
-    setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), 550);
+    setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), COLLECT_CLEAR_MS);
     return true; // a collect is under way (its piles land on the pot in ~480ms)
   };
 
@@ -1597,6 +1600,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   const isResult = phase === 'result';
   const collectedPot = streetPot;
+  // While bets fly in, the pot still shows what it held before them.
+  const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
+  shownPotRef.current = potOnTable;
 
   const communityDelay = (i) => {
     if (isResult) return undefined;
@@ -1651,11 +1657,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <div className="relative mx-auto" style={{ width: seatLayout.tableW, maxWidth: '100%' }}>
         <PokerTable
           // The pot empties as the winnings leave it: the pot-win chips carry it away.
-          pot={collectedPot > 0 && !isResult && !potWinAnim?.length ? collectedPot : 0}
+          pot={potOnTable > 0 && !isResult && !potWinAnim?.length ? potOnTable : 0}
           playerBetAnim={playerBetAnim}
           oppBetAnim={botBetAnim}
           potWinAnim={potWinAnim}
-          collectPulseId={outgoingBets?.id ?? null}
         >
           {bots.map((bot, i) => (
             <div key={bot.id} data-testid={`bot-seat-${bot.id}`} style={{ ...seatStyleFrom(seatLayout, i), zIndex: 5 }}>

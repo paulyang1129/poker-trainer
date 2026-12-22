@@ -83,7 +83,6 @@ export default function PokerTable({
   playerBetAnim = null,
   oppBetAnim = null,
   potWinAnim = null,
-  collectPulseId = null,
   potTop = 118,      // the pot row's top; a taller table (Friends) moves it down to stay centred
   children,
 }) {
@@ -102,14 +101,15 @@ export default function PokerTable({
       {children}
 
       {/* Collected pot pill — prominent between community cards and player bet zone.
-          key={collectPulseId} remounts the pulse element per collect so the CSS animation
-          (delayed to land when the collect ghosts arrive) reliably retriggers. */}
+          The pot only grows once a sweep's piles have landed on it (the modes hold the
+          old amount until then), so key={pot} remounts the pile with a small bump at
+          the moment the chips join it. */}
       {pot > 0 && (
         // Chips sit BESIDE the pill (row, not column) so the pot is only ~30px tall:
         // stacked vertically it reached ~181px and the player's bet pile (top ~164)
         // printed its amount over the pot amount.
         <div className="absolute left-1/2 -translate-x-1/2 flex flex-row items-center gap-1.5" style={{ top: potTop }}>
-          <div key={collectPulseId ?? 'idle'} className={collectPulseId ? 'pot-collect-pulse' : ''}>
+          <div key={pot} className="pot-collect-pulse">
             <ChipStack amount={pot} size="sm" hideLabel />
           </div>
           <div
