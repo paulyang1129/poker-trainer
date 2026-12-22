@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
   totalChips, rebuy, canStartHand, setAway, TableError,
-  cleanStartingStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
+  cleanStartingStack, blindsForStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
 } from '../../src/engine/friendTable.js';
 
 let passed = 0;
@@ -66,6 +66,12 @@ test('a host-typed stack is made safe: whole chips, at least 10 big blinds, at m
   assert.equal(cleanStartingStack('', 100), 100_000);
   assert.equal(cleanStartingStack('abc', 100), 100_000);
   assert.equal(cleanStartingStack(-5, 100), 100_000);
+  // Blinds are 1/100 of the buy-in, rounded to a tidy number.
+  assert.deepEqual(blindsForStack(100_000), { bigBlind: 1000, smallBlind: 500 });
+  assert.deepEqual(blindsForStack(250_000), { bigBlind: 2500, smallBlind: 1250 });
+  assert.deepEqual(blindsForStack(10_000), { bigBlind: 100, smallBlind: 50 });
+  assert.deepEqual(blindsForStack(123_456), { bigBlind: 1200, smallBlind: 600 });
+  assert.deepEqual(blindsForStack(1_000_000), { bigBlind: 10_000, smallBlind: 5000 });
 });
 
 test('nine players: blinds after the button, everyone gets two cards, the hand plays out', () => {

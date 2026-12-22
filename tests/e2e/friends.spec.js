@@ -31,8 +31,8 @@ async function checkDown(pages) {
     if (/wins? /.test(status)) return status;
     let acted = false;
     for (const p of pages) {
-      const check = p.getByTestId('friends-check');
-      const call = p.getByTestId('friends-call');
+      const check = p.getByTestId('friends-screen').getByTestId('action-check');
+      const call = p.getByTestId('friends-screen').getByTestId('action-call');
       // The turn can move on between the look and the click (the turn clock), so a
       // click that can't land in 2s just means "look again", not a hang.
       const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, () => false);
@@ -62,7 +62,7 @@ test('FR-01 host opens a table; friends join by link, sit and play a hand to sho
   await page.getByTestId('friends-deal').click();
 
   // Each player sees two cards of their own.
-  for (const p of [page, sam, jo]) await expect(p.getByTestId('friends-my-cards').locator('> *')).toHaveCount(2);
+  for (const p of [page, sam, jo]) await expect(p.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
   // First hand: Paul is the button and acts first three-handed.
   await expect(page.getByTestId('friends-status')).toContainText('Your turn');
   await expect(sam.getByTestId('friends-status')).toContainText('Waiting for Paul');
@@ -76,22 +76,26 @@ test('FR-01 host opens a table; friends join by link, sit and play a hand to sho
 });
 
 test('FR-02 a raise, a fold and a call move the chips the same on every screen', async ({ page }) => {
-  const code = await hostTable(page, 'Paul', 10000);
+  const code = await hostTable(page, 'Paul', 100000);
   const sam = await page.context().newPage();
   await joinTable(sam, code, 'Sam', 3);
   await page.getByTestId('friends-deal').click();
-  // Heads-up: the button (Paul) is the small blind and acts first.
+  // Heads-up: the button (Paul) is the small blind (500 of 500/1,000) and acts first.
   await expect(page.getByTestId('friends-status')).toContainText('Your turn');
-  await page.getByTestId('friends-raise').click();
-  await page.getByTestId('friends-raise-panel').getByRole('button', { name: 'Pot', exact: true }).click();
-  await expect(page.getByTestId('friends-raise-confirm')).toHaveText('Raise to 300');
-  await page.getByTestId('friends-raise-confirm').click();
-  await expect(sam.getByTestId('friends-call')).toHaveText('Call 200');
-  await sam.getByTestId('friends-fold').click();
-  await expect(page.getByTestId('friends-status')).toContainText('You win 400');
-  await expect(sam.getByTestId('friends-status')).toContainText('Paul wins 400');
-  await expect(page.getByTestId('friends-seat-0')).toContainText('10,100');
-  await expect(sam.getByTestId('friends-seat-3')).toContainText('9,900');
+  const paul = page.getByTestId('friends-screen');
+  await paul.getByTestId('action-raise').click();
+  await expect(paul.getByTestId('raise-confirm')).toHaveText('Raise to $2,000');
+  await paul.getByTestId('raise-confirm').click();
+  const samScreen = sam.getByTestId('friends-screen');
+  await expect(samScreen.getByTestId('action-call')).toContainText('1,000');
+  await samScreen.getByTestId('action-fold').click();
+  await expect(page.getByTestId('friends-status')).toContainText('You win 3,000');
+  await expect(sam.getByTestId('friends-status')).toContainText('Paul wins 3,000');
+  // Same chip counts on both screens once the pot has landed.
+  await expect(page.getByTestId('friends-seat-0')).toContainText('101,000');
+  await expect(page.getByTestId('friends-seat-3')).toContainText('99,000');
+  await expect(sam.getByTestId('friends-seat-0')).toContainText('101,000');
+  await expect(sam.getByTestId('friends-seat-3')).toContainText('99,000');
 });
 
 test('FR-03 a wrong code says so; leaving the table frees the seat', async ({ page }) => {
@@ -120,14 +124,17 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await expect(page.getByTestId('friends-stack')).toHaveValue('100,000');
   // Typed amounts get commas; too small says what it will use.
   await page.getByTestId('friends-stack').fill('500');
-  await expect(page.getByTestId('friends-stack-note')).toContainText('The smallest stack is 1,000');
+  await expect(page.getByTestId('friends-stack-note')).toContainText('The smallest stack is 10,000');
   await page.getByTestId('friends-stack').fill('250000');
   await expect(page.getByTestId('friends-stack')).toHaveValue('250,000');
+  await expect(page.getByTestId('friends-stack-note')).toContainText('Blinds 1,250/2,500');
   await page.getByTestId('friends-name').fill('Paul');
   await page.getByTestId('friends-host-btn').click();
   const code = (await page.getByTestId('friends-table-code').textContent()).trim();
   await expect(page.getByTestId('friends-seat-0')).toContainText('250,000');
-  await expect(page.getByTestId('friends-table-stack')).toContainText('Stacks 250,000');
+  await expect(page.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
+  // Blinds follow the buy-in: 100 big blinds.
+  await expect(page.getByTestId('friends-table-stack')).toContainText('$1,250/$2,500');
   await expect(page.getByTestId('friends-status')).toContainText(`Share code ${code}`);
 
   // A friend sees the host's stack, nine seats (eight open) and gets the same stack.
@@ -135,7 +142,7 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await sam.goto(`/?net=local&table=${code}`);
   await sam.getByTestId('friends-name').fill('Sam');
   await sam.getByTestId('friends-join-btn').click();
-  await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks 250,000');
+  await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
   await expect(sam.locator('[data-testid^="friends-sit-"]')).toHaveCount(8);
   await sam.getByTestId('friends-sit-8').click();
   await expect(sam.getByTestId('friends-seat-8')).toContainText('250,000');

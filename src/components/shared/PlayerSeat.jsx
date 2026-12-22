@@ -100,6 +100,7 @@ export default function PlayerSeat({
   position = null,   // 'BTN' | 'SB' | 'BB' | ... — shown as a small tag (BTN as the dealer "D")
   acting = false,    // this seat is deciding right now: gold ring on the avatar
   lastAction = null, // what this seat did last on this street, e.g. "Call 2,000"
+  showCards = true,  // false: a seat that isn't in this hand (Friends), no card backs
 }) {
   const avatarSizes = { hero: HERO_AVATAR.size, opp: 46, top: 32, side: 28 };
   const avSize = avatarSizes[variant] ?? HERO_AVATAR.size;
@@ -220,18 +221,23 @@ export default function PlayerSeat({
           {name && <span style={{ fontSize: 9, color: '#9ca3af', fontWeight: 600 }}>{name}</span>}
           <PositionTag position={position} seatId={seatId} />
         </span>
-        <div className="flex gap-0.5">
-          {[0, 1].map(i => (
-            <Card
-              key={`${dealKey}-${seatId}-${i}-${faceDown}`}
-              card={faceDown ? null : cards[i] ?? null}
-              faceDown={faceDown || !cards[i]}
-              size="sm"
-              flipIn={!faceDown && !!cards[i]}
-            />
-          ))}
-        </div>
-        <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>
+        {showCards ? (
+          <div className="flex gap-0.5">
+            {[0, 1].map(i => (
+              <Card
+                key={`${dealKey}-${seatId}-${i}-${faceDown}`}
+                card={faceDown ? null : cards[i] ?? null}
+                faceDown={faceDown || !cards[i]}
+                size="sm"
+                flipIn={!faceDown && !!cards[i]}
+              />
+            ))}
+          </div>
+        ) : (
+          // Not in this hand: the chip count sits under the name, no card backs
+          <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>
+        )}
+        {showCards && <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>}
         {folded
           ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700, letterSpacing: '0.06em' }}>FOLD</span>
           : lastAction
@@ -254,19 +260,23 @@ export default function PlayerSeat({
           {name && <span style={{ fontSize: 8, color: '#9ca3af', fontWeight: 600 }}>{name}</span>}
           <PositionTag position={position} seatId={seatId} />
         </span>
-        <div style={{ position: 'relative', width: 49, height: 52, flexShrink: 0 }}>
-          {[0, 1].map(i => (
-            <div key={i} style={{ position: 'absolute', left: i * 13, top: 0 }}>
-              <Card
-                card={faceDown ? null : cards[i] ?? null}
-                faceDown={faceDown || !cards[i]}
-                size="sm"
-                flipIn={!faceDown && !!cards[i]}
-              />
-            </div>
-          ))}
-        </div>
-        <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>
+        {showCards ? (
+          <div style={{ position: 'relative', width: 49, height: 52, flexShrink: 0 }}>
+            {[0, 1].map(i => (
+              <div key={i} style={{ position: 'absolute', left: i * 13, top: 0 }}>
+                <Card
+                  card={faceDown ? null : cards[i] ?? null}
+                  faceDown={faceDown || !cards[i]}
+                  size="sm"
+                  flipIn={!faceDown && !!cards[i]}
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>
+        )}
+        {showCards && <span data-testid={`chip-bot-${seatId}`} style={CHIP_TEXT.md}>{fmt(chips)}</span>}
         {folded
           ? <span style={{ fontSize: 8, color: '#ef4444', fontWeight: 700 }}>FOLD</span>
           : lastAction

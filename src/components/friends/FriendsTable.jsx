@@ -2,25 +2,20 @@
 // The host's browser runs the game (friendSession.js → engine/friendTable.js);
 // this screen only shows the view it gets and sends button presses.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Card from '../shared/Card';
 import { SeatAvatar } from '../trainer/DealMeIn';
+import ActionButtons from '../shared/ActionButtons';
+import RaiseMenu from '../shared/RaiseMenu';
+import FriendsFelt from './FriendsFelt';
 import { HostSession, GuestSession } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
-import { evaluateBestHand } from '../../engine/handEvaluator';
 import {
-  fmtChips, cleanStartingStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
+  fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
 } from '../../engine/friendTable';
-import {
-  FRIEND_SEAT_SPOTS, FRIEND_BET_SPOTS, FRIEND_MINI_LEFT, FRIEND_SHOW_SIDE, FRIEND_SHOW_SCALE, FRIEND_TABLE_H, FRIEND_SEAT_W, spotCss,
-} from '../../ui/friendSeats';
+import { BIG_BLIND, fmt } from '../../engine/constants';
 import { loadPref, savePref, loadTabPref, saveTabPref } from '../../platform/storage';
 
-const BIG_BLIND = 100;
+// Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
-
-// Seat and bet spots around the felt, clockwise from the bottom (where you sit).
-const SPOTS = FRIEND_SEAT_SPOTS.map(spotCss);
-const BET_SPOTS = FRIEND_BET_SPOTS.map(spotCss);
 
 // What the host typed in the stack box: digits only, shown with commas.
 const stackDigits = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
@@ -48,18 +43,6 @@ function inviteLink(code) {
   url.searchParams.set('table', code);
   if (new URLSearchParams(window.location.search).get('net') === 'local') url.searchParams.set('net', 'local');
   return url.toString();
-}
-
-function useWide(query = '(min-width: 440px)') {
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(query);
-    if (!mq) return;
-    const on = () => setWide(mq.matches);
-    mq.addEventListener?.('change', on);
-    return () => mq.removeEventListener?.('change', on);
-  }, [query]);
-  return wide;
 }
 
 // A countdown that ticks locally from the milliseconds the host sent.
@@ -109,7 +92,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     setPhase('connecting');
     const s = new HostSession({
       transport: pickTransport(), me: me(), onView, onError: showError,
-      settings: { bigBlind: BIG_BLIND, startingStack: cleanStartingStack(stackText, BIG_BLIND) },
+      settings: (() => { const startingStack = cleanStartingStack(stackText, BIG_BLIND); return { ...blindsForStack(startingStack), startingStack }; })(),
     });
     sessionRef.current = s;
     try {
@@ -301,7 +284,7 @@ function StackField({ stackText, setStackText, input }) {
   const note = !digits ? `Empty: everyone starts with ${fmtChips(FRIEND_DEFAULT_STACK)}.`
     : n < MIN_STACK ? `The smallest stack is ${fmtChips(MIN_STACK)}, so everyone starts with that.`
       : n > FRIEND_MAX_STACK ? `The largest stack is ${fmtChips(FRIEND_MAX_STACK)}.`
-        : `Everyone at the table starts with ${fmtChips(stack)}. Blinds 50/100.`;
+        : `Everyone at the table starts with ${fmtChips(stack)}. Blinds ${fmtChips(blindsForStack(stack).smallBlind)}/${fmtChips(blindsForStack(stack).bigBlind)}.`;
   return (
     <label className="block">
       <span className="block text-xs mb-1.5" style={{ color: '#9ca3af' }}>Starting stack for every player</span>
@@ -319,23 +302,23 @@ function StackField({ stackText, setStackText, input }) {
 // ── The table ────────────────────────────────────────────────────────────────
 
 function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause }) {
-  const wide = useWide();
+  const [raising, setRaising] = useState(false);
   const h = view.hand;
-  const n = view.seats.length;
-  const anchor = view.mySeat >= 0 ? view.mySeat : (meta.hostSeat >= 0 ? meta.hostSeat : 0);
-  const spotOf = (seat) => (seat - anchor + n) % n;
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
   const seated = view.seats.filter(Boolean).length;
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
   const myPlayer = h && view.mySeat >= 0 ? h.players[view.mySeat] : null;
-  const winners = new Set((h?.result?.winners || []).map(w => w.seat));
   const nameAt = (s) => view.seats[s]?.name || 'A player';
+  const legal = view.legal;
+  // The raise sheet closes when the turn moves on.
+  const turnKey = h ? `${h.num}-${h.street}-${h.tableBet}-${h.toAct}` : '';
+  useEffect(() => { setRaising(false); }, [turnKey]);
 
   let status;
   if (h && !h.result) {
-    status = view.legal
-      ? `Your turn${turnSecs ? ` · ${turnSecs}s` : ''}`
+    status = legal
+      ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call` : ' · no bet to you'}${turnSecs ? ` · ${turnSecs}s` : ''}`
       : `Waiting for ${nameAt(h.toAct)}${turnSecs ? ` · ${turnSecs}s` : ''}`;
   } else if (h?.result) {
     status = resultText(h.result, nameAt, view.mySeat) + (nextSecs ? ` · next hand in ${nextSecs}s` : '');
@@ -348,125 +331,117 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   }
   if (!h?.result && view.mySeat < 0) status = `Pick an open seat to play. ${status}`;
 
-  // Before the flop only a pocket pair is worth naming.
-  const myHandName = myPlayer?.hole && h && (h.board.length > 0 || myPlayer.hole[0].rank === myPlayer.hole[1].rank)
-    ? evaluateBestHand([...myPlayer.hole, ...h.board])?.name : null;
+  const headerBtn = 'text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border';
+  const won = h?.result && h.result.winners.some(w => w.seat === view.mySeat && w.amount > 0);
+  const maxOppTotal = h ? Math.max(0, ...Object.entries(h.players)
+    .filter(([k, q]) => Number(k) !== view.mySeat && !q.folded && (view.seats[k]?.chips ?? 0) > 0)
+    .map(([k, q]) => view.seats[k].chips + q.streetBet)) : 0;
 
   return (
-    <div data-testid="friends-table" className="space-y-3">
-      {/* Table bar: code (tap to copy), invite link, leave */}
-      <div className="flex items-center gap-2">
+    <div data-testid="friends-table" className="space-y-2">
+      {/* Table bar: code (tap to copy), invite link, leave — styled like the Bots header */}
+      <div className="flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
-          <p className="text-[10px] uppercase tracking-[0.2em]" style={{ color: '#9ca3af' }}>
-            {copied === 'code' ? 'Code copied' : 'Table code · tap to copy'}
+          <p className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
+            {copied === 'code' ? 'Code copied' : 'Tap to copy code'}
           </p>
-          <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em]">{meta.code}</p>
-          <p data-testid="friends-table-stack" className="text-[10px]" style={{ color: '#9ca3af' }}>
-            Stacks {fmtChips(view.settings.startingStack)} · blinds {fmtChips(view.settings.smallBlind)}/{fmtChips(view.settings.bigBlind)}
+          <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em] text-white">{meta.code}</p>
+          <p data-testid="friends-table-stack" className="text-[10px] text-gray-500 whitespace-nowrap truncate">
+            Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
           </p>
         </button>
-        <button data-testid="friends-invite" onClick={share} className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: '#1f2937' }}>
+        <button data-testid="friends-invite" onClick={share} className={headerBtn}
+          style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
           {copied === 'link' ? 'Link copied' : 'Invite link'}
         </button>
-        <button data-testid="friends-leave" onClick={leave} className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: '#2a1215', color: '#fca5a5' }}>
-          {meta.isHost ? 'Close table' : 'Leave'}
+        <button data-testid="friends-leave" onClick={leave} className={headerBtn}
+          style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
+          {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
       </div>
 
-      {/* Felt and seats */}
-      <div className="relative" style={{ height: wide ? FRIEND_TABLE_H.wide : FRIEND_TABLE_H.phone }}>
-        <div className="absolute rounded-[999px]" style={{
-          inset: '38px 46px',
-          background: 'radial-gradient(ellipse at 50% 40%, #1d6b40 0%, #145230 55%, #0e3d25 100%)',
-          border: '8px solid #5a3018', boxShadow: '0 0 0 2px #3a1d0a, 0 18px 40px rgba(0,0,0,0.7)',
-        }} />
-        {/* Board and pot */}
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1.5">
-          <div data-testid="friends-board" className="flex gap-1" style={{ minHeight: wide ? 70 : 52 }}>
-            {(h?.board || []).map((c, i) => <Card key={`${h.num}-${i}`} card={c} size={wide ? 'md' : 'sm'} flipIn />)}
+      {h && !h.result && (
+        <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold px-1" style={{ color: 'rgba(240,165,0,0.7)' }}>
+          {STREET_LABEL[h.street] || ''}
+        </p>
+      )}
+
+      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} />
+
+      {/* Bottom action bar, as on the Bots table */}
+      <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
+        {h?.result ? (
+          <div data-testid="hand-result" role="status" className="rounded-2xl border px-4 py-3" style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.08)' }}>
+            <p data-testid="friends-status" className="text-base font-extrabold" style={{ color: won ? '#6ee7b7' : '#e5e7eb' }}>{status}</p>
           </div>
-          {h && (
-            <p data-testid="friends-pot" className="text-xs font-bold px-2 py-0.5 rounded-full"
-              style={{ background: 'rgba(0,0,0,0.45)', color: '#fde68a' }}>
-              Pot {fmtChips(h.result ? h.result.winners.reduce((t, w) => t + w.amount, 0) : h.potTotal)}
-            </p>
-          )}
-        </div>
-        {/* Bets in front of each seat */}
-        {h && !h.result && Object.entries(h.players).map(([k, p]) => p.streetBet > 0 && (
-          <div key={`bet-${k}`} data-testid={`friends-bet-${k}`} className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded-full"
-            style={{ ...BET_SPOTS[spotOf(Number(k))], background: 'rgba(0,0,0,0.55)', color: '#fff' }}>
-            <span className="inline-block rounded-full" style={{ width: 9, height: 9, background: '#f5c518', border: '1.5px dashed #92400e' }} />
-            {fmtChips(p.streetBet)}
+        ) : (
+          <p data-testid="turn-status" className="flex justify-between text-xs px-1" aria-live="polite">
+            <span data-testid="friends-status" style={{ color: legal ? '#f5c518' : '#9ca3af', fontWeight: 700 }}>{status}</span>
+            {h && <span data-testid="friends-pot" style={{ color: '#d1d5db', fontVariantNumeric: 'tabular-nums' }}>Pot {fmt(h.potTotal)}</span>}
+          </p>
+        )}
+
+        {legal && h && !h.result && (
+          <div className="relative">
+            {raising && legal.canRaise && (
+              <RaiseMenu
+                pot={h.potTotal}
+                playerSB={myPlayer?.streetBet ?? 0}
+                oppSB={h.tableBet}
+                playerChips={me?.chips ?? 0}
+                maxOppTotal={maxOppTotal}
+                minRaiseTotal={legal.minTarget}
+                bigBlind={view.settings.bigBlind}
+                onRaise={(total) => { setRaising(false); send({ t: 'act', action: { type: 'raise', amount: Math.min(total, legal.maxTarget) } }); }}
+                onCancel={() => setRaising(false)}
+              />
+            )}
+            <ActionButtons
+              onAction={(a) => (a === 'raise' ? setRaising(true) : send({ t: 'act', action: { type: a } }))}
+              disabled={false}
+              toCall={legal.toCall}
+              raiseLocked={!legal.canRaise}
+              chipsIn={myPlayer?.streetBet ?? 0}
+            />
           </div>
-        ))}
-        {view.seats.map((s, seat) => (
-          <div key={seat} className="absolute -translate-x-1/2 -translate-y-1/2" style={SPOTS[spotOf(seat)]}>
-            {s ? (
-              <Seat seat={seat} s={s} p={h?.players?.[seat]} h={h} me={seat === view.mySeat}
-                miniLeft={FRIEND_MINI_LEFT[spotOf(seat)]} showSide={FRIEND_SHOW_SIDE[spotOf(seat)]}
-                connected={meta.connected?.[seat] !== false} winner={winners.has(seat)} />
-            ) : view.mySeat < 0 ? (
-              <button data-testid={`friends-sit-${seat}`} onClick={() => send({ t: 'sit', seat })}
-                className="rounded-full text-xs font-bold" style={{ width: 58, height: 58, background: 'rgba(224,48,48,0.9)', border: '2px solid #fca5a5' }}>
-                Sit here
+        )}
+
+        {/* Between hands */}
+        {(!h || h.result) && (
+          <div className="flex flex-wrap gap-2 justify-center">
+            {meta.isHost && !meta.running && (
+              <button data-testid="friends-deal" disabled={!view.canStart} onClick={deal}
+                className="w-full text-white font-bold py-4 text-base tracking-widest uppercase transition-all duration-150 active:scale-95 disabled:opacity-40"
+                style={{ background: view.canStart ? '#e03030' : '#2a2a33', borderRadius: 8 }}>
+                ♠ Deal
               </button>
-            ) : (
-              <div className="rounded-full flex items-center justify-center text-[10px]" style={{ width: 46, height: 46, border: '1.5px dashed #3a3a44', color: '#55555f' }}>
-                Open
-              </div>
+            )}
+            {meta.isHost && meta.running && (
+              <button data-testid="friends-pause" onClick={pause} className="rounded-lg px-4 py-2 text-sm font-semibold border"
+                style={{ color: '#9ca3af', borderColor: '#2a2a32' }}>
+                Pause dealing
+              </button>
+            )}
+            {me && me.chips === 0 && (
+              <button data-testid="friends-rebuy" onClick={() => send({ t: 'rebuy' })} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: '#14532d' }}>
+                Take a new stack ({fmt(view.settings.startingStack)})
+              </button>
             )}
           </div>
-        ))}
-      </div>
-
-      {/* Your cards */}
-      {myPlayer?.hole && (
-        <div className="flex items-center justify-center gap-3">
-          <div className="flex gap-1.5" data-testid="friends-my-cards" style={{ opacity: myPlayer.folded ? 0.45 : 1 }}>
-            {myPlayer.hole.map((c, i) => <Card key={`${h.num}-${i}`} card={c} size="md" animDelay={i * 80} />)}
+        )}
+        {meta.isHost && meta.running && h && !h.result && (
+          <div className="flex justify-center">
+            <button data-testid="friends-pause" onClick={pause} className="text-xs underline" style={{ color: '#9ca3af' }}>
+              Pause after this hand
+            </button>
           </div>
-          {(myPlayer.folded || myHandName) && <p className="text-sm font-semibold" style={{ color: '#fde68a' }}>{myPlayer.folded ? 'Folded' : myHandName}</p>}
-        </div>
-      )}
-
-      <p data-testid="friends-status" className="text-center text-sm font-semibold" style={{ color: view.legal ? '#fde68a' : '#d1d5db' }}>
-        {status}
-      </p>
-
-      {view.legal && <ActionBar legal={view.legal} hand={h} me={me} myPlayer={myPlayer} send={send} key={`${h.num}-${h.street}-${h.tableBet}`} />}
-
-      {/* Between hands */}
-      {(!h || h.result) && (
-        <div className="flex flex-wrap gap-2 justify-center">
-          {meta.isHost && !meta.running && (
-            <button data-testid="friends-deal" disabled={!view.canStart} onClick={deal}
-              className="rounded-lg px-6 py-3 font-bold" style={{ background: view.canStart ? '#e03030' : '#2a2a33', color: view.canStart ? '#fff' : '#6b7280' }}>
-              Deal
-            </button>
-          )}
-          {meta.isHost && meta.running && (
-            <button data-testid="friends-pause" onClick={pause} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: '#1f2937' }}>
-              Pause dealing
-            </button>
-          )}
-          {me && me.chips === 0 && (
-            <button data-testid="friends-rebuy" onClick={() => send({ t: 'rebuy' })} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: '#14532d' }}>
-              Take a new stack ({fmtChips(view.settings.startingStack)})
-            </button>
-          )}
-        </div>
-      )}
-      {meta.isHost && meta.running && h && !h.result && (
-        <div className="flex justify-center">
-          <button data-testid="friends-pause" onClick={pause} className="text-xs underline" style={{ color: '#9ca3af' }}>
-            Pause after this hand
-          </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
+
+const STREET_LABEL = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 
 function resultText(result, nameAt, mySeat) {
   const won = result.winners.filter(w => w.amount > 0);
@@ -474,120 +449,4 @@ function resultText(result, nameAt, mySeat) {
   const who = (s) => (s === mySeat ? 'You' : nameAt(s));
   const parts = won.map(w => `${who(w.seat)} ${w.seat === mySeat ? 'win' : 'wins'} ${fmtChips(w.amount)}${w.handName && result.showdown ? ` with ${w.handName}` : ''}`);
   return parts.join(', ');
-}
-
-function Seat({ seat, s, p, h, me, connected, winner, miniLeft, showSide }) {
-  const acting = h && !h.result && h.toAct === seat;
-  const tag = h ? (h.dealer === seat ? 'D' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null) : null;
-  const away = s.away || !connected;
-  return (
-    <div data-testid={`friends-seat-${seat}`} className="relative flex flex-col items-center" style={{ width: FRIEND_SEAT_W, opacity: p?.folded ? 0.5 : away ? 0.6 : 1 }}>
-      {p?.lastAction && !h?.result && (
-        <span className="text-[10px] font-bold px-1.5 rounded mb-0.5 whitespace-nowrap" style={{ background: '#111827', color: '#e5e7eb' }}>
-          {p.lastAction}
-        </span>
-      )}
-      <div className="relative">
-        <div className="rounded-full" style={{
-          boxShadow: acting ? '0 0 0 3px #f5c518, 0 0 14px rgba(245,197,24,0.6)' : winner ? '0 0 0 3px #22c55e, 0 0 16px rgba(34,197,94,0.6)' : 'none',
-        }}>
-          <SeatAvatar avatarId={s.avatar} size={me ? 40 : 36} />
-        </div>
-        {tag && (
-          <span className="absolute -right-2 -top-1 rounded-full text-[9px] font-black flex items-center justify-center"
-            style={{ width: 18, height: 18, background: tag === 'D' ? '#fff' : '#1f2937', color: tag === 'D' ? '#111' : '#fde68a', border: '1px solid #000' }}>
-            {tag}
-          </span>
-        )}
-        {/* Face-down cards for others in the hand, beside the avatar toward the middle */}
-        {p && !me && !p.folded && !p.hole && (
-          <div className="absolute flex" style={{ ...(miniLeft ? { right: 30 } : { left: 30 }), top: 10, gap: 1, zIndex: 2 }}>
-            {[0, 1].map(i => <div key={i} style={{ width: 13, height: 19, borderRadius: 3, background: '#0d1f45', border: '1px solid rgba(198,161,40,0.6)' }} />)}
-          </div>
-        )}
-        {p && !me && !p.folded && p.hole && (showSide === 'left' || showSide === 'right') && <ShowCards hole={p.hole} style={{ [showSide === 'left' ? 'right' : 'left']: 'calc(100% + 2px)', top: -3 }} />}
-      </div>
-      {/* Face-up cards at a showdown, above the seat for the bottom and low side seats */}
-      {p && !me && !p.folded && p.hole && showSide === 'up' && <ShowCards hole={p.hole} style={{ bottom: 'calc(100% + 2px)', left: '50%', transform: 'translateX(-50%)' }} />}
-      <div className="mt-0.5 rounded-md px-1.5 text-center leading-tight" style={{ background: 'rgba(0,0,0,0.65)', minWidth: 60, maxWidth: FRIEND_SEAT_W }}>
-        <p className="text-[11px] font-semibold truncate" style={{ maxWidth: FRIEND_SEAT_W - 6, color: me ? '#fde68a' : '#fff' }}>{me ? `${s.name} (you)` : s.name}</p>
-        <p className="text-[11px] tabular-nums" style={{ color: '#a7f3d0' }}>{away ? 'away' : fmtChips(s.chips)}</p>
-      </div>
-    </div>
-  );
-}
-
-// A player's two face-up cards at a showdown, drawn a little smaller than 'sm'.
-function ShowCards({ hole, style }) {
-  const w = 36 * FRIEND_SHOW_SCALE, hgt = 52 * FRIEND_SHOW_SCALE;
-  return (
-    <div className="absolute flex" style={{ ...style, gap: 2, zIndex: 3 }} data-testid="friends-show-cards">
-      {hole.map((c, i) => (
-        <div key={i} style={{ width: w, height: hgt }}>
-          <div style={{ transform: `scale(${FRIEND_SHOW_SCALE})`, transformOrigin: 'top left' }}>
-            <Card card={c} size="sm" flipIn />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ActionBar({ legal, hand, me, myPlayer, send }) {
-  const [raising, setRaising] = useState(false);
-  const [target, setTarget] = useState(legal.minTarget);
-  const facing = legal.toCall > 0;
-  const potAfterCall = hand.potTotal + legal.toCall;
-  const clamp = (v) => Math.max(legal.minTarget, Math.min(legal.maxTarget, Math.round(v / 50) * 50 || legal.minTarget));
-  const presets = [
-    ['Min', legal.minTarget],
-    ['½ Pot', clamp(hand.tableBet + potAfterCall / 2)],
-    ['Pot', clamp(hand.tableBet + potAfterCall)],
-    ['All-in', legal.maxTarget],
-  ];
-  const btn = 'rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform';
-  const act = (action) => send({ t: 'act', action });
-
-  if (raising) {
-    return (
-      <div data-testid="friends-raise-panel" className="rounded-2xl p-3 space-y-3" style={{ background: '#121216', border: '1px solid #2a2a33' }}>
-        <div className="grid grid-cols-4 gap-1.5">
-          {presets.map(([label, v]) => (
-            <button key={label} onClick={() => setTarget(v)} className="rounded-lg py-1.5 text-xs font-semibold"
-              style={{ background: target === v ? '#78350f' : '#1f2937' }}>{label}</button>
-          ))}
-        </div>
-        <input type="range" aria-label="Amount" min={legal.minTarget} max={legal.maxTarget} step={50} value={target}
-          onChange={e => setTarget(clamp(Number(e.target.value)))} className="w-full" />
-        <div className="grid grid-cols-3 gap-2">
-          <button onClick={() => setRaising(false)} className={btn} style={{ background: '#1f2937' }}>Cancel</button>
-          <button data-testid="friends-raise-confirm" onClick={() => act({ type: 'raise', amount: target })}
-            className={`${btn} col-span-2`} style={{ background: 'linear-gradient(170deg,#78350f,#d97706 45%,#78350f)', color: '#fff7ed' }}>
-            {target >= legal.maxTarget ? `All-in ${fmtChips(target)}` : legal.betLabel === 'Bet' ? `Bet ${fmtChips(target)}` : `Raise to ${fmtChips(target)}`}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div data-testid="friends-actions" className="grid grid-cols-3 gap-2">
-      <button data-testid="friends-fold" onClick={() => act({ type: 'fold' })} className={btn}
-        style={{ background: 'linear-gradient(170deg,#7f1d1d,#991b1b 45%,#7f1d1d)', color: '#fecaca' }}>Fold</button>
-      {facing ? (
-        <button data-testid="friends-call" onClick={() => act({ type: 'call' })} className={btn}
-          style={{ background: 'linear-gradient(170deg,#1e3a8a,#2563eb 45%,#1e3a8a)', color: '#dbeafe' }}>
-          {legal.toCall >= (me?.chips ?? 0) ? 'All-in' : 'Call'} {fmtChips(legal.toCall)}
-        </button>
-      ) : (
-        <button data-testid="friends-check" onClick={() => act({ type: 'check' })} className={btn}
-          style={{ background: 'linear-gradient(170deg,#1f2937,#374151 45%,#1f2937)', color: '#e5e7eb' }}>Check</button>
-      )}
-      <button data-testid="friends-raise" disabled={!legal.canRaise} onClick={() => { setTarget(legal.minTarget); setRaising(true); }} className={btn}
-        style={legal.canRaise
-          ? { background: 'linear-gradient(170deg,#78350f,#d97706 45%,#78350f)', color: '#fde68a' }
-          : { background: '#1a1a1f', color: '#4b5563' }}>
-        {legal.betLabel}
-      </button>
-    </div>
-  );
 }

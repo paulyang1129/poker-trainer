@@ -9,7 +9,10 @@
 import { useState } from 'react';
 import { fmt, BIG_BLIND } from '../../engine/constants';
 
-export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel }) {
+// minRaiseTotal: the smallest legal "raise to", when the game's own rules already
+// know it (Friends tables); otherwise it is worked out here. bigBlind: the table's
+// big blind (Friends tables set it from the buy-in; Bots and Trainer use BIG_BLIND).
+export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel, minRaiseTotal = null, bigBlind = BIG_BLIND }) {
   const facingBet = oppSB > playerSB;
   const maxTotal  = playerChips + playerSB;
   // Effective all-in is capped at the most any active opponent can cover.
@@ -17,8 +20,8 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   // Min raise = call amount + last raise increment (which is at least 1 BB).
   // When player has less than a full BB committed (only the forced SB or nothing),
   // the raise increment equals the full opponent bet (2× rule from the SB seat).
-  const lastIncrement = facingBet ? (playerSB < BIG_BLIND ? oppSB : oppSB - playerSB) : BIG_BLIND;
-  const minTotal = Math.min(oppSB + Math.max(lastIncrement, BIG_BLIND), maxTotal);
+  const lastIncrement = facingBet ? (playerSB < bigBlind ? oppSB : oppSB - playerSB) : bigBlind;
+  const minTotal = minRaiseTotal ?? Math.min(oppSB + Math.max(lastIncrement, bigBlind), maxTotal);
 
   const [custom, setCustom]     = useState(minTotal);
   const [inputVal, setInputVal] = useState(String(minTotal));
@@ -74,10 +77,10 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   const customExtra = custom - playerSB;
 
   // Big blinds and share of the pot for the amount readout.
-  const bb = custom / BIG_BLIND;
+  const bb = custom / bigBlind;
   const bbText = `${Number.isInteger(bb) ? bb : bb.toFixed(1)} BB`;
   const potShare = potAfterCall > 0 ? Math.round(((custom - (facingBet ? oppSB : playerSB)) / potAfterCall) * 100) : null;
-  const step = (dir) => applyTotal(custom + dir * BIG_BLIND);
+  const step = (dir) => applyTotal(custom + dir * bigBlind);
 
   // A sheet that sits directly above the action buttons (it used to float over
   // the table and hid the player's hole cards and the board while sizing).
@@ -143,7 +146,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
           type="range"
           min={minTotal}
           max={maxTotal}
-          step={BIG_BLIND}
+          step={bigBlind}
           value={custom}
           aria-label={`${verb} size`}
           onChange={(e) => applyTotal(Number(e.target.value))}
