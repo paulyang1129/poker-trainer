@@ -81,7 +81,7 @@ async function test(name, fn) {
 }
 
 const ROUNDS = 500;  // a quick hash for tests; the app uses HANDOFF_ID_ROUNDS
-const FAST = { hashRounds: ROUNDS, stagger: 1_500, carryOnMs: 10_000, resumeHoldMs: 300 };
+const FAST = { hashRounds: ROUNDS, stagger: 4_000, carryOnMs: 15_000, resumeHoldMs: 300 };
 
 // One person at the table: whichever session they're in now (guest or host).
 function person(name, playerId) {
