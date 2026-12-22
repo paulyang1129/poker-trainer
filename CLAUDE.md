@@ -32,7 +32,7 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — full preflop→river gameplay, opponent AI, per-decision grading |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. "Play a regular hand instead" deals a fresh hand with the practice chips |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
@@ -93,6 +93,7 @@ src/
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
 │   ├── botTable.js         # Bots table seats (makeBot) and each bot's decider for the betting loop
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
+│   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
@@ -111,7 +112,7 @@ src/
 │
 └── components/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
-    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + TrainerBadges, Scorecard, StatsPanel, RangeGrid...
+    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + SituationPicker, TrainerBadges, Scorecard, StatsPanel, RangeGrid...
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), HandHistoryPanel
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
@@ -154,3 +155,13 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - Test hooks: read overrides only through `testOverrides()`; it returns `{}` in production builds.
 - All saved data goes through `src/platform/storage.js` (one file to swap for native storage).
 - Pure visual math (seat positions, colors) goes in `src/ui/`.
+
+### Practice situations (Trainer)
+- Templates live in `engine/situations.js`: each has a group, story, hero position, stack depth, the action so far
+  (`script`, in big blinds), an opponent range and variants (hero cards, board, best play, size, why).
+  Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
+- `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
+  chips add up and grading matches the written answer. Add a variant there by adding it to the template.
+- Each spot uses its own stacks; the Trainer's practice chips wait and come back on "Done with situations".
+  Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
+- e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).

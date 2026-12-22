@@ -46,11 +46,12 @@ function modeRoot(mode) {
 }
 
 // Pot centre in page coordinates: centred in the table, on the pot pill when it is
-// shown (the pot row sits at top 118px and is about 26px tall).
+// shown (the pot row sits at the table's data-pot-top, 118px on the Bots table, and
+// is about 26px tall).
 function potCentre(table) {
   const tr = table.getBoundingClientRect();
   const pill = table.querySelector('[data-testid="pot-display"]');
-  const y = pill ? centre(pill).y : tr.top + 131;
+  const y = pill ? centre(pill).y : tr.top + Number(table.dataset.potTop ?? 118) + 13;
   return { x: tr.left + tr.width / 2, y };
 }
 
@@ -86,8 +87,47 @@ export function offsetToPotFromEdge(mode, edge, edgePx, pileH = 24) {
   return { dx: 0, dy: Math.round(pot.y - y) };
 }
 
+// Ref callback for a sweep ghost (the element carrying .chip-collect-to-pot): aims
+// it at the pot from where its pile actually is on screen, so tables that place
+// piles by layout math (Friends) land on the pot too.
+export function aimAtPot(node) {
+  const off = offsetToPotFrom(node?.parentElement);
+  if (!off) return;
+  node.style.setProperty('--collect-dx', `${off.dx}px`);
+  node.style.setProperty('--collect-dy', `${off.dy}px`);
+}
+
 // Style for the element that carries the .chip-collect-to-pot animation.
 export function collectVars(off, fallback) {
   const o = off ?? fallback ?? { dx: 0, dy: 0 };
   return { '--collect-dx': `${o.dx}px`, '--collect-dy': `${o.dy}px` };
+}
+
+// --- The pot's flight to the winner starts on the pot pile ---
+// The pot pile sits beside its amount pill, left of the table's centre, while the
+// flying pile is anchored at the centre. The pot pile is gone from the page in the
+// same frame the flight mounts, so its place is noted each time it mounts and the
+// flight starts from there (--sx/--sy) instead of jumping sideways at take-off.
+const potPiles = new WeakMap(); // table element -> pot pile's top-centre, from the table's top-left
+
+export function rememberPotPile(node) {
+  const table = node?.closest?.('[data-testid="poker-table"]');
+  if (!table) return;
+  const t = table.getBoundingClientRect();
+  const r = node.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return;
+  potPiles.set(table, { x: r.left + r.width / 2 - t.left, y: r.top - t.top });
+}
+
+// Sets xVar/yVar on the flying pile to the offset from its anchor to the pot pile
+// (tops aligned: the flying pile carries an amount label under its chips).
+export function startAtPotPile(node, xVar, yVar) {
+  const anchor = node?.parentElement;
+  const table = node?.closest?.('[data-testid="poker-table"]');
+  const p = table && potPiles.get(table);
+  if (!anchor || !p) return;
+  const t = table.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  node.style.setProperty(xVar, `${Math.round(t.left + p.x - (a.left + a.width / 2))}px`);
+  node.style.setProperty(yVar, `${Math.round(t.top + p.y - a.top)}px`);
 }

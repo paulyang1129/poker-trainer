@@ -34,7 +34,9 @@ function fmtEV(evDelta) {
   return evDelta > 0 ? `+${evDelta.toFixed(1)}bb` : `${evDelta.toFixed(1)}bb`;
 }
 
-export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain }) {
+// spot: for a practice situation, { title, group, story, result }; its first decision
+// (the key one) shows in "The spot" card at the top. onDone: back to the start screen.
+export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCards, handOutcome, chipDelta, onDealAgain, spot = null, onDone = null }) {
   const [oppRevealed, setOppRevealed] = useState(false);
 
   useEffect(() => {
@@ -50,9 +52,46 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
   const { letter, color: gradeColor, bg: gradeBg, desc: gradeDesc } = letterGrade(correct, total, totalEV);
   const pct         = total > 0 ? Math.round((correct / total) * 100) : 0;
   const oc          = handOutcome ? OUTCOME[handOutcome] : null;
+  const key         = spot && decisions[0]?.keySpot ? decisions[0] : null;
+  const later       = key ? decisions.slice(1) : decisions;
+  const keyRating   = key ? (key.rating ?? getRating(key.evDelta ?? 0)) : null;
 
   return (
     <div className="space-y-5">
+      {/* Practice situation: what the spot was and how the key decision went */}
+      {spot && (
+        <div data-testid="spot-review" className={`rounded-2xl border p-4 space-y-3 ${keyRating ? keyRating.bgClass : 'bg-white/5 border-white/10'}`}>
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">{spot.group} · The spot</p>
+            <p className="text-white font-bold text-lg leading-tight mt-0.5">{spot.title}</p>
+            <p className="text-xs text-gray-400 mt-1 leading-snug">{spot.story}</p>
+          </div>
+          {key && (
+            <>
+              <div className="flex items-center justify-between gap-2 flex-wrap border-t border-white/10 pt-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm">{keyRating.icon}</span>
+                  <span className="text-white font-semibold text-sm">Key decision</span>
+                  <span className="text-gray-400 text-xs">You: {actionLabel(key, key.action)}</span>
+                </div>
+                <span data-testid="spot-verdict" className={`text-[11px] font-bold ${keyRating.colorClass}`}>{keyRating.label}</span>
+              </div>
+              <DecisionAdvice
+                street={key.street}
+                isCorrect={key.isCorrect}
+                correctActions={key.correctActions}
+                facingBet={!!key.facingBet}
+                why={key.shortFeedback}
+                sizing={key.sizing}
+              />
+            </>
+          )}
+          <p data-testid="spot-result" className="text-[11px] text-gray-500">
+            Hand result <span className="text-gray-300 font-semibold">{spot.result}</span>. The grade is about your decisions, not the cards.
+          </p>
+        </div>
+      )}
+
       {/* Outcome banner */}
       {oc && (
         <div className={`rounded-2xl border p-4 text-center ${oc.bg} ${oc.border}`}>
@@ -60,7 +99,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           <p className={`text-xl font-extrabold ${oc.color}`}>{oc.text}</p>
           {chipDelta !== 0 && (
             <p className={`text-sm font-bold mt-1 ${chipDelta > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-              {chipDelta > 0 ? '+' : ''}{fmt(chipDelta)} chips
+              {chipDelta > 0 ? '+' : '-'}{fmt(Math.abs(chipDelta))} chips
             </p>
           )}
         </div>
@@ -150,10 +189,10 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
       )}
 
       {/* Street-by-street breakdown */}
-      {decisions.length > 0 && (
+      {later.length > 0 && (
         <div className="space-y-2">
-          <p className="text-xs text-gray-500 uppercase tracking-widest">Decision breakdown</p>
-          {decisions.map((d, i) => {
+          <p className="text-xs text-gray-500 uppercase tracking-widest">{key ? 'Rest of the hand' : 'Decision breakdown'}</p>
+          {later.map((d, i) => {
             const r = d.rating ?? getRating(d.evDelta ?? (d.isCorrect ? 0 : -0.5));
             const evStr = d.evDelta !== undefined ? fmtEV(d.evDelta) : (d.isCorrect ? '±0.0bb' : '—');
             return (
@@ -205,7 +244,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
       )}
 
       {/* Deal again — sticky at the bottom so it's one tap from anywhere in the review */}
-      <div className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
+      <div className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
       <button
         onClick={onDealAgain}
         className="w-full text-white font-bold py-4 uppercase tracking-widest text-sm
@@ -217,8 +256,18 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           boxShadow: '0 4px 16px rgba(224,48,48,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
         }}
       >
-        ♠ Deal Again
+        {spot ? '♠ Next Situation' : '♠ Deal Again'}
       </button>
+      {onDone && (
+        <button
+          type="button"
+          data-testid="situations-done"
+          onClick={onDone}
+          className="w-full text-xs text-gray-400 hover:text-white py-1 underline underline-offset-2"
+        >
+          Done with situations
+        </button>
+      )}
       </div>
     </div>
   );
