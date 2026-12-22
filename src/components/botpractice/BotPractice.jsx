@@ -9,11 +9,11 @@ import RaiseMenu from '../shared/RaiseMenu';
 import PreActionButtons from '../shared/PreActionButtons';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS, BOT_ACTION_DELAY,
-  getOppAction, getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
+  getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
   BIG_BLIND, SMALL_BLIND, fmt, BOT_STYLES,
 } from '../../engine/constants';
-import { createBrain, createReads } from '../../engine/botBrain/index.js';
-import { createTableDecider, finishHandForBrains } from '../../engine/botBrain/tableBots.js';
+import { createReads } from '../../engine/botBrain/index.js';
+import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
@@ -22,7 +22,7 @@ import { isAutomatedBrowser } from '../../ui/automation';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
-import { SeatAvatar } from '../trainer/DealMeIn';
+import { SeatAvatar } from '../shared/PlayerAvatars';
 import {
   initHandRecord, recordAction, finalizeHandRecord,
 } from '../../engine/handHistory';
@@ -32,200 +32,15 @@ import { fitSeatLayout } from '../../ui/seatLayout';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
+import { TABLE_MIN, BUY_IN_PICKS, defaultBuyIn } from './buyIn';
+import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
+import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 
-const TABLE_MIN = 100_000; // 100 big blinds — realistic minimum buy-in
 const RESULT_HOLD_MS = 1500; // how long a hand's result shows before the next hand deals itself
-// Buy-in quick picks, in big blinds ('max' = the whole bank).
-const BUY_IN_PICKS = [100, 200, 500, 'max'];
-
-// The buy-in the setup screen starts on: the last pick (100 BB the first time),
-// never more than the bank. Automated test browsers keep the old default (the
-// whole bank) unless a test sets defaultBuyInBB.
-// The last buy-in quick pick: a number of big blinds or 'max' (100 BB the first time).
-function savedBuyInPick() {
-  const v = loadPref('poker-trainer-buyInBB', '100');
-  return v === 'max' ? 'max' : (Number(v) || 100);
-}
-
-function defaultBuyIn(bank) {
-  const testBB = testOverrides().defaultBuyInBB;
-  const pick = testBB ?? (isAutomatedBrowser() ? 'max' : savedBuyInPick());
-  const want = pick === 'max' ? bank : pick * BIG_BLIND;
-  return Math.max(TABLE_MIN, Math.min(want, bank));
-}
-const STREET_RAISE_CAP = 4; // max aggressive actions per street; prevents unbounded re-raise loops
-
-const BOT_NAMES = ['Alex', 'Blake', 'Casey', 'Drew', 'Ellis'];
-// Each seat's look. Bots no longer carry a play-style label: each one is its
-// own blend of traits (src/engine/botBrain), so the avatar says nothing about
-// how it plays.
-const BOT_AVATARS = [
-  { emoji: '🦊', color: '#f97316' }, { emoji: '🐻', color: '#a16207' }, { emoji: '🦉', color: '#64748b' },
-  { emoji: '🐺', color: '#6366f1' }, { emoji: '🦁', color: '#eab308' },
-];
-
-// End-to-end test hooks that script the old rule-based bots exactly. When one
-// is set, bots use that scripted logic (getOppAction / getOppRaiseResponse) so
-// the existing tests keep their fixed behavior; otherwise every bot uses its brain.
-function scriptedBotHooks(to) {
-  return !!(to.botPreflopRaise || to.botNeverBet || to.botAlwaysBet || to.botCall || to.bot3Bet || Array.isArray(to.botSeq));
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function makeBot(i) {
-  const _to       = testOverrides();
-  const testChips = _to.chips  ?? null;
-  const testStyle = _to.botStyle ?? null;
-  return {
-    id: i, name: BOT_NAMES[i], avatar: BOT_AVATARS[i % BOT_AVATARS.length],
-    // A test can pin a bot to one pure type with botStyle; players get a blend.
-    brain: createBrain(testStyle ?? undefined),
-    // Only the scripted test bots read this (see scriptedBotHooks).
-    style: BOT_STYLES[testStyle] ?? BOT_STYLES.gto,
-    chips: (testChips && testChips[i] !== undefined) ? testChips[i] : STARTING_CHIPS,
-    holeCards: [], folded: false, streetBet: 0,
-    ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
-  };
-}
-
-function updCtx(ctx, street, act) {
-  return {
-    ...ctx,
-    didRaisePreflop: street === 'preflop' ? (act.raisedPreflop ?? ctx.didRaisePreflop) : ctx.didRaisePreflop,
-    flopCbetMade:    street === 'flop'    ? (act.cbetMade    ?? ctx.flopCbetMade)    : ctx.flopCbetMade,
-    turnHadDraw:     street === 'turn'    ? (act.hadDraw     ?? ctx.turnHadDraw)     : ctx.turnHadDraw,
-  };
-}
-
-// One bot's decision for the seat-ordered betting loop (src/engine/bettingRound.js).
-// These are the same choices the old all-bots-first botStreetAction / handleRaise
-// loops made; the difference is that the loop now asks each bot in seat order,
-// starting from the correct seat, and stops when the action reaches the player.
-// position is stored on each bot as bot.position (assigned in dealHand).
-// respondingToPlayerRaise turns on the botFold / flopFoldMax test hooks, which
-// only ever applied to bots answering a player raise.
-function makeBotDecider(street, board, { respondingToPlayerRaise = false, brainTable = null } = {}) {
-  const to = testOverrides();
-  let flopFolded = 0;
-  const scripted = scriptedBotHooks(to) || !brainTable;
-  const brainDecide = scripted ? null : createTableDecider({ street, board, bigBlind: BIG_BLIND, raiseCap: STREET_RAISE_CAP, ...brainTable });
-  return (bot, botIdx, info) => {
-    const { tableBet, toCall, pot } = info;
-    const pos = bot.position || null;
-    if (!scripted) {
-      // Forced-fold test hooks still apply on top of the brain.
-      if (toCall > 0 && respondingToPlayerRaise && to.botFold) return { action: 'fold' };
-      if (toCall > 0 && respondingToPlayerRaise && street === 'flop' && to.flopFoldMax != null && to.flopFoldMax >= 0 && flopFolded < to.flopFoldMax) {
-        flopFolded++;
-        return { action: 'fold' };
-      }
-      if (toCall > 0 && street === 'preflop' && to.preflopFoldIndices?.includes(botIdx)) return { action: 'fold' };
-      return brainDecide(bot, botIdx, info);
-    }
-    if (toCall <= 0) {
-      // Nothing to call: check or open (preflop this is the big blind's option).
-      const act = getOppAction(street, bot.holeCards, board, pot, bot.ctx, bot.style, pos);
-      if (act.action === 'bet' && act.amount > tableBet) {
-        return { action: 'raise', target: act.amount, ctx: updCtx(bot.ctx, street, act) };
-      }
-      return { action: 'check' };
-    }
-    if (respondingToPlayerRaise) {
-      if (to.botFold) return { action: 'fold' };
-      if (street === 'flop' && to.flopFoldMax != null && to.flopFoldMax >= 0 && flopFolded < to.flopFoldMax) {
-        flopFolded++;
-        return { action: 'fold' };
-      }
-    }
-    // Test hook: force specific bot indices to fold preflop when facing a bet.
-    if (street === 'preflop' && to.preflopFoldIndices?.includes(botIdx)) return { action: 'fold' };
-
-    // BUG D FIX: preflop with only blinds posted is an "unopened" pot — bots there
-    // are opening (open-raise ranges via getOppAction), not answering a raise.
-    if (street === 'preflop' && tableBet <= BIG_BLIND) {
-      if (to.botCall) return { action: 'call' }; // test hook: limp to the BB
-      const act = getOppAction(street, bot.holeCards, board, pot, bot.ctx, bot.style, pos);
-      if (act.action === 'bet' && act.amount > tableBet) {
-        return { action: 'raise', target: act.amount, ctx: updCtx(bot.ctx, street, act) };
-      }
-      return { action: 'call' };
-    }
-
-    const resp = getOppRaiseResponse(street, bot.holeCards, board, tableBet, bot.streetBet || 0, pot, bot.ctx, bot.style, pos);
-    if (resp.action === 'fold')  return { action: 'fold' };
-    if (resp.action === 'raise') return { action: 'raise', target: resp.amount };
-    return { action: 'call' };
-  };
-}
 
 // Pace of the play-out after the player folds: quicker than a live hand.
 const WATCH_ACTION_DELAY = 240; // ms between bot actions
 const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
-
-// ── Seat model ───────────────────────────────────────────────────────────────────
-// Single source of truth for every bot seat and bet-chip position: fitSeatLayout
-// (src/ui/seatLayout.js). The player is fixed at the bottom (180°); bots spread
-// evenly clockwise. Each seat is pushed out along its ray until it clears the rail,
-// so seats sit around the table, not on the felt; the seat's bet chips sit on the
-// same ray inside the felt. The layout picks the widest table (and the larger seat
-// style when it fits) that keeps every seat on screen. Positions are pixels from
-// the table's top-left corner, so the static pile, the bet-fly and the collect
-// ghost all use the same numbers.
-// Positions are given relative to the table's centre (calc(50% ± px)) because
-// absolutely positioned children are placed inside the table's 20px rail border,
-// while the layout is measured on the outer edge; the centre is the same for both.
-function centreOffset(layout, p) {
-  return { left: `calc(50% + ${p.x - layout.tableW / 2}px)`, top: `calc(50% + ${p.y - layout.tableH / 2}px)` };
-}
-
-function seatStyleFrom(layout, botIndex) {
-  const p = layout?.seats?.[botIndex];
-  if (!p) return { position: 'absolute', left: '50%', top: 0, transform: 'translate(-50%, -50%)' };
-  return { position: 'absolute', ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
-}
-
-// From a bot's bet pile to the pot pill (centred, top 118px, ~26px tall), in px.
-// Used for a collect ghost when the pile itself isn't on screen to measure.
-function layoutOffsetToPot(layout, botIndex) {
-  const p = layout?.chips?.[botIndex];
-  if (!p) return { dx: 0, dy: 110 };
-  const potY = 118 + 13 - layout.tableH / 2; // pot centre, from the table's centre
-  return { dx: -(p.x - layout.tableW / 2), dy: potY - (p.y - layout.tableH / 2) };
-}
-
-function chipStyleFrom(layout, botIndex) {
-  const p = layout?.chips?.[botIndex];
-  if (!p) return { left: '50%', top: 14, transform: 'translate(-50%, -50%)' };
-  return { ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
-}
-
-// Compute the pixel offset from the pot center (top:118px in the table) to a bot's seat.
-// Used to drive the --pot-dx / --pot-dy CSS variables on chip-fly-pot-target animations.
-function getBotSeatOffset(botId) {
-  // Both game modes can be mounted (hidden tabs stay alive), so look inside the Bots one.
-  const scope   = document.querySelector('[data-mode="bots"]') ?? document;
-  const tableEl = scope.querySelector('[data-testid="poker-table"]');
-  const seatEl  = scope.querySelector(`[data-testid="bot-seat-${botId}"]`);
-  if (!tableEl || !seatEl) return { dx: 0, dy: -60 };
-  const tr = tableEl.getBoundingClientRect();
-  const sr = seatEl.getBoundingClientRect();
-  return {
-    dx: (sr.left + sr.width  / 2) - (tr.left + tr.width  / 2),
-    dy: (sr.top  + sr.height / 2) - (tr.top  + 118),
-  };
-}
-
-// Seat bubble text for a bot's action event from walkBots.
-function actionText(e) {
-  const bet = e.snapshot[e.botIdx]?.streetBet ?? 0;
-  if (e.action === 'call')   return `Call ${fmt(e.amount)}`;
-  if (e.action === 'bet')    return `Bet ${fmt(bet)}`;
-  if (e.action === 'raise')  return `Raise to ${fmt(bet)}`;
-  if (e.action === 'all-in') return 'All in';
-  if (e.action === 'fold')   return 'Fold';
-  return 'Check';
-}
 
 // ── Main component ─────────────────────────────────────────────────────────────
 

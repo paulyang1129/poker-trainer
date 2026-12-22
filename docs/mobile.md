@@ -22,21 +22,24 @@ which is why the engine is kept free of browser code either way.
 
 ## Left to do, in order
 
-1. **Fonts offline:** `index.html` loads Barlow Condensed from Google Fonts, which fails
-   with no connection. Bundle the font files in the app.
-2. **Notch and home bar:** add `viewport-fit=cover` to the viewport tag and pad the header,
-   bottom tabs and action bar with `env(safe-area-inset-*)`.
-3. **Touch:** a few controls react to mouse hover or mousedown only; switch them to pointer
-   events and keep tap targets at 44px or more (part of the UI polish work).
-4. **Native storage:** iOS can clear a web view's localStorage when the phone runs low on
+Done since the first plan: the font is bundled with the app (`src/fonts.css`), the
+viewport uses `viewport-fit=cover` with safe-area padding on the bottom tabs and action
+bar, and tap targets were enlarged in the UI pass.
+
+1. **Native storage:** iOS can clear a web view's localStorage when the phone runs low on
    space. Back `storage.js` with `@capacitor/preferences`, loading everything into memory at
    startup so the screens keep their current synchronous calls.
-5. **Game flow out of the screens:** `BotPractice.jsx` and `DealMeIn.jsx` still run the hand
-   (deal, streets, showdown, payout) inside React components. Moving that into hooks or plain
-   modules makes it testable without a browser. This waits until the UI changes merge.
-6. **App polish:** icon and splash art, portrait lock, status bar color, keep the screen
+2. **Top safe area:** check the header under the notch on a real iPhone; only the bottom
+   insets are padded today.
+3. **Hand flow out of the screens:** `BotPractice.jsx` and `DealMeIn.jsx` still run the hand
+   (deal, streets, showdown, payout, animations) inside the components. Their helpers now
+   live in `engine/botTable.js`, `ui/botSeats.js` and friends. Moving the hand flow itself
+   into hooks only pays off for a React Native rewrite, which Capacitor doesn't need.
+4. **Friends tables in the app:** Supabase works the same inside Capacitor; test invite
+   links, which open the web site today, and decide whether they should open the app.
+5. **App polish:** icon and splash art, portrait lock, status bar color, keep the screen
    awake during a hand, optional haptics on actions.
-7. **Stores:** Apple Developer and Google Play accounts, test on real phones through
+6. **Stores:** Apple Developer and Google Play accounts, test on real phones through
    TestFlight and Play internal testing. The store age-rating forms ask about simulated
    gambling, and a poker trainer counts.
 
