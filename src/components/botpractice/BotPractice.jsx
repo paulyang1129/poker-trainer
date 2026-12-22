@@ -364,6 +364,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // betting round (captureOutgoingBets fires in the same synchronous handler that called
   // triggerPlayerBet/triggerBotBet moments earlier), the bet-fly and the collect ghost
   // would otherwise render as two separate, overlapping chip elements at the same spot.
+  // When the latest collect started, so the winnings can wait for one already in
+  // flight when the hand ends (the river's bets can be swept just before doEndHand).
+  const lastCollectAtRef = useRef(-Infinity);
   const captureOutgoingBets = (currentBots, currentPlayerBet) => {
     setBotBetAnim(null);
     setPlayerBetAnim(null);
@@ -383,6 +386,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const id = Date.now();
     const playerToPot = offsetToPot('bots', 'bet-chip-player') ?? offsetToPotFromEdge('bots', 'bottom', 14);
     setOutgoingBets({ id, playerBet, playerToPot, botBets });
+    lastCollectAtRef.current = performance.now();
     // Clear only this collect: an older timer must not cut a newer one short.
     setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), 550);
     return true; // a collect is under way (its piles land on the pot in ~480ms)
@@ -929,6 +933,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const collecting = (!playerFolded || playedOut)
       ? captureOutgoingBets(finalBots, playedOut ? 0 : currentPlayerBet)
       : false;
+    // A collect may already be in flight from the street that just closed: the
+    // winnings wait for it too, or clearing the ghosts below would cut it short.
+    const collectLeftMs = Math.max(0, lastCollectAtRef.current + COLLECT_LANDED_MS - performance.now());
 
     const showWinAnim   = finalPot > 0;
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
@@ -976,7 +983,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     } else if (playerFolded && !playedOut) {
       // Cards thrown to center; no pot-win chip arc needed.
       setHeroFolding(true);
-      setTimeout(commitResult, 370);
+      setTimeout(commitResult, Math.max(370, collectLeftMs)); // let a collect in flight land first
     } else if (showWinAnim) {
       // When the player wins at showdown, give it a moment: the cards stay up with the
       // pot in the middle, a banner names the hand, and the pot travels more slowly.
@@ -1004,10 +1011,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       // frames after this timer starts, and cut at 500ms the bets stopped ~45px
       // short of the pot. By 600ms they have landed and their own 550ms timer has
       // cleared them.
-      }, (collecting ? COLLECT_LANDED_MS : 100) + (bigWin ? SHOWDOWN_HOLD_MS : 0));
+      }, (collecting ? COLLECT_LANDED_MS : Math.max(100, collectLeftMs)) + (bigWin ? SHOWDOWN_HOLD_MS : 0));
     } else {
       setHeroFolding(true);
-      setTimeout(commitResult, 370);
+      setTimeout(commitResult, Math.max(370, collectLeftMs)); // let a collect in flight land first
     }
   };
 
