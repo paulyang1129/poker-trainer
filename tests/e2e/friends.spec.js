@@ -14,14 +14,24 @@ async function hostTable(page, name = 'Paul', stack = null) {
   return code;
 }
 
-async function joinTable(page, code, name, seat) {
+// Taking a seat asks for a buy-in (the whole starting stack unless buyIn is given).
+async function joinTable(page, code, name, seat, buyIn = null) {
   await page.goto(`/?net=local&table=${code}`);
   await expect(page.getByTestId('friends-lobby')).toContainText(`You're invited to table ${code}`);
   await page.getByTestId('friends-name').fill(name);
   await page.getByTestId('friends-join-btn').click();
   await expect(page.getByTestId('friends-table-code')).toHaveText(code);
   await page.getByTestId(`friends-sit-${seat}`).click();
-  await expect(page.getByTestId(`friends-seat-${seat}`)).toContainText(`${name} (you)`);
+  // Someone coming back to the table sits straight down with their old stack;
+  // a newcomer picks a buy-in first.
+  const mine = page.getByTestId(`friends-seat-${seat}`);
+  const dialog = page.getByTestId('friends-buyin-dialog');
+  await expect(mine.or(dialog).first()).toBeVisible();
+  if (await dialog.isVisible()) {
+    if (buyIn !== null) await page.getByTestId('friends-buyin-amount').fill(String(buyIn));
+    await page.getByTestId('friends-buyin').click();
+  }
+  await expect(mine).toContainText(`${name} (you)`);
 }
 
 // Whoever has action buttons checks or calls, until the hand's result shows.
@@ -36,8 +46,10 @@ async function checkDown(pages, steps = 40) {
       // The turn can move on between the look and the click (the turn clock), so a
       // click that can't land in 2s just means "look again", not a hang.
       const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, () => false);
-      if (await check.isVisible()) { acted = await tap(check); break; }
-      if (await call.isVisible()) { acted = await tap(call); break; }
+      // While it isn't your turn the buttons show too, greyed out under the
+      // "queue next action" strip, so only an enabled button is a turn.
+      if (await check.isVisible() && await check.isEnabled()) { acted = await tap(check); break; }
+      if (await call.isVisible() && await call.isEnabled()) { acted = await tap(call); break; }
     }
     if (!acted) await pages[0].waitForTimeout(150);
   }
@@ -145,6 +157,7 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
   await expect(sam.locator('[data-testid^="friends-sit-"]')).toHaveCount(8);
   await sam.getByTestId('friends-sit-8').click();
+  await sam.getByTestId('friends-buyin').click();
   await expect(sam.getByTestId('friends-seat-8')).toContainText('250,000');
   await expect(page.getByTestId('friends-seat-8')).toContainText('Sam');
 });
@@ -188,10 +201,13 @@ test('FR-05 the host adds bots; friends and bots play hands with the same chips 
       const total = Object.values(mine).reduce((t, v) => t + Number(v || 0), 0);
       return JSON.stringify(mine) === JSON.stringify(theirs) && total >= 400000;
     }, { timeout: 8_000 }).toBe(true);
-    // Anyone who went broke takes a new stack (play chips), then the next hand deals by itself.
-    for (const p of [page, sam]) {
-      const rebuy = p.getByTestId('friends-rebuy');
-      if (await rebuy.isVisible()) await rebuy.click();
+    // Anyone who went broke gets the add-chips pop-up (never an automatic top-up)
+    // and adds a full stack, then the next hand deals by itself.
+    const stacks = await chipsOn(page, 0);
+    for (const [p, seat] of [[page, 0], [sam, 6]]) {
+      if (stacks[seat] !== '0') continue;
+      await expect(p.getByTestId('friends-rebuy-dialog')).toBeVisible({ timeout: 5_000 });
+      await p.getByTestId('friends-rebuy').click();
     }
     await expect(page.getByTestId('friends-status')).not.toContainText(/wins? /, { timeout: 15_000 });
   }
@@ -238,4 +254,120 @@ test('FR-06 all-in: the board comes out one street at a time on every screen, th
   expect(tResult - tRiver).toBeGreaterThan(1_000);
   await expect(page.getByTestId('friends-status')).toContainText(/wins? [\d,]+|split|tie/i);
   await expect(board(page)).toHaveCount(5);
+});
+
+test('FR-07 while it isn\'t your turn you can queue a move, as on the Bots table; no hand-strength label', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  const jo = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await joinTable(jo, code, 'Jo', 4);
+  await page.getByTestId('friends-deal').click();
+  // Three-handed: Paul has the button and acts first, Sam is the small blind.
+  await expect(page.getByTestId('friends-status')).toContainText('Your turn');
+  const samScreen = sam.getByTestId('friends-screen');
+  const strip = samScreen.getByTestId('pre-action-buttons');
+  await expect(strip).toBeVisible();
+  await expect(samScreen.getByTestId('action-call')).toBeDisabled();
+  await expect(page.getByTestId('friends-screen').getByTestId('pre-action-buttons')).toHaveCount(0);
+  await strip.getByRole('button', { name: /Call \$500/ }).click();
+  await expect(strip).toContainText('AUTO ✓');
+  // Paul calls; Sam's queued call plays by itself and the turn goes to Jo.
+  await page.getByTestId('friends-screen').getByTestId('action-call').click();
+  await expect(jo.getByTestId('friends-status')).toContainText('Your turn');
+  await expect(page.getByTestId('friends-seat-2')).toContainText(/Call/);
+  // A queued call is dropped if the price goes up: Sam queues a check, Jo raises.
+  await expect(strip).toBeVisible();
+  await strip.getByRole('button', { name: /Check/ }).click();
+  const joScreen = jo.getByTestId('friends-screen');
+  await joScreen.getByTestId('action-raise').click();
+  await joScreen.getByTestId('raise-confirm').click();
+  await page.getByTestId('friends-screen').getByTestId('action-call').click();
+  await expect(sam.getByTestId('friends-status')).toContainText('Your turn');
+  await expect(samScreen.getByTestId('action-call')).toBeEnabled();
+  // Your own seat never names your hand (One Pair, Flush and so on).
+  await samScreen.getByTestId('action-call').click();
+  await expect(page.getByTestId('friends-board').locator('> *')).toHaveCount(3, { timeout: 8_000 });
+  for (const p of [page, sam, jo]) {
+    await expect(p.getByTestId('friends-my-cards')).not.toContainText(/High Card|One Pair|Two Pair|Three of a Kind|Straight|Flush|Full House|Four of a Kind/);
+  }
+});
+
+test('FR-08 a player can sit out and come back; sitting out is shown to everyone', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  const jo = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await joinTable(jo, code, 'Jo', 4);
+  await jo.getByTestId('friends-sit-out').click();
+  await expect(jo.getByTestId('friends-back')).toBeVisible();
+  await expect(page.getByTestId('friends-seat-4')).toContainText('Sitting out');
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-status')).toContainText(/Your turn|Waiting/);
+  await expect(jo.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '0');
+  await jo.getByTestId('friends-back').click();
+  await expect(jo.getByTestId('friends-back')).toHaveCount(0);
+  await expect(page.getByTestId('friends-seat-4')).not.toContainText('Sitting out');
+  // Dealt in from the next hand.
+  await checkDown([page, sam], 60);
+  await expect(jo.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2', { timeout: 15_000 });
+});
+
+test('FR-09 whoever busts picks how much to add (no automatic top-up); the other player is told', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 10000);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 3);
+  await page.getByTestId('friends-deal').click();
+  const screens = { 0: page, 3: sam };
+  for (let hand = 0; hand < 4; hand++) {
+    // Heads-up: the button (Paul) acts first preflop. Paul shoves, Sam calls.
+    await expect(page.getByTestId('friends-status')).toContainText('Your turn', { timeout: 15_000 });
+    await page.getByTestId('friends-screen').getByTestId('action-raise').click();
+    await page.getByRole('button', { name: /^All In/ }).click();
+    await sam.getByTestId('friends-screen').getByTestId('action-call').click();
+    await expect(page.getByTestId('friends-status')).toContainText(/wins? /, { timeout: 15_000 });
+    const chips = async (seat) => (await page.getByTestId(`friends-seat-${seat}`).getByTestId(seat === 0 ? 'chip-player' : `chip-bot-${seat}`).first().textContent()).replace(/\D/g, '');
+    await page.waitForTimeout(2_000); // the pot lands on the winner
+    const broke = (await chips(0)) === '0' ? 0 : (await chips(3)) === '0' ? 3 : -1;
+    if (broke < 0) continue; // a split pot: shove again
+    const loser = screens[broke], winner = screens[broke === 0 ? 3 : 0];
+    await expect(loser.getByTestId('friends-rebuy-dialog')).toBeVisible({ timeout: 5_000 });
+    await expect(winner.getByTestId('friends-rebuy-dialog')).toHaveCount(0);
+    // Nothing is added by itself: the next hand doesn't deal while they choose.
+    await expect(winner.getByTestId('friends-status')).toContainText(/wins? /);
+    await loser.getByTestId('friends-rebuy-amount').fill('20000');
+    await expect(loser.getByTestId('friends-rebuy-note')).toContainText('The most you can add is 10,000');
+    await expect(loser.getByTestId('friends-rebuy')).toBeDisabled();
+    await loser.getByTestId('friends-rebuy-amount').fill('2500');
+    await loser.getByTestId('friends-rebuy').click();
+    await expect(loser.getByTestId('friends-rebuy-dialog')).toHaveCount(0);
+    await expect(winner.getByTestId('friends-note')).toContainText(`${broke === 0 ? 'Paul' : 'Sam'} added 2,500 chips`);
+    await expect(page.getByTestId(`friends-seat-${broke}`)).toContainText('2,500');
+    return;
+  }
+  throw new Error('nobody went broke in four all-in hands');
+});
+
+test('FR-10 a friend picks a buy-in up to the starting stack; leaving and coming back keeps the stack', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 100000);
+  const sam = await page.context().newPage();
+  await sam.goto(`/?net=local&table=${code}`);
+  await sam.getByTestId('friends-name').fill('Sam');
+  await sam.getByTestId('friends-join-btn').click();
+  await sam.getByTestId('friends-sit-3').click();
+  await sam.getByTestId('friends-buyin-amount').fill('150000');
+  await expect(sam.getByTestId('friends-buyin-note')).toContainText('The most you can bring is 100,000');
+  await expect(sam.getByTestId('friends-buyin')).toBeDisabled();
+  await sam.getByTestId('friends-buyin-amount').fill('40000');
+  await sam.getByTestId('friends-buyin').click();
+  await expect(page.getByTestId('friends-seat-3')).toContainText('40,000');
+  // Leave, rejoin: straight back in with the same 40,000, no buy-in asked.
+  await sam.getByTestId('friends-leave').click();
+  await expect(page.getByTestId('friends-seat-3')).toHaveCount(0);
+  await sam.goto(`/?net=local&table=${code}`);
+  await sam.getByTestId('friends-name').fill('Sam');
+  await sam.getByTestId('friends-join-btn').click();
+  await sam.getByTestId('friends-sit-5').click();
+  await expect(sam.getByTestId('friends-buyin-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('friends-seat-5')).toContainText('40,000');
 });

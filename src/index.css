@@ -198,24 +198,26 @@ body {
 
 /* Pot chips arc to the winner at hand end */
 @keyframes chip-arc-pot-player {
-  /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pot slides over as
-     one pile, lifting a little off the felt, at full size and colour; it lands on
-     the winner's stack and only then sinks into it. It takes off from the pot pile
-     itself (--sx/--sy, chipFlight.startAtPotPile), not the table's centre. */
-  0%   { transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  50%  { transform: translate(calc((var(--sx, 0px) + var(--pot-dx, 0px)) * 0.5), calc((var(--sy, 0px) + var(--pot-dy, 72px)) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
-  86%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, 72px)) scale(1); opacity: 1; animation-timing-function: ease-in; }
-  100% { transform: translate(var(--pot-dx, 0px), calc(var(--pot-dy, 72px) + 4px)) scale(0.8); opacity: 0; }
+  /* Pot to the winner's stack (--pot-dx/--pot-dy measured) in one unbroken glide:
+     the pile speeds up off the pot and slows only as it reaches the stack, where it
+     shrinks and fades in. (It used to ease to a stop halfway, in front of the
+     winner, then set off again and stop a second time on the stack.) Movement is on
+     `translate` and the shrink on `scale`, so each keeps its own timing. It takes off
+     from the pot pile itself (--sx/--sy, chipFlight.startAtPotPile). */
+  0%   { translate: var(--sx, 0px) var(--sy, 0px); scale: 1; opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
+  78%  { scale: 1; opacity: 1; animation-timing-function: ease-in; }
+  100% { translate: var(--pot-dx, 0px) var(--pot-dy, 72px); scale: 0.7; opacity: 0; }
 }
 @keyframes chip-arc-pot-opp {
-  /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pot slides over as
-     one pile, lifting a little off the felt, at full size and colour; it lands on
-     the winner's stack and only then sinks into it. It takes off from the pot pile
-     itself (--sx/--sy, chipFlight.startAtPotPile), not the table's centre. */
-  0%   { transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  50%  { transform: translate(calc((var(--sx, 0px) + var(--pot-dx, 0px)) * 0.5), calc((var(--sy, 0px) + var(--pot-dy, -72px)) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
-  86%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -72px)) scale(1); opacity: 1; animation-timing-function: ease-in; }
-  100% { transform: translate(var(--pot-dx, 0px), calc(var(--pot-dy, -72px) + 4px)) scale(0.8); opacity: 0; }
+  /* Pot to the winner's stack (--pot-dx/--pot-dy measured) in one unbroken glide:
+     the pile speeds up off the pot and slows only as it reaches the stack, where it
+     shrinks and fades in. (It used to ease to a stop halfway, in front of the
+     winner, then set off again and stop a second time on the stack.) Movement is on
+     `translate` and the shrink on `scale`, so each keeps its own timing. It takes off
+     from the pot pile itself (--sx/--sy, chipFlight.startAtPotPile). */
+  0%   { translate: var(--sx, 0px) var(--sy, 0px); scale: 1; opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
+  78%  { scale: 1; opacity: 1; animation-timing-function: ease-in; }
+  100% { translate: var(--pot-dx, 0px) var(--pot-dy, -72px); scale: 0.7; opacity: 0; }
 }
 .chip-fly-pot-player {
   top: 118px;
@@ -227,14 +229,15 @@ body {
 }
 /* Generic seat-targeted arc — --pot-dx / --pot-dy set via inline style */
 @keyframes chip-arc-pot-target {
-  /* Pot to the winner's stack (--pot-dx/--pot-dy measured): the pot slides over as
-     one pile, lifting a little off the felt, at full size and colour; it lands on
-     the winner's stack and only then sinks into it. It takes off from the pot pile
-     itself (--sx/--sy, chipFlight.startAtPotPile), not the table's centre. */
-  0%   { transform: translate(var(--sx, 0px), var(--sy, 0px)) scale(1); opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  50%  { transform: translate(calc((var(--sx, 0px) + var(--pot-dx, 0px)) * 0.5), calc((var(--sy, 0px) + var(--pot-dy, -60px)) * 0.5 - 10px)) scale(1.04); opacity: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.25, 1); }
-  86%  { transform: translate(var(--pot-dx, 0px), var(--pot-dy, -60px)) scale(1); opacity: 1; animation-timing-function: ease-in; }
-  100% { transform: translate(var(--pot-dx, 0px), calc(var(--pot-dy, -60px) + 4px)) scale(0.8); opacity: 0; }
+  /* Pot to the winner's stack (--pot-dx/--pot-dy measured) in one unbroken glide:
+     the pile speeds up off the pot and slows only as it reaches the stack, where it
+     shrinks and fades in. (It used to ease to a stop halfway, in front of the
+     winner, then set off again and stop a second time on the stack.) Movement is on
+     `translate` and the shrink on `scale`, so each keeps its own timing. It takes off
+     from the pot pile itself (--sx/--sy, chipFlight.startAtPotPile). */
+  0%   { translate: var(--sx, 0px) var(--sy, 0px); scale: 1; opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1); }
+  78%  { scale: 1; opacity: 1; animation-timing-function: ease-in; }
+  100% { translate: var(--pot-dx, 0px) var(--pot-dy, -60px); scale: 0.7; opacity: 0; }
 }
 .chip-fly-pot-target {
   top: 118px;

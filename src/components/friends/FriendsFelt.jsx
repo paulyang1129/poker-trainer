@@ -19,7 +19,6 @@ import { fitSeatLayout } from '../../ui/seatLayout';
 import { useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
-import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
 
 // A 9-seat table needs a taller oval than the Bots one (220px) for eight seats to
@@ -93,7 +92,7 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // top: the table's bar (code, invite, leave) and street; bar: the action bar.
 // Upright they go above and below the table; on a phone held sideways (side) they
 // go in a column beside it, with your seat.
-export default function FriendsFelt({ view, meta, stamp, send, top = null, bar = null }) {
+export default function FriendsFelt({ view, meta, stamp, send, onSit, top = null, bar = null }) {
   const h = view.hand;
   const n = view.seats.length;
   // Your seat is at the bottom. Before you sit, the bottom is the first open seat,
@@ -202,7 +201,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
   const resultPot = h?.result ? h.result.winners.reduce((t, w) => t + w.amount, 0) : 0;
   const pot = !h ? 0 : ghosts ? ghosts.potBefore : h.result ? (paying ? 0 : resultPot) : h.pot;
   const sitBtn = (seat, size) => (
-    <button data-testid={`friends-sit-${seat}`} onClick={() => send({ t: 'sit', seat })}
+    <button data-testid={`friends-sit-${seat}`} onClick={() => (onSit ? onSit(seat) : send({ t: 'sit', seat }))}
       className="rounded-full text-[10px] font-bold leading-tight"
       style={{ width: size, height: size, background: 'rgba(224,48,48,0.9)', border: '2px solid #fca5a5', color: '#fff' }}>
       Sit here
@@ -227,8 +226,6 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
   // ── Your seat, under the table ────────────────────────────────────────────
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
   const myP = me && h ? h.players[view.mySeat] : null;
-  const myHandName = myP?.hole && h && (h.board.length > 0 || myP.hole[0].rank === myP.hole[1].rank)
-    ? evaluateBestHand([...myP.hole, ...h.board])?.name : null;
   const anchorSeat = view.seats[anchor];
 
   let hero;
@@ -243,7 +240,8 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
         seatId="player"
         chips={chipsAt(view.mySeat)}
         name={`${me.name} (you)`}
-        label={myP.folded ? '' : (myHandName || '')}
+        // No hand-strength label at a friends table: reading your hand is part of the game.
+        label=""
         folded={myP.folded}
         chipFlash={flash}
         position={POSITION(h, view.mySeat)}
@@ -255,7 +253,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
         <span key={flash || 'none'} data-testid="chip-player" style={CHIP_TEXT.lg}
           className={flash === 'win' ? 'chip-flash-win' : flash === 'lose' ? 'chip-flash-lose' : ''}>{fmt(me.chips)}</span>
         <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-          {me.name} (you){me.chips === 0 ? ' · out of chips' : h ? ' · next hand' : ''}
+          {me.name} (you){me.chips === 0 ? ' · out of chips' : me.sittingOut ? ' · sitting out' : h ? ' · next hand' : ''}
         </span>
       </div>
     );
@@ -301,9 +299,10 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
               }
               const p = h?.players?.[seat];
               const away = s.away || meta.connected?.[seat] === false;
+              const out = !away && s.sittingOut && !p;
               return (
                 <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} data-bot={s.bot ? 'true' : undefined}
-                  style={{ ...seatStyle(layout, i), opacity: away && !p ? 0.6 : 1 }}>
+                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1 }}>
                   {s.bot && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variants[i]}
@@ -318,7 +317,7 @@ export default function FriendsFelt({ view, meta, stamp, send, top = null, bar =
                     folded={!!p?.folded}
                     position={POSITION(h, seat)}
                     acting={!!h && !h.result && h.toAct === seat}
-                    lastAction={away ? 'Away' : h?.result ? null : p?.lastAction || null}
+                    lastAction={away ? 'Away' : out ? 'Sitting out' : h?.result ? null : p?.lastAction || null}
                   />
                 </div>
               );

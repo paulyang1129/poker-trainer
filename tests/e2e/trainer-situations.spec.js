@@ -11,7 +11,7 @@
  * TS-02 facing a flop c-bet with nothing: pot, stacks, bet and banner set up; fold is graded right
  * TS-03 facing a check-raise: the call amount is the raise minus your bet
  * TS-04 river value bet missed: checking is graded a mistake, best play shows the bet size
- * TS-05 Done with situations brings back the regular practice chips; a regular hand still deals preflop
+ * TS-05 Done with situations goes back to the picker; the Trainer deals situations only (no regular hand)
  */
 import { test, expect } from '@playwright/test';
 
@@ -99,8 +99,10 @@ test('TS-04 · river: checking a value hand is a mistake, and the bet size is sh
   await expect(review.locator('[data-testid="advice-why"]')).toContainText('Checking misses value');
 });
 
-test('TS-05 · done with situations brings the practice chips back', async ({ page }) => {
+test('TS-05 · situations only: done goes back to the picker, and Deal Hand deals another spot', async ({ page }) => {
   await open(page, 'pf-btn-open#0');
+  await expect(page.locator('[data-testid="deal-regular"]')).toHaveCount(0);
+  await expect(page.getByText('Play a regular hand')).toHaveCount(0);
   await page.locator('[data-testid="deal-situation"]').click();
   await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Open from the button');
   await main(page).locator('button', { hasText: 'Fold' }).click();
@@ -110,13 +112,10 @@ test('TS-05 · done with situations brings the practice chips back', async ({ pa
 
   await expect(page.getByText('Practice Situations')).toBeVisible();
   await expect(page.locator('[data-testid="situation-group-preflop"]')).toContainText('0/1 right');
-  await expect(page.getByText('$1,000,000').first()).toBeVisible();
 
-  await page.locator('[data-testid="deal-regular"]').click();
-  await expect(main(page)).toBeVisible();
-  await expect(page.locator('[data-testid="situation-banner"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid="board-slot-empty"]')).toHaveCount(5);
+  await page.locator('[data-testid="deal-situation"]').click();
+  await expect(page.locator('[data-testid="situation-banner"]')).toBeVisible();
   const st = await page.evaluate(() => window.__TRAINER_STATE__);
-  expect(st.drill).toBeNull();
-  expect(st.playerChips + st.oppChips + st.pot).toBe(2_000_000);
+  expect(st.drill).toBe('pf-btn-open');
+  expect(st.playerChips + st.oppChips + st.pot).toBe(200_000);
 });

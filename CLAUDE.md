@@ -32,7 +32,7 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. "Play a regular hand instead" deals a fresh hand with the practice chips |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 1,000/2,000, Regulars 2,500/5,000, Sharks 5,000/10,000, Pros 10,000/20,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level; a level opens when the bank covers it; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
@@ -49,7 +49,17 @@
   runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in `HostSession`),
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
-- Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
+- Turn clock 30s for everyone, dropped players included (nobody plays for a person): when it runs out the table checks or folds that turn.
+  Running out of time, losing the connection or tapping "Sit out" sits a player out (`sittingOut`); they aren't dealt in again,
+  even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
+- A person keeps their stack when they leave: a refresh or dropped connection keeps the seat (sitting out); tapping Leave frees
+  the seat and banks the chips (`state.banked[playerId]`), which come back when they sit down again. Lives as long as the host's tab.
+- Taking a seat asks for a buy-in: any amount from one big blind up to the starting stack (`sitDown`'s `buyIn`; the host sits
+  with the full stack). Someone with banked chips sits straight down with those instead (`view.myBanked`).
+- Busted people are never topped up: they sit out and get a pop-up (RebuyDialog.jsx) to add any amount from one big blind up to
+  the starting stack; everyone else gets a note saying who added how much (`lastRebuy`). Busted bots still take a fresh stack.
+- While it isn't your turn the Bots table's "queue next action" strip (PreActionButtons) shows; the queued move plays when your turn
+  comes and only counts for the betting round it was picked in. No hand-strength label at a friends table.
 - All-in run-outs: when at most one player can still bet, nobody acts and the host deals the rest of the board one street
   every 1.6s (`RUNOUT_STREET_MS`, `dealRunout` in the engine; `hand.runout` is true meanwhile), then the showdown.
 - Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
@@ -177,6 +187,6 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.
-- Each spot uses its own stacks; the Trainer's practice chips wait and come back on "Done with situations".
+- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Done with situations".
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).

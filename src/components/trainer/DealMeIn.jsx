@@ -16,7 +16,7 @@ import {
   BIG_BLIND, SMALL_BLIND,
 } from '../../engine/constants';
 import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
-import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
+import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref } from '../../platform/storage';
@@ -69,8 +69,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // opponent sits down after a rebuy.
   const oppRef      = useRef(null);
   const oppStackRef = useRef(0);   // opponent's stack at the start of the hand
-  // Practice situations: the dealt spot (null for a regular hand). Each spot has
-  // its own stacks and its own opponent; the regular practice chips wait in
+  // Practice situations: the dealt spot. The Trainer deals situations only; each
+  // spot has its own stacks and its own opponent, and the starting stacks wait in
   // savedChipsRef and come back when you finish practising.
   const [drill, setDrill]           = useState(null);
   const drillRef                    = useRef(null);
@@ -166,6 +166,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   // The pot amount on the table right now (see potOnTable below).
   const shownPotRef = useRef(0);
+  // When the latest sweep set off, so the winnings can wait for one still in flight
+  // (a street's bets can be swept just before the hand ends).
+  const lastCollectAtRef = useRef(-Infinity);
   const captureOutgoingBets = (pSB, oSB) => {
     if (pSB <= 0 && oSB <= 0) return false;
     // Cancel any in-flight bet-fly animation: when a call/raise both forms a bet AND
@@ -185,6 +188,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       oppToPot:    offsetToPot('trainer', 'bet-chip-opp')    ?? offsetToPotFromEdge('trainer', 'top', 10),
     }));
     // Clear only this collect: an older timer must not cut a newer one short.
+    lastCollectAtRef.current = performance.now();
     setTimeout(() => setOutgoingBets(cur => (cur?.id === id ? null : cur)), COLLECT_CLEAR_MS);
     return true;
   };
@@ -264,7 +268,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       }
       // Start the winnings only once the last bets have landed in the pot (see
       // COLLECT_LANDED_MS): at 480ms they could still be sliding in.
-      const collectDelay = (collecting ? COLLECT_LANDED_MS : 0) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
+      // A sweep from the street just before may still be in flight too: wait for it
+      // as well, or the winnings left while its piles were still sliding in.
+      const collectLeftMs = Math.max(0, lastCollectAtRef.current + COLLECT_LANDED_MS - performance.now());
+      const collectDelay = (collecting ? COLLECT_LANDED_MS : collectLeftMs) + (bigWin ? SHOWDOWN_HOLD_MS : 0);
       setTimeout(() => {
         if (!live()) return;
         // Array shape to match PokerTable's shared potWinAnim?.map(...) render —
@@ -383,93 +390,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     }
   };
 
-  const dealHand = () => {
-    // The Deal button can be pressed again before the first deal re-renders.
-    if (STREETS.includes(phase)) return;
-    if (drillRef.current || savedChipsRef.current) return; // finish the situations first (handleDealAgain)
-    handIdRef.current += 1;
-    const deck       = createDeck();
-    const playerHole = [deck[0], deck[1]];
-    const oppHole    = [deck[2], deck[3]];
-    const board      = [deck[4], deck[5], deck[6], deck[7], deck[8]];
-
-    const pChips = playerChips;
-    const oChips = oppChips;
-    const playerPos   = Math.random() > 0.5 ? 'BTN' : 'BB';
-    // In HU: BTN = SB posts 500, BB posts 1000.
-    const playerBlind = playerPos === 'BTN' ? SMALL_BLIND : BIG_BLIND;
-    const oppBlind    = playerPos === 'BTN' ? BIG_BLIND   : SMALL_BLIND;
-    // A short stack posts what it has; the pot holds only what was posted (it
-    // was a flat 1,500 before, which made chips out of nothing).
-    const playerPosted = Math.min(playerBlind, pChips);
-    const oppPosted    = Math.min(oppBlind, oChips);
-    const startPot     = playerPosted + oppPosted;
-    const newP        = pChips - playerPosted;
-    const newO        = oChips - oppPosted;
-
-    // Heads-up the button (small blind) acts first preflop. When the player has
-    // the button the opponent has only posted the big blind and acts after the
-    // player: a raise gets its answer in handleRaise, and after a limp the big
-    // blind checks its option and the flop comes. Before, the big blind acted
-    // here at the deal, ahead of the player (its "Check" badge, or even a raise,
-    // showed before the player had acted).
-    const opp = getOpp();
-    opp.newHand({ oppPos: playerPos === 'BTN' ? 'BB' : 'BTN', hole: oppHole, oppPosted, playerPosted });
-    oppStackRef.current = oChips;
-    const oppAct = playerPos === 'BTN' ? null : toOppAct(opp.act({
-      street: 'preflop', board: [], pot: startPot, oppStack: newO, playerStack: newP,
-      oppStreetBet: oppPosted, playerStreetBet: playerPosted,
-    }, { noFold: true }), BIG_BLIND);
-    // Default: opp committed their blind. If opp is BTN/SB and doesn't raise, they
-    // limp (call the BB), so we add the call difference to the pot.
-    let finalPot = startPot, finalOSB = oppPosted, finalO = newO;
-    if (oppAct?.action === 'bet') {
-      const raiseAmt = Math.min(oppAct.amount, oChips); // cap to available chips
-      const extra    = raiseAmt - oppPosted;
-      finalOSB       = raiseAmt;
-      finalO         = newO - extra;
-      finalPot       = startPot + extra;
-    } else if (oppAct) {
-      // Opp posted the SB and limps: it completes to the big blind (or what it has).
-      const limpTo    = Math.min(BIG_BLIND, oChips);
-      const limpExtra = Math.max(0, limpTo - oppPosted);
-      finalOSB = oppPosted + limpExtra;
-      finalPot = startPot + limpExtra;
-      finalO   = newO - limpExtra;
-    }
-
-    setPlayerChips(newP);
-    setOppChips(finalO);
-    setPot(finalPot);
-    setPlayerSB(playerPosted);
-    setOppSB(finalOSB);
-    // An SB that completes to the big blind has called, not checked.
-    setOppAction(!oppAct ? null
-      : oppAct.action !== 'bet' && oppBlind === SMALL_BLIND ? { ...oppAct, action: 'call' } : oppAct);
-    setShowRaiseMenu(false);
-    setHandOutcome(null);
-    setChipDelta(0);
-    setDecisions([]);
-    setOutgoingBets(null);
-    setOppBetPending(false);
-    setPlayerActedFirst(false);
-    setIsOppThinking(false);
-    setShowingOutcome(false);
-    setHandEndPhase(null);
-    setChipFlash(null);
-    setWinBanner(null);
-    setIsAllInRunout(false);
-    setPreAction(null);
-    setPreActionCallCost(0);
-    setPreActionOppSB(0);
-    isResolvingRef.current = false;
-    setDealKey(k => k + 1);
-    setGame({ holeCards: playerHole, board, position: playerPos, oppHoleCards: oppHole });
-    setPhase('preflop');
-
-    if (oppAct?.action === 'bet') triggerOppBet(oppAct.amount);
-  };
-
   // Deals a practice situation: the cards, pot, stacks and the action so far are
   // set up from the spot, and the hand plays on from the player's decision.
   const dealSituationHand = () => {
@@ -520,8 +440,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setPhase(d.street);
   };
 
-  // Back to the Trainer's start screen from a situation: the regular practice
-  // chips come back.
+  // Back to the Trainer's start screen from a situation: the starting stacks
+  // come back.
   const finishSituations = () => {
     handIdRef.current += 1;
     const saved = savedChipsRef.current;
@@ -768,9 +688,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // ── Idle screen ───────────────────────────────────────────────────────────────
 
   if (phase === 'idle') {
-    if (playerChips <= 0 || oppChips <= 0) {
-      return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
-    }
     return (
       <div className="space-y-4">
         {/* Deal first: the screen opens on the thing you came to do. */}
@@ -798,28 +715,6 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           >
             ♠ Deal Hand
           </button>
-          <button
-            type="button"
-            data-testid="deal-regular"
-            onClick={dealHand}
-            className="text-xs text-gray-400 hover:text-white underline underline-offset-2"
-          >
-            Play a regular hand instead
-          </button>
-        </div>
-
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-          <div className="flex justify-between items-center">
-            <div className="flex flex-col items-start gap-1.5">
-              <p className="text-[10px] uppercase tracking-widest text-gray-400">Your chips</p>
-              <ChipStack amount={playerChips} size="lg" />
-            </div>
-            <div className="flex flex-col items-end gap-1.5">
-              <p className="text-[10px] uppercase tracking-widest text-gray-400">Opponent</p>
-              <ChipStack amount={oppChips} size="lg" />
-            </div>
-          </div>
-          <p className="text-[10px] text-gray-500 mt-2">Practice chips for regular Trainer hands, separate from your bank. Situations use their own stacks.</p>
         </div>
 
         <StatsPanel stats={stats} onReset={setStats} />
@@ -982,15 +877,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           </div>
         )}
 
-        {/* Showdown transition overlay — shown while finishHand plays out */}
-        {showingOutcome && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none"
-               style={{ borderRadius: 100, background: 'rgba(0,0,0,0.38)' }}>
-            <span className="raise-popup text-white text-[11px] font-bold uppercase tracking-[0.3em] opacity-80">
-              {handOutcome?.includes('folded') ? 'Folded' : 'Showdown'}
-            </span>
-          </div>
-        )}
+        {/* No grey cover at the end of a hand: the table stays as it is while the
+            pot goes to the winner and the review opens. */}
       </PokerTable>
     </>
   );
