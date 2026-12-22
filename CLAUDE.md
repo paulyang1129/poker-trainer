@@ -74,12 +74,15 @@ been on battery.
 ```
 src/
 ├── App.jsx, main.jsx, index.css  # Root (tabs + Hand Evaluator screen), entry point, design tokens
+├── fonts.css, assets/fonts/      # Barlow Condensed bundled with the app (works offline in the native shells)
 │
 ├── engine/                 # Game rules and bots. Pure JS: no React, window or localStorage,
 │   │                       # so it runs in Node tests and can be reused by a native app.
 │   ├── handEvaluator.js    # Best-5-of-N hand ranking
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
+│   ├── botTable.js         # Bots table seats (makeBot) and each bot's decider for the betting loop
+│   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
@@ -93,14 +96,15 @@ src/
 │   ├── storage.js          # Every localStorage read/write: stats, chip bank, hand history, prefs
 │   └── friendNet.js        # Friends-table transports: Supabase Realtime (real) and BroadcastChannel (?net=local, tests)
 │
-├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables), theme.js
+├── ui/                     # Visual helpers with no React: seatLayout.js (seat geometry for the Bots and Friends tables),
+│                           # botSeats.js (Bots table seat/chip styles), chipFlight.js, winMoment.js, theme.js
 │
 └── components/
     ├── evaluator/          # Card picker, slots, hand result, strength meter
-    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + Scorecard, StatsPanel, RangeGrid...
-    ├── botpractice/        # BotPractice.jsx (1–5 bot table) + HandHistoryPanel
+    ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + TrainerBadges, Scorecard, StatsPanel, RangeGrid...
+    ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), HandHistoryPanel
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
-    └── shared/             # Card, PlayerSeat, PokerTable, ActionButtons, RaiseMenu, ChipStack...
+    └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
 
 tests/
 ├── unit/                   # Node scripts (npm run test:unit); each *.test.mjs exits non-zero on failure

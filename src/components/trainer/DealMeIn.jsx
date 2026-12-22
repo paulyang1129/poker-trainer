@@ -13,7 +13,7 @@ import StatsPanel from './StatsPanel';
 import {
   STREETS, STREET_LABEL, STARTING_CHIPS,
   compareHands,
-  BIG_BLIND, SMALL_BLIND, fmt,
+  BIG_BLIND, SMALL_BLIND,
 } from '../../engine/constants';
 import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
@@ -23,6 +23,13 @@ import { loadStats, recordHand } from '../../platform/storage';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
+import { SeatAvatar } from '../shared/PlayerAvatars';
+import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
+import { startingHandName } from '../../engine/handNames.js';
+
+// The avatars moved to shared/PlayerAvatars.jsx. Re-exported here until the
+// friends screens switch their imports (they're being changed in another PR).
+export { PLAYER_AVATARS, SeatAvatar } from '../shared/PlayerAvatars';
 
 // The opponent has no fixed play-style label: it's a blend of traits with
 // moods and reads on you (src/engine/botBrain), so its look gives nothing away.
@@ -36,232 +43,7 @@ function toOppAct(a, checkAmount = 0) {
     : { action: 'check', amount: checkAmount };
 }
 
-function PositionBadge({ position }) {
-  return (
-    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full
-      ${position === 'BTN'
-        ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-600/30'
-        : 'bg-blue-500/20 text-blue-400 border border-blue-600/30'
-      }`}
-    >
-      {position === 'BTN' ? '🎯 Button' : '🔵 Big Blind'}
-    </span>
-  );
-}
-
-function OppActionBadge({ oppAction }) {
-  if (!oppAction) return null;
-  const isBet = oppAction.action === 'bet';
-  return (
-    <span className={`raise-popup text-[10px] font-bold px-2 py-0.5 rounded-full border
-      ${isBet
-        ? 'bg-orange-500/15 text-orange-400 border-orange-600/30'
-        : 'bg-gray-700/40 text-gray-500 border-gray-600/30'
-      }`}
-    >
-      {isBet ? `↑ Bet ${fmt(oppAction.amount)}` : oppAction.action === 'call' ? '✓ Call' : '✓ Check'}
-    </span>
-  );
-}
-
-function OppThinkingBadge() {
-  return (
-    <span className="flex items-center gap-[3px] px-2 py-0.5">
-      {[0, 1, 2].map(i => (
-        <span
-          key={i}
-          className="block w-1 h-1 rounded-full bg-gray-500"
-          style={{ animation: `opp-dot-pulse 1.2s ease-in-out ${i * 0.2}s infinite` }}
-        />
-      ))}
-    </span>
-  );
-}
-
-// ── Player avatar SVGs (DealMeIn profile customization) ───────────────────────
-
-export const PLAYER_AVATARS = [
-  {
-    id: 'fox', name: 'Fox',
-    bg: 'radial-gradient(circle at 30% 25%, #fb923c, #c2410c)', ring: '#ea580c',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <path d="M22 38 L18 16 L36 30 Z" fill="#9a3412"/><path d="M27 32 L25 22 L32 28 Z" fill="#fed7aa"/>
-        <path d="M78 38 L82 16 L64 30 Z" fill="#9a3412"/><path d="M73 32 L75 22 L68 28 Z" fill="#fed7aa"/>
-        <ellipse cx="50" cy="56" rx="32" ry="30" fill="#ea580c"/>
-        <path d="M30 54 Q50 38 70 54 Q70 78 50 80 Q30 78 30 54 Z" fill="#fef3c7"/>
-        <circle cx="40" cy="50" r="3.5" fill="#1c1917"/><circle cx="60" cy="50" r="3.5" fill="#1c1917"/>
-        <circle cx="41" cy="49" r="1" fill="#fff"/><circle cx="61" cy="49" r="1" fill="#fff"/>
-        <ellipse cx="50" cy="64" rx="4" ry="3" fill="#1c1917"/>
-        <path d="M46 70 Q50 74 54 70" stroke="#1c1917" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'owl', name: 'Owl',
-    bg: 'radial-gradient(circle at 30% 25%, #92400e, #422006)', ring: '#b45309',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <path d="M30 26 L25 12 L38 22 Z" fill="#78350f"/>
-        <path d="M70 26 L75 12 L62 22 Z" fill="#78350f"/>
-        <ellipse cx="50" cy="56" rx="36" ry="34" fill="#9a3412"/>
-        <path d="M30 72 Q50 84 70 72" fill="#78350f"/>
-        <circle cx="36" cy="48" r="13" fill="#fef3c7"/>
-        <circle cx="64" cy="48" r="13" fill="#fef3c7"/>
-        <circle cx="36" cy="48" r="5" fill="#1c1917"/>
-        <circle cx="64" cy="48" r="5" fill="#1c1917"/>
-        <circle cx="37.5" cy="46.5" r="1.5" fill="#fff"/>
-        <circle cx="65.5" cy="46.5" r="1.5" fill="#fff"/>
-        <path d="M50 56 L45 64 L55 64 Z" fill="#fbbf24"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'cat', name: 'Cat',
-    bg: 'radial-gradient(circle at 30% 25%, #6b7280, #1f2937)', ring: '#4b5563',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <path d="M20 36 L16 10 L40 28 Z" fill="#374151"/><path d="M26 30 L24 18 L32 26 Z" fill="#9ca3af"/>
-        <path d="M80 36 L84 10 L60 28 Z" fill="#374151"/><path d="M74 30 L76 18 L68 26 Z" fill="#9ca3af"/>
-        <ellipse cx="50" cy="56" rx="32" ry="30" fill="#4b5563"/>
-        <ellipse cx="40" cy="52" rx="5" ry="6" fill="#bef264"/>
-        <ellipse cx="60" cy="52" rx="5" ry="6" fill="#bef264"/>
-        <rect x="38.5" y="47" width="3" height="11" fill="#1c1917"/>
-        <rect x="58.5" y="47" width="3" height="11" fill="#1c1917"/>
-        <path d="M50 64 L46 60 L54 60 Z" fill="#f9a8d4"/>
-        <path d="M50 64 L50 70" stroke="#1c1917" strokeWidth="1.4" strokeLinecap="round"/>
-        <path d="M50 70 Q44 73 41 70" stroke="#1c1917" strokeWidth="1.4" fill="none" strokeLinecap="round"/>
-        <path d="M50 70 Q56 73 59 70" stroke="#1c1917" strokeWidth="1.4" fill="none" strokeLinecap="round"/>
-        <path d="M20 56 L36 56 M22 62 L36 60" stroke="#e5e7eb" strokeWidth="1" strokeLinecap="round"/>
-        <path d="M80 56 L64 56 M78 62 L64 60" stroke="#e5e7eb" strokeWidth="1" strokeLinecap="round"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'bear', name: 'Bear',
-    bg: 'radial-gradient(circle at 30% 25%, #a16207, #422006)', ring: '#92400e',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <circle cx="24" cy="28" r="10" fill="#78350f"/><circle cx="24" cy="28" r="5" fill="#fbbf24"/>
-        <circle cx="76" cy="28" r="10" fill="#78350f"/><circle cx="76" cy="28" r="5" fill="#fbbf24"/>
-        <ellipse cx="50" cy="56" rx="32" ry="30" fill="#92400e"/>
-        <ellipse cx="50" cy="68" rx="18" ry="13" fill="#fef3c7"/>
-        <circle cx="40" cy="50" r="3.4" fill="#1c1917"/>
-        <circle cx="60" cy="50" r="3.4" fill="#1c1917"/>
-        <ellipse cx="50" cy="62" rx="5" ry="4" fill="#1c1917"/>
-        <path d="M50 68 L50 74" stroke="#1c1917" strokeWidth="1.4" strokeLinecap="round"/>
-        <path d="M50 74 Q44 77 41 74 M50 74 Q56 77 59 74" stroke="#1c1917" strokeWidth="1.4" fill="none" strokeLinecap="round"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'mia', name: 'Mia',
-    bg: 'radial-gradient(circle at 30% 25%, #be185d, #831843)', ring: '#db2777',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <path d="M20 50 Q18 30 36 22 Q50 16 64 22 Q82 30 80 50 L78 56 Q70 38 50 38 Q30 38 22 56 Z" fill="#1c1917"/>
-        <ellipse cx="50" cy="58" rx="22" ry="25" fill="#f5d0a9"/>
-        <path d="M28 42 Q30 30 50 30 Q70 30 72 42 Q60 36 50 36 Q40 36 28 42 Z" fill="#1c1917"/>
-        <circle cx="41" cy="56" r="2.4" fill="#1c1917"/>
-        <circle cx="59" cy="56" r="2.4" fill="#1c1917"/>
-        <path d="M37 50 L45 50 M55 50 L63 50" stroke="#1c1917" strokeWidth="1.6" strokeLinecap="round"/>
-        <path d="M50 60 Q49 66 52 67" stroke="#b08968" strokeWidth="1.4" fill="none" strokeLinecap="round"/>
-        <path d="M44 72 Q50 76 56 72" stroke="#9d174d" strokeWidth="1.6" fill="none" strokeLinecap="round"/>
-        <rect x="42" y="80" width="16" height="14" fill="#e9b890"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'jordan', name: 'Jordan',
-    bg: 'radial-gradient(circle at 30% 25%, #047857, #064e3b)', ring: '#10b981',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <circle cx="30" cy="34" r="9" fill="#1c1917"/>
-        <circle cx="42" cy="26" r="9" fill="#1c1917"/>
-        <circle cx="58" cy="26" r="9" fill="#1c1917"/>
-        <circle cx="70" cy="34" r="9" fill="#1c1917"/>
-        <circle cx="22" cy="46" r="8" fill="#1c1917"/>
-        <circle cx="78" cy="46" r="8" fill="#1c1917"/>
-        <ellipse cx="50" cy="60" rx="22" ry="24" fill="#8b5a3c"/>
-        <circle cx="40" cy="58" r="7" fill="none" stroke="#1c1917" strokeWidth="2"/>
-        <circle cx="60" cy="58" r="7" fill="none" stroke="#1c1917" strokeWidth="2"/>
-        <path d="M47 58 L53 58" stroke="#1c1917" strokeWidth="2"/>
-        <circle cx="40" cy="58" r="1.8" fill="#1c1917"/>
-        <circle cx="60" cy="58" r="1.8" fill="#1c1917"/>
-        <path d="M44 74 Q50 78 56 74" stroke="#451a03" strokeWidth="1.6" fill="none" strokeLinecap="round"/>
-        <rect x="42" y="82" width="16" height="14" fill="#7c4a30"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'sasha', name: 'Sasha',
-    bg: 'radial-gradient(circle at 30% 25%, #1d4ed8, #1e3a8a)', ring: '#3b82f6',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <path d="M16 56 Q14 30 34 20 Q50 14 66 20 Q86 30 84 56 L84 92 L72 92 L72 60 Q60 66 50 66 Q40 66 28 60 L28 92 L16 92 Z" fill="#eab308"/>
-        <ellipse cx="50" cy="58" rx="22" ry="24" fill="#f5d0a9"/>
-        <path d="M28 44 Q30 32 50 30 Q70 32 72 44 Q66 40 60 42 Q50 38 40 42 Q34 40 28 44 Z" fill="#eab308"/>
-        <circle cx="41" cy="56" r="2.4" fill="#1c1917"/>
-        <circle cx="59" cy="56" r="2.4" fill="#1c1917"/>
-        <path d="M37 50 L45 50 M55 50 L63 50" stroke="#a16207" strokeWidth="1.6" strokeLinecap="round"/>
-        <path d="M44 72 Q50 76 56 72" stroke="#9d174d" strokeWidth="1.6" fill="none" strokeLinecap="round"/>
-      </svg>
-    ),
-  },
-  {
-    id: 'dex', name: 'Dex',
-    bg: 'radial-gradient(circle at 30% 25%, #4c1d95, #3b0764)', ring: '#8b5cf6',
-    face: (
-      <svg viewBox="0 0 100 100" style={{ width: '100%', height: '100%', display: 'block' }}>
-        <path d="M16 38 L84 38 L84 44 L16 44 Z" fill="#1c1917"/>
-        <path d="M22 38 L22 18 Q22 14 28 14 L72 14 Q78 14 78 18 L78 38 Z" fill="#1c1917"/>
-        <rect x="22" y="32" width="56" height="4" fill="#7c2d12"/>
-        <ellipse cx="50" cy="62" rx="22" ry="22" fill="#e9b890"/>
-        <path d="M28 64 Q30 86 50 90 Q70 86 72 64 Q66 76 50 78 Q34 76 28 64 Z" fill="#451a03"/>
-        <circle cx="41" cy="56" r="2.4" fill="#1c1917"/>
-        <circle cx="59" cy="56" r="2.4" fill="#1c1917"/>
-        <path d="M37 50 L45 50 M55 50 L63 50" stroke="#1c1917" strokeWidth="1.8" strokeLinecap="round"/>
-        <path d="M50 60 Q49 66 52 67" stroke="#b08968" strokeWidth="1.4" fill="none" strokeLinecap="round"/>
-        <path d="M40 72 Q50 70 60 72 Q56 76 50 74 Q44 76 40 72 Z" fill="#451a03"/>
-      </svg>
-    ),
-  },
-];
-
-export function SeatAvatar({ avatarId, size = 46, selected = false }) {
-  const av = PLAYER_AVATARS.find(a => a.id === avatarId) || PLAYER_AVATARS[0];
-  return (
-    <div style={{
-      width: size, height: size, borderRadius: '50%', flexShrink: 0,
-      background: av.bg,
-      border: `2.5px solid ${av.ring}`,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      overflow: 'hidden',
-      boxShadow: selected
-        ? `0 0 0 2px #facc15, 0 0 14px rgba(250,204,21,0.55), 0 4px 14px rgba(0,0,0,0.65)`
-        : '0 0 0 1.5px rgba(0,0,0,0.5), 0 4px 14px rgba(0,0,0,0.65)',
-    }}>
-      {av.face}
-    </div>
-  );
-}
-
 // ── Main component ─────────────────────────────────────────────────────────────
-
-// "Ace-King suited", "Pair of eights", "8-7 offsuit" — the hero's label preflop.
-const RANK_WORD = { A: 'Ace', K: 'King', Q: 'Queen', J: 'Jack', T: 'Ten', '9': 'Nine', '8': 'Eight', '7': 'Seven', '6': 'Six', '5': 'Five', '4': 'Four', '3': 'Three', '2': 'Two' };
-const RANK_PLURAL = { Six: 'sixes' };
-const RANK_ORDER = 'AKQJT98765432';
-function startingHandName(cards) {
-  if (!cards || cards.length < 2 || !cards[0] || !cards[1]) return null;
-  const [a, b] = [...cards].sort((x, y) => RANK_ORDER.indexOf(x.rank) - RANK_ORDER.indexOf(y.rank));
-  if (a.rank === b.rank) {
-    const w = RANK_WORD[a.rank];
-    return `Pair of ${RANK_PLURAL[w] ?? w.toLowerCase() + 's'}`;
-  }
-  const short = (r) => (/[AKQJ]/.test(r) ? RANK_WORD[r] : r === 'T' ? '10' : r);
-  return `${short(a.rank)}-${short(b.rank)} ${a.suit === b.suit ? 'suited' : 'offsuit'}`;
-}
 
 function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
