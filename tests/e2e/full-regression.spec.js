@@ -522,15 +522,20 @@ test('11 · river showdown: 5 community cards dealt, winner declared', async ({ 
 });
 
 test('12 · all streets check: all 5 community cards dealt', async ({ page }) => {
+  // Keep the result up: the next hand used to deal itself while this test was still
+  // calling, so it ran on into a new hand and never saw this one's result.
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { nextHandDelay: 60_000 }; });
   await page.goto('/');
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  const streets = ['preflop', 'flop', 'turn', 'river'];
-  for (const street of streets) {
-    await page.waitForFunction((s) => window.__POKER_STATE__?.phase === s, street, { timeout: 12_000 }).catch(() => {});
-    await waitForMyTurn(page).catch(() => {});
-    await doCall(page).catch(() => {});
+  // Call or check every time it is our turn until the hand ends. (One action per
+  // street wasn't enough: when the bot bets after we check, the street needs a
+  // second action, and the hand sat waiting on the river.)
+  for (let i = 0; i < 16; i++) {
+    const st = await page.evaluate(() => window.__POKER_STATE__);
+    if (st?.result) break;
+    if (await waitForMyTurn(page, 4_000).then(() => true, () => false)) await doCall(page).catch(() => {});
   }
 
   await waitFor(page, () => window.__POKER_STATE__?.result !== null, 12_000);
