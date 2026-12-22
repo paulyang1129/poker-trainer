@@ -11,6 +11,11 @@
  *
  * Pure JS: no React, window or storage, so it runs in Node unit tests.
  *
+ * A person who leaves keeps their chips: state.banked[playerId] holds the stack
+ * they had when their seat freed up, and they get it back when they sit down
+ * again (after a refresh or rejoining the table), so leaving never resets a
+ * stack, up or down. It lives as long as the host's table does.
+ *
  * Seats are numbered 0..maxSeats-1 clockwise. A seat is null when empty, else
  *   { playerId, name, avatar, chips, away, sittingOut, leaving, bot? }
  * Nobody plays for a person. A player who loses their connection (away) keeps
@@ -66,6 +71,7 @@ export function createFriendTable({ bigBlind = 100, smallBlind, startingStack = 
   return {
     settings: { bigBlind, smallBlind: smallBlind ?? Math.floor(bigBlind / 2), startingStack: cleanStartingStack(startingStack, bigBlind), maxSeats },
     seats: Array(maxSeats).fill(null),
+    banked: {},
     dealer: -1,
     handNum: 0,
     hand: null,
@@ -113,11 +119,21 @@ export function sitDown(state, seatIdx, { playerId, name, avatar }) {
   if (state.seats[seatIdx]) throw new TableError('That seat is taken.');
   if (seatOf(state, playerId) >= 0) throw new TableError('You already have a seat.');
   const next = clone(state);
+  // Back at the table: the chips they left with, else a starting stack.
+  const banked = next.banked?.[playerId];
+  if (next.banked) delete next.banked[playerId];
   next.seats[seatIdx] = {
     playerId, name: (name || 'Player').slice(0, 16), avatar: avatar || 'fox',
-    chips: state.settings.startingStack, away: false, sittingOut: false, leaving: false,
+    chips: banked ?? state.settings.startingStack, away: false, sittingOut: false, leaving: false,
   };
   return next;
+}
+
+// A seat frees up: a person's chips are kept for when they come back.
+function freeSeat(state, seatIdx) {
+  const s = state.seats[seatIdx];
+  if (s && !s.bot) state.banked = { ...(state.banked || {}), [s.playerId]: s.chips };
+  state.seats[seatIdx] = null;
 }
 
 // Leaving mid-hand folds the player now and frees the seat when the hand ends.
@@ -132,7 +148,7 @@ export function standUp(state, playerId) {
   if (handInProgress(next) && next.hand.players[seat]) {
     next.seats[seat].leaving = true;
   } else {
-    next.seats[seat] = null;
+    freeSeat(next, seat);
   }
   return next;
 }
@@ -234,7 +250,7 @@ export function startHand(state, rng = Math.random) {
   const next = clone(state);
   // Seats that were leaving go now, busted bots take a fresh stack, then
   // everyone with chips is dealt in.
-  next.seats = next.seats.map(s => (s && s.leaving ? null : s));
+  next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
   next.seats.forEach(s => { if (s && s.bot && s.chips <= 0) s.chips = next.settings.startingStack; });
   const n = next.seats.length;
   const inHand = (i) => dealable(next.seats[i]);

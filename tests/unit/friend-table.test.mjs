@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
-  totalChips, rebuy, canStartHand, setAway, sitOut, comeBack, TableError,
+  totalChips, rebuy, canStartHand, setAway, sitOut, comeBack, addBot, removeBot, TableError,
   cleanStartingStack, blindsForStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
 } from '../../src/engine/friendTable.js';
 
@@ -302,6 +302,36 @@ test('sitting out: losing the connection or the clock sits you out until you say
   t = startHand(t, seeded(30));
   assert.deepEqual(Object.keys(t.hand.players).map(Number).sort(), [0, 1]);
   assert.throws(() => comeBack(t, 'nobody'), /not seated/);
+});
+
+test('a person who leaves and comes back gets the same stack, busted or not; bots do not', () => {
+  let t = table(3);
+  t.seats[1].chips = 7_300;
+  t = standUp(t, 'p1');
+  assert.equal(t.seats[1], null);
+  t = sitDown(t, 5, { playerId: 'p1', name: 'P1' });
+  assert.equal(t.seats[5].chips, 7_300, 'same chips in a new seat');
+  // Leaving mid-hand: the stack after the hand is what's kept.
+  t = startHand(t, seeded(40));
+  const left = t.seats[5].chips;
+  t = standUp(t, 'p1');
+  while (t.hand && !t.hand.result) t = act(t, toActId(t), { type: 'fold' });
+  t = startHand(t, seeded(41));
+  assert.equal(t.seats[5], null);
+  t = sitDown(t, 5, { playerId: 'p1' });
+  assert.equal(t.seats[5].chips, left);
+  // Leaving broke doesn't buy a fresh stack.
+  t = standUp(t, 'p1');
+  t.banked.p1 = 0;
+  t = sitDown(t, 6, { playerId: 'p1' });
+  assert.equal(t.seats[6].chips, 0);
+  // A newcomer still gets the starting stack.
+  t = sitDown(t, 7, { playerId: 'new' });
+  assert.equal(t.seats[7].chips, 10_000);
+  // A bot taken off isn't remembered.
+  t = addBot(t, 8, { playerId: 'bot-x', name: 'X' });
+  t = removeBot(t, 8);
+  assert.equal('bot-x' in t.banked, false);
 });
 
 test('5,000 random hands: chips conserved, every hand ends, turns are always legal', () => {

@@ -51,6 +51,8 @@
 - Turn clock 30s for everyone, dropped players included (nobody plays for a person): when it runs out the table checks or folds that turn.
   Running out of time, losing the connection or tapping "Sit out" sits a player out (`sittingOut`); they aren't dealt in again,
   even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
+- A person keeps their stack when they leave: a refresh or dropped connection keeps the seat (sitting out); tapping Leave frees
+  the seat and banks the chips (`state.banked[playerId]`), which come back when they sit down again. Lives as long as the host's tab.
 - Busted people are never topped up: they sit out and get a pop-up (RebuyDialog.jsx) to add any amount from one big blind up to
   the starting stack; everyone else gets a note saying who added how much (`lastRebuy`). Busted bots still take a fresh stack.
 - While it isn't your turn the Bots table's "queue next action" strip (PreActionButtons) shows; the queued move plays when your turn
