@@ -207,7 +207,7 @@ export const SITUATIONS = [
     oppRange: ['AA', 'KK', 'QQ', 'TT', '88', '66', '44', '22', 'AKo', 'AJs', 'A9o', 'A6s', 'A3o', 'KQo', 'KJs', 'KTo', 'K8s', 'K6o', 'K3s',
       'QJo', 'QTs', 'Q8o', 'Q6s', 'JTo', 'J9s', 'J7o', 'T9o', 'T8s', 'T7o', '98s', '97o', '87s', '86o', '76s', '65s', '54s'],
     variants: [
-      { hero: 'K[87]o', best: ['call'], why: 'A wide 10-big-blind shove includes lots of hands you beat. You risk 9 to win 11, so you need about 45%, and king-seven has about half.',
+      { hero: 'K[87]o', best: ['call'], why: 'A wide 10-big-blind shove includes lots of hands you beat. You risk 9 to win 11, so you need about 45%, and a king with a middle kicker has about half.',
         miss: { fold: 'Too tight: against a wide short-stack shove this king is well worth a call.' } },
       { hero: 'A[2-4]o', best: ['call'], why: 'Any ace is a call against a 10-big-blind shove: you’re ahead of their kings, queens and small cards.',
         miss: { fold: 'Folding an ace to a short shove gives up a profitable call.' } },
@@ -222,7 +222,7 @@ export const SITUATIONS = [
         script: [['preflop', 'opp', 'raise', 25]],
         oppRange: ['AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', 'AKs', 'AKo', 'AQs', 'AQo', 'AJs', 'KQs'],
         variants: [
-          { hero: 'K[87]o', best: ['fold'], why: 'A deep shove from a tight player is big pairs and big aces. King-seven is crushed: you need about 48% and have under 30%.',
+          { hero: 'K[87]o', best: ['fold'], why: 'A deep shove from a tight player is big pairs and big aces. A king with a middle kicker is crushed: you need about 48% and have under 30%.',
             miss: { call: 'The same king that calls a 10-big-blind shove is a fold here: this range is much stronger.' } },
           { hero: 'A[2-4]o', best: ['fold'], why: 'A small ace is dominated by every big ace in their range and behind all their pairs. Fold.',
             miss: { call: 'Calling 24 big blinds with a dominated ace loses a lot.' } },
