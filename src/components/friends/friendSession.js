@@ -15,13 +15,13 @@
  *
  * Messages (all plain JSON):
  *   guest → host  { t: 'hello', playerId, name, avatar }
- *                 { t: 'sit', seat } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy' }
+ *                 { t: 'sit', seat } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
  *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed' }
  * meta: { code, running, turnMsLeft, nextHandMsLeft, connected: [seat...] }
  */
 
 import {
-  createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway,
+  createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX,
 } from '../../engine/friendTable.js';
@@ -29,15 +29,17 @@ import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
 import { newTableCode, NetError } from '../../platform/friendNet.js';
 
-export const TURN_MS = 30_000;       // time to act before the table checks or folds for you
-export const AWAY_TURN_MS = 2_000;   // someone who lost their connection is skipped quickly
+// Time to act before the table checks or folds for you. Everyone gets the full
+// clock, someone who lost their connection too (nobody plays for them), and
+// running out of time sits you out until you tap "I'm back".
+export const TURN_MS = 30_000;
 export const NEXT_HAND_MS = 5_000;   // result stays up this long before the next deal
 // A bot "thinks" this long before it acts, so its moves read like a person's.
 export const BOT_THINK_MS = [700, 1500];
 const botThinkMs = () => BOT_THINK_MS[0] + Math.random() * (BOT_THINK_MS[1] - BOT_THINK_MS[0]);
 
 export class HostSession {
-  constructor({ transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, rng = Math.random }) {
+  constructor({ transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, rng = Math.random, turnMs = TURN_MS }) {
     this.transport = transport;
     this.me = me;                    // { playerId, name, avatar }
     this.settings = settings;
@@ -52,6 +54,7 @@ export class HostSession {
     this.code = null;
     this.botDelay = typeof botDelay === 'function' ? botDelay : () => botDelay;
     this.rng = rng;
+    this.turnMs = turnMs;
     this.brains = {};                // bot playerId → its brain (personality + mood)
     this.reads = createReads();      // what the bots have seen of everyone at this table
   }
@@ -121,7 +124,10 @@ export class HostSession {
     if (m.t === 'sit') this.update(sitDown(this.state, Number(m.seat), { playerId, name: who.name, avatar: who.avatar }));
     else if (m.t === 'act') this.update(act(this.state, playerId, m.action || {}));
     else if (m.t === 'leave') this.update(standUp(this.state, playerId));
-    else if (m.t === 'rebuy') this.update(rebuy(this.state, playerId));
+    else if (m.t === 'back') this.update(comeBack(this.state, playerId));
+    // Sitting out on purpose: you play out a hand you're in, then aren't dealt in until you tap I'm back.
+    else if (m.t === 'sitOut') this.update(sitOut(this.state, playerId));
+    else if (m.t === 'rebuy') this.update(rebuy(this.state, playerId, m.amount));
   }
 
   // The host's own buttons. Errors come back to the host's screen.
@@ -200,16 +206,10 @@ export class HostSession {
         // A bot's turn: no clock on screen, it acts after a short pause.
         this.turnTimer = setTimeout(() => this.botMove(key), Math.max(0, this.botDelay()));
       } else if (live && h.toAct >= 0) {
-        const seat = this.state.seats[h.toAct];
-        const ms = seat?.away ? AWAY_TURN_MS : TURN_MS;
+        const ms = this.turnMs;
         this.turnDeadline = this.now() + ms;
         this.turnTimer = setTimeout(() => this.timeOut(key), ms);
       }
-    } else if (live && h.toAct >= 0 && this.state.seats[h.toAct]?.away && this.turnDeadline - this.now() > AWAY_TURN_MS) {
-      // The player to act just dropped: shorten their clock.
-      clearTimeout(this.turnTimer);
-      this.turnDeadline = this.now() + AWAY_TURN_MS;
-      this.turnTimer = setTimeout(() => this.timeOut(key), AWAY_TURN_MS);
     }
     if (!live && this.running && !this.nextDeadline && canStartHand(this.state)) {
       const wait = h ? NEXT_HAND_MS : 300;
@@ -219,14 +219,16 @@ export class HostSession {
     if (live) { clearTimeout(this.nextTimer); this.nextDeadline = 0; }
   }
 
-  // Out of time: check if that's free, otherwise fold.
+  // Out of time: check if that's free, otherwise fold, and sit the player out
+  // of the next hands until they tap "I'm back".
   timeOut(key) {
     if (this.stopped || key !== this.turnKey) return;
     const seat = this.state.hand?.toAct;
     const legal = legalActions(this.state, seat);
     if (!legal) return;
     this.turnKey = '';
-    this.update(applyAction(this.state, seat, { type: legal.canCheck ? 'check' : 'fold' }));
+    const next = applyAction(this.state, seat, { type: legal.canCheck ? 'check' : 'fold' });
+    this.update(sitOut(next, this.state.seats[seat].playerId));
   }
 
   meta() {

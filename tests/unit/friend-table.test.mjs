@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
-  totalChips, rebuy, canStartHand, setAway, TableError,
+  totalChips, rebuy, canStartHand, setAway, sitOut, comeBack, TableError,
   cleanStartingStack, blindsForStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
 } from '../../src/engine/friendTable.js';
 
@@ -246,6 +246,32 @@ test('the button moves to the next player with chips; busted players rebuy betwe
   assert.throws(() => rebuy(t, 'p0'), /still have chips/);
 });
 
+test('a busted player picks how much to add, up to the starting stack, and sits out until they do', () => {
+  let t = table(3);
+  t.seats[1].chips = 0;
+  assert.equal(canStartHand(t), true);
+  t = startHand(t, seeded(21));
+  assert.equal(t.hand.players[1], undefined, 'no chips, not dealt in');
+  // They can add chips while the others play, since they aren't in this hand.
+  assert.throws(() => rebuy(t, 'p1', 10_001), /most you can add is 10,000/);
+  assert.throws(() => rebuy(t, 'p1', 99), /least you can add is 100/);
+  assert.throws(() => rebuy(t, 'p1', 'lots'), /Pick an amount/);
+  t = rebuy(t, 'p1', 2_500.7);
+  assert.equal(t.seats[1].chips, 2_500);
+  assert.deepEqual(t.lastRebuy, { seq: 1, seat: 1, amount: 2_500 });
+  assert.deepEqual(viewFor(t, 'p0').lastRebuy, { seq: 1, seat: 1, amount: 2_500 });
+  assert.throws(() => rebuy(t, 'p1', 100), /still have chips/, 'only a busted player buys back in');
+  while (t.hand && !t.hand.result) t = act(t, toActId(t), { type: 'fold' });
+  t = startHand(t, seeded(22));
+  assert.ok(t.hand.players[1], 'dealt in from the next hand');
+  // A person who busts is never topped up by the deal; only bots are.
+  while (t.hand && !t.hand.result) t = act(t, toActId(t), { type: 'fold' });
+  t.seats[2].chips = 0;
+  t = startHand(t, seeded(23));
+  assert.equal(t.seats[2].chips, 0);
+  assert.equal(t.hand.players[2], undefined);
+});
+
 test('one player alone cannot start a hand', () => {
   let t = table(1);
   assert.equal(canStartHand(t), false);
@@ -261,6 +287,21 @@ test('away players sit out the next hand', () => {
   t = setAway(t, 'p2', true);
   t = act(t, toActId(t), { type: 'fold' });
   assert.equal(canStartHand(t), false, 'only one player left who is here');
+});
+
+test('sitting out: losing the connection or the clock sits you out until you say you are back', () => {
+  let t = table(3);
+  t = setAway(t, 'p1', true);
+  t = setAway(t, 'p1', false);
+  assert.equal(t.seats[1].sittingOut, true, 'reconnecting alone does not deal you in');
+  t = sitOut(t, 'p2');
+  assert.equal(viewFor(t, 'p0').seats[2].sittingOut, true);
+  assert.equal(canStartHand(t), false, 'only one player is not sitting out');
+  t = comeBack(t, 'p1');
+  assert.equal(t.seats[1].sittingOut, false);
+  t = startHand(t, seeded(30));
+  assert.deepEqual(Object.keys(t.hand.players).map(Number).sort(), [0, 1]);
+  assert.throws(() => comeBack(t, 'nobody'), /not seated/);
 });
 
 test('5,000 random hands: chips conserved, every hand ends, turns are always legal', () => {

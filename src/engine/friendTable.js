@@ -12,8 +12,12 @@
  * Pure JS: no React, window or storage, so it runs in Node unit tests.
  *
  * Seats are numbered 0..maxSeats-1 clockwise. A seat is null when empty, else
- *   { playerId, name, avatar, chips, away, leaving, bot? }
- * A player who is away (lost their connection) sits out until they're back.
+ *   { playerId, name, avatar, chips, away, sittingOut, leaving, bot? }
+ * Nobody plays for a person. A player who loses their connection (away) keeps
+ * their full turn clock; when it runs out the table checks or folds that one
+ * turn, like for anyone who runs out of time. Losing the connection or running
+ * out of time sits a player out (sittingOut): they aren't dealt in again until
+ * they tap "I'm back" (comeBack), even if they reconnect.
  * A bot seat (bot: true) is filled by the host; the host's browser makes its
  * decisions (botBrain/friendBots.js). Bots are never away, take a fresh stack
  * when they bust, and a hand only deals while at least one person is in it.
@@ -111,7 +115,7 @@ export function sitDown(state, seatIdx, { playerId, name, avatar }) {
   const next = clone(state);
   next.seats[seatIdx] = {
     playerId, name: (name || 'Player').slice(0, 16), avatar: avatar || 'fox',
-    chips: state.settings.startingStack, away: false, leaving: false,
+    chips: state.settings.startingStack, away: false, sittingOut: false, leaving: false,
   };
   return next;
 }
@@ -133,11 +137,35 @@ export function standUp(state, playerId) {
   return next;
 }
 
+// Losing the connection also sits the player out; coming back online doesn't
+// deal them in again until they say they're back.
 export function setAway(state, playerId, away) {
   const seat = seatOf(state, playerId);
   if (seat < 0 || state.seats[seat].away === away) return state;
   const next = clone(state);
   next.seats[seat].away = away;
+  if (away) next.seats[seat].sittingOut = true;
+  return next;
+}
+
+// Sat out of the next hands: the player chose to, or their turn clock ran out.
+// A hand they're already in plays on as normal. Bots never sit out.
+export function sitOut(state, playerId) {
+  const seat = seatOf(state, playerId);
+  if (seat < 0 || state.seats[seat].bot || state.seats[seat].sittingOut) return state;
+  const next = clone(state);
+  next.seats[seat].sittingOut = true;
+  return next;
+}
+
+// The player taps "I'm back": dealt in again from the next hand.
+export function comeBack(state, playerId) {
+  const seat = seatOf(state, playerId);
+  if (seat < 0) throw new TableError('You are not seated.');
+  if (!state.seats[seat].sittingOut && !state.seats[seat].away) return state;
+  const next = clone(state);
+  next.seats[seat].sittingOut = false;
+  next.seats[seat].away = false;
   return next;
 }
 
@@ -160,20 +188,36 @@ export function removeBot(state, seatIdx) {
 
 export const isBot = (seat) => !!seat && !!seat.bot;
 
-// Play money: a busted player can take a fresh stack between hands.
-export function rebuy(state, playerId) {
+// Play money: a busted player buys back in with any amount from one big blind
+// up to the table's starting stack (no amount means the whole starting stack).
+// They sit out until they do; it works between hands, or during a hand they
+// aren't in, and they're dealt in from the next hand. Everyone sees the stack
+// appear, and state.lastRebuy lets the screens say who added how much.
+export function rebuyRange(state) {
+  const max = state.settings.startingStack;
+  return { min: Math.min(max, state.settings.bigBlind), max };
+}
+
+export function rebuy(state, playerId, amount) {
   const seat = seatOf(state, playerId);
   if (seat < 0) throw new TableError('You are not seated.');
   if (handInProgress(state) && state.hand.players[seat]) throw new TableError('Wait for this hand to finish.');
   if (state.seats[seat].chips > 0) throw new TableError('You still have chips.');
+  const { min, max } = rebuyRange(state);
+  const n = amount == null ? max : Math.floor(Number(amount));
+  if (!Number.isFinite(n)) throw new TableError('Pick an amount.');
+  if (n > max) throw new TableError(`The most you can add is ${fmtChips(max)}.`);
+  if (n < min) throw new TableError(`The least you can add is ${fmtChips(min)}.`);
   const next = clone(state);
-  next.seats[seat].chips = state.settings.startingStack;
+  next.seats[seat].chips = n;
+  next.lastRebuy = { seq: (state.lastRebuy?.seq || 0) + 1, seat, amount: n };
   return next;
 }
 
-// Dealt into the next hand: seated, has chips, connected, not on the way out.
-// A busted bot counts: it takes a fresh stack when the hand is dealt.
-const dealable = (s) => !!s && (s.chips > 0 || !!s.bot) && !s.leaving && !s.away;
+// Dealt into the next hand: seated, has chips, connected, not sitting out and
+// not on the way out. A busted bot counts: it takes a fresh stack when the hand
+// is dealt.
+const dealable = (s) => !!s && (s.chips > 0 || !!s.bot) && !s.leaving && !s.away && !s.sittingOut;
 
 // Two players to deal to, at least one of them a person (bots don't play on
 // their own when everyone has gone).
@@ -435,11 +479,12 @@ export function viewFor(state, playerId) {
   const h = state.hand;
   const view = {
     settings: state.settings,
-    seats: state.seats.map(s => s && { name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, leaving: s.leaving, bot: !!s.bot }),
+    seats: state.seats.map(s => s && { name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot }),
     dealer: state.dealer,
     handNum: state.handNum,
     mySeat,
     canStart: canStartHand(state),
+    lastRebuy: state.lastRebuy || null,
     hand: null,
     legal: null,
   };

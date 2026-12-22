@@ -2,12 +2,13 @@
  * friend-session.test.mjs — host and guests talking through an in-memory
  * transport (src/components/friends/friendSession.js). Checks that guests only
  * ever receive their own hole cards, that actions travel both ways, that a
- * dropped player is skipped, and that the next hand deals by itself.
+ * dropped player gets their full turn clock and then sits out until they say
+ * they're back, and that the next hand deals by itself.
  *
  * Run: node tests/unit/friend-session.test.mjs
  */
 import assert from 'node:assert/strict';
-import { HostSession, GuestSession, AWAY_TURN_MS } from '../../src/components/friends/friendSession.js';
+import { HostSession, GuestSession } from '../../src/components/friends/friendSession.js';
 
 // One fake "network" with a single host and any number of guests.
 function memoryTransport() {
@@ -42,13 +43,14 @@ async function test(name, fn) {
   catch (e) { console.error(`  ✗ ${name}\n${e.stack}`); process.exit(1); }
 }
 
-async function setup() {
+async function setup({ turnMs } = {}) {
   const net = memoryTransport();
   const seen = { host: [], a: [], b: [] };
   const host = new HostSession({
     transport: net, me: { playerId: 'H', name: 'Host', avatar: 'fox' },
     settings: { bigBlind: 100, startingStack: 10_000 },
     onView: (v, m) => seen.host.push({ v, m }),
+    ...(turnMs ? { turnMs } : {}),
   });
   const code = await host.start();
   host.hostDo({ t: 'sit', seat: 0 });
@@ -100,18 +102,68 @@ await test('a hand: each guest gets only their own cards; actions go through the
   host.stop();
 });
 
-await test('a dropped player is shown away and skipped after a short wait', async () => {
-  const { host, a, last } = await setup();
+await test('nobody plays for a dropped player: they get the full clock, then sit out until they tap I\'m back', async () => {
+  const TURN = 300;
+  const { host, a, b, code, last, seen } = await setup({ turnMs: TURN });
   host.deal(); await tick();
   host.hostDo({ t: 'act', action: { type: 'call' } }); await tick();
   assert.equal(last('host').v.hand.toAct, 2);
   a.conn.close(); await tick();
   assert.equal(last('host').v.seats[2].away, true);
+  assert.equal(last('host').v.seats[2].sittingOut, true);
   assert.equal(last('host').m.connected[2], false);
-  await tick(AWAY_TURN_MS + 200);
-  const h = last('host').v.hand;
-  assert.equal(h.players[2].folded, true, 'away player folded to the call');
+  // Not skipped early: the clock is the same as for anyone else.
+  assert.ok(last('host').m.turnMsLeft > TURN - 100, 'full turn clock');
+  await tick(TURN / 2);
+  assert.equal(last('host').v.hand.players[2].folded, false, 'still their turn halfway through the clock');
+  await tick(TURN / 2 + 150);
+  let h = last('host').v.hand;
+  assert.equal(h.players[2].folded, true, 'folded to the call when the clock ran out');
   assert.equal(h.toAct, 4);
+  // Finish the hand; A isn't dealt the next one, even after reconnecting.
+  b.send({ t: 'act', action: { type: 'fold' } }); await tick();
+  const again = new GuestSession({
+    transport: { join: () => host.transport.join(code) }, code, me: { playerId: 'A', name: 'A', avatar: 'owl' },
+    onView: (v, m) => seen.a.push({ v, m }),
+  });
+  await again.start(); await tick();
+  assert.equal(last('host').v.seats[2].away, false);
+  assert.equal(last('host').v.seats[2].sittingOut, true, 'back online but still sitting out');
+  host.dealNow(); await tick();
+  assert.equal(last('host').v.hand.players[2], undefined, 'not dealt in');
+  // They tap I'm back and are dealt in from the next hand.
+  again.send({ t: 'back' }); await tick();
+  assert.equal(last('host').v.seats[2].sittingOut, false);
+  while (last('host').v.hand && !last('host').v.hand.result) {
+    const turn = last('host').v.hand.toAct;
+    if (turn === 0) host.hostDo({ t: 'act', action: { type: 'fold' } });
+    else b.send({ t: 'act', action: { type: 'fold' } });
+    await tick();
+  }
+  host.dealNow(); await tick();
+  assert.ok(last('host').v.hand.players[2], 'dealt in again');
+  host.stop();
+});
+
+await test('a connected player who runs out of time sits out too', async () => {
+  const TURN = 200;
+  const { host, last } = await setup({ turnMs: TURN });
+  host.deal(); await tick();
+  assert.equal(last('host').v.hand.toAct, 0);
+  await tick(TURN + 150);
+  assert.equal(last('host').v.seats[0].sittingOut, true);
+  assert.equal(last('host').v.seats[2].sittingOut, false);
+  host.stop();
+});
+
+await test('a player can sit out on purpose and come back', async () => {
+  const { host, a, b, last } = await setup();
+  a.send({ t: 'sitOut' }); await tick();
+  assert.equal(last('a').v.seats[2].sittingOut, true);
+  host.dealNow(); await tick();
+  assert.deepEqual(Object.keys(last('host').v.hand.players).map(Number).sort(), [0, 4]);
+  a.send({ t: 'back' }); await tick();
+  assert.equal(last('a').v.seats[2].sittingOut, false);
   host.stop();
 });
 

@@ -48,7 +48,13 @@
   runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in `HostSession`),
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
-- Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
+- Turn clock 30s for everyone, dropped players included (nobody plays for a person): when it runs out the table checks or folds that turn.
+  Running out of time, losing the connection or tapping "Sit out" sits a player out (`sittingOut`); they aren't dealt in again,
+  even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
+- Busted people are never topped up: they sit out and get a pop-up (RebuyDialog.jsx) to add any amount from one big blind up to
+  the starting stack; everyone else gets a note saying who added how much (`lastRebuy`). Busted bots still take a fresh stack.
+- While it isn't your turn the Bots table's "queue next action" strip (PreActionButtons) shows; the queued move plays when your turn
+  comes and only counts for the betting round it was picked in. No hand-strength label at a friends table.
 - Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
