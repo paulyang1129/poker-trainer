@@ -44,12 +44,14 @@ function DifficultyBars({ rank, total, color }) {
 // The accent for text and borders: a black chip uses its gold inserts.
 const accentOf = L => (L.chip.rim === '#111827' ? L.chip.ins : L.chip.rim === '#e5e7eb' ? '#f3f4f6' : L.chip.ins);
 
-export default function LevelPicker({ levelId, bank, onPick }) {
+// priceLabel / priceSub: the right column's heading and the line under each
+// price (a Sit & Go shows its entry there instead of the buy-in range).
+export default function LevelPicker({ levelId, bank, onPick, priceLabel = 'Buy-in', priceSub = L => `to ${shortChips(maxBuyIn(L))}`, showBlinds = true }) {
   return (
     <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
       <div className="flex items-baseline justify-between">
         <p className="text-[10px] uppercase tracking-widest text-gray-500">Table Level</p>
-        <p className="text-[10px] uppercase tracking-widest text-gray-500">Buy-in</p>
+        <p className="text-[10px] uppercase tracking-widest text-gray-500">{priceLabel}</p>
       </div>
       <div className="relative space-y-2" role="group" aria-label="Table level">
         {/* The ladder: a line through the chips, from the lowest stakes to the highest */}
@@ -81,11 +83,11 @@ export default function LevelPicker({ levelId, bank, onPick }) {
                     <DifficultyBars rank={i + 1} total={BOT_LEVELS.length} color={open ? accent : '#6b7280'} />
                   </span>
                   <span className="block text-[11px] leading-snug text-gray-400">{L.blurb}</span>
-                  <span className="block text-[10px] text-gray-500 tabular-nums mt-0.5">Blinds {shortChips(L.sb)}/{shortChips(L.bb)}</span>
+                  {showBlinds && <span className="block text-[10px] text-gray-500 tabular-nums mt-0.5">Blinds {shortChips(L.sb)}/{shortChips(L.bb)}</span>}
                 </span>
                 <span className="text-right shrink-0 tabular-nums">
                   <span className="block text-base font-extrabold" style={{ color: open ? '#f0a500' : '#6b7280' }}>{shortChips(need)}</span>
-                  <span className="block text-[10px]" style={{ color: '#9ca3af' }}>{open ? `to ${shortChips(maxBuyIn(L))}` : '🔒 locked'}</span>
+                  <span className="block text-[10px]" style={{ color: '#9ca3af' }}>{open ? priceSub(L) : '🔒 locked'}</span>
                 </span>
               </span>
               {!open && (
