@@ -2,6 +2,47 @@
 // small preferences. Everything goes through localStorage today. A native build
 // can swap this one file for Capacitor Preferences without touching the screens.
 import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
+import { SYNCED_KEYS } from '../engine/cloudSave.js';
+
+// Every write goes through these two, so cloud save (platform/cloudSync.js)
+// hears about each change to a key it carries ('poker-saved-data-changed').
+const SYNCED = new Set(SYNCED_KEYS);
+function changed(key) {
+  if (!SYNCED.has(key)) return;
+  try { window.dispatchEvent(new CustomEvent('poker-saved-data-changed', { detail: { key } })); } catch {}
+}
+function setSaved(key, value) {
+  localStorage.setItem(key, value); // throws on a full quota: callers catch
+  changed(key);
+}
+function removeSaved(key) {
+  localStorage.removeItem(key);
+  changed(key);
+}
+
+// ── Cloud save: the synced keys as stored strings ────────────────────────────
+export function readSyncedItems() {
+  const items = {};
+  try {
+    for (const key of SYNCED_KEYS) {
+      const v = localStorage.getItem(key);
+      if (v != null) items[key] = v;
+    }
+  } catch {}
+  return items;
+}
+
+// Replaces every synced key with the save's copy (a key the save lacks is
+// removed, so the screens fall back to their defaults). No change events: the
+// page reloads after this so every screen reads the new data.
+export function writeSyncedItems(items) {
+  try {
+    for (const key of SYNCED_KEYS) {
+      if (typeof items?.[key] === 'string') localStorage.setItem(key, items[key]);
+      else localStorage.removeItem(key);
+    }
+  } catch {}
+}
 
 const KEY = 'poker-trainer-v1-stats';
 
@@ -76,12 +117,12 @@ export function recordHand(decisions) {
     ...stats.recentHands,
   ].slice(0, 20);
 
-  try { localStorage.setItem(KEY, JSON.stringify(stats)); } catch {}
+  try { setSaved(KEY, JSON.stringify(stats)); } catch {}
   return stats;
 }
 
 export function resetStats() {
-  try { localStorage.removeItem(KEY); } catch {}
+  try { removeSaved(KEY); } catch {}
   return defaults();
 }
 
@@ -105,7 +146,7 @@ export function loadBotChips() {
 // a progress reset) is news to an open table.
 export function saveBotChips(player, source = 'other') {
   try {
-    localStorage.setItem(BOT_CHIPS_KEY, JSON.stringify({ player }));
+    setSaved(BOT_CHIPS_KEY, JSON.stringify({ player }));
     window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, source } }));
   } catch {}
 }
@@ -121,7 +162,7 @@ export function loadShopClaims() {
 }
 
 export function saveShopClaims(claims) {
-  try { localStorage.setItem(SHOP_KEY, JSON.stringify({ claims })); } catch {}
+  try { setSaved(SHOP_KEY, JSON.stringify({ claims })); } catch {}
 }
 
 // ── Hand history (Bot Practice) ──────────────────────────────────────────────
@@ -139,7 +180,7 @@ export function saveHandToHistory(record) {
     const capped = history.length > MAX_HANDS
       ? history.slice(history.length - MAX_HANDS)
       : history;
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(capped));
+    setSaved(HISTORY_KEY, JSON.stringify(capped));
     window.dispatchEvent(new CustomEvent('poker-history-updated'));
   } catch { /* quota or parse error — game continues unaffected */ }
 }
@@ -152,7 +193,7 @@ export function loadHandHistory() {
 }
 
 export function clearHandHistory() {
-  try { localStorage.removeItem(HISTORY_KEY); } catch {}
+  try { removeSaved(HISTORY_KEY); } catch {}
 }
 
 // ── Preferences (tab, player name and avatar, Trainer bot style) ─────────────
@@ -162,7 +203,7 @@ export function loadPref(key, fallback = '') {
 }
 
 export function savePref(key, value) {
-  try { localStorage.setItem(key, value); } catch {}
+  try { setSaved(key, value); } catch {}
 }
 
 // Per-tab values (sessionStorage): gone when the tab closes, kept across a reload.
@@ -193,12 +234,12 @@ export function recordDrill(id, correct) {
   const all = loadDrillStats();
   const s = all[id] || { played: 0, correct: 0 };
   all[id] = { played: s.played + 1, correct: s.correct + (correct ? 1 : 0) };
-  try { localStorage.setItem(DRILL_KEY, JSON.stringify(all)); } catch {}
+  try { setSaved(DRILL_KEY, JSON.stringify(all)); } catch {}
   return all;
 }
 
 export function resetDrillStats() {
-  try { localStorage.removeItem(DRILL_KEY); } catch {}
+  try { removeSaved(DRILL_KEY); } catch {}
   return {};
 }
 
@@ -217,8 +258,28 @@ export function recordPlayerHand(mode, summary, graded = null) {
   if (!summary) return loadPlayerStats();
   const next = addHand(loadPlayerStats(), mode, summary, graded);
   try {
-    localStorage.setItem(PLAYER_STATS_KEY, JSON.stringify(next));
+    setSaved(PLAYER_STATS_KEY, JSON.stringify(next));
     window.dispatchEvent(new CustomEvent('poker-player-stats-changed'));
   } catch {}
   return next;
+}
+
+// ── Cloud save: this device's link to a saved account (never synced) ─────────
+// { userId, rev, dirty }: whose save this device keeps up to date, the save's
+// revision it last matched, and whether it has changes not yet sent.
+const CLOUD_META_KEY = 'poker-trainer-cloud';
+
+export function loadCloudMeta() {
+  try {
+    const m = JSON.parse(localStorage.getItem(CLOUD_META_KEY));
+    if (!isObj(m) || typeof m.userId !== 'string') return null;
+    return { userId: m.userId, rev: count(m.rev), dirty: !!m.dirty };
+  } catch { return null; }
+}
+
+export function saveCloudMeta(meta) {
+  try {
+    if (meta) localStorage.setItem(CLOUD_META_KEY, JSON.stringify(meta));
+    else localStorage.removeItem(CLOUD_META_KEY);
+  } catch {}
 }
