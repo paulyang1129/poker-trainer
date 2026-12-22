@@ -193,6 +193,7 @@ export function multiwayDepthInfo(deal) {
   return {
     bb: deal.effBB, band: band.id, bandLabel: band.label,
     label: deal.stackBB === deal.effBB ? `${deal.effBB} BB effective` : `You ${deal.stackBB} BB · ${deal.effBB} BB effective`,
+    short: `${deal.effBB} BB effective`,
   };
 }
 

@@ -962,12 +962,16 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
           {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
         </p>
-        <StackBadge depth={drill.multiway ? multiwayDepthInfo(drill) : depthInfo(drill)} />
+        {!drill.multiway && <StackBadge depth={depthInfo(drill)} />}
       </div>
-      {/* Multiway: the stack of everyone still in, so the different depths are plain
-          to see (the seats show the rest; the review lists every stack). */}
+      {/* Multiway: the effective stack and the stack of everyone still in, on one row
+          when it fits, so the different depths are plain to see (the seats show the
+          rest; the review lists every stack). */}
       {drill.multiway && (
-        <SpotStacks seats={drill.seats.filter((_, i) => !drill.table.hand.players[i]?.folded)} className="mt-1" />
+        <div className="flex flex-wrap items-center gap-1 mt-1">
+          <StackBadge depth={multiwayDepthInfo(drill)} compact />
+          <SpotStacks inline seats={drill.seats.filter((_, i) => !drill.table.hand.players[i]?.folded)} />
+        </div>
       )}
       {drill.leakTitle && (
         <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>

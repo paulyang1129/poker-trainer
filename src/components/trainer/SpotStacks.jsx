@@ -2,10 +2,11 @@
 // and seat order from the button, so the different depths are seen at a glance.
 // Your own stack is highlighted; players who folded before your decision are
 // dimmed. Shown on the situation banner.
-export default function SpotStacks({ seats, folded = [], className = '' }) {
+// inline: the chips flow into the parent's row (beside the stack badge).
+export default function SpotStacks({ seats, folded = [], className = '', inline = false }) {
   if (!seats?.length) return null;
   return (
-    <div data-testid="spot-stacks" className={`flex flex-wrap gap-1 ${className}`} aria-label="Stacks at the start of the hand">
+    <div data-testid="spot-stacks" className={inline ? 'contents' : `flex flex-wrap gap-1 ${className}`} aria-label="Stacks at the start of the hand">
       {seats.map((s, i) => (
         <span key={s.pos} data-testid="spot-stack" data-pos={s.pos} data-hero={s.hero ? 'true' : undefined}
           className={`inline-flex items-baseline gap-1 rounded-md border px-1.5 py-px text-[10px] tabular-nums
