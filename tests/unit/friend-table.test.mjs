@@ -12,6 +12,7 @@ import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
   totalChips, rebuy, canStartHand, setAway, sitOut, comeBack, addBot, removeBot, TableError, dealRunout, finishRunout,
   cleanStartingStack, blindsForStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
+  adjustChips, hostSitOut, kickPlayer, changeSettings, rebuyRange, FRIEND_MAX_STACK, REMOVED_MSG,
 } from '../../src/engine/friendTable.js';
 
 let passed = 0;
@@ -460,6 +461,121 @@ test('5,000 random hands: chips conserved, every hand ends, turns are always leg
       assert.ok(t.seats.every(s => !s || s.chips >= 0));
     }
   }
+});
+
+// ── Host powers ──────────────────────────────────────────────────────────────
+
+test('host gives and takes chips between hands; everyone sees it', () => {
+  let t = table(3);
+  t = adjustChips(t, 1, 2_500);
+  assert.equal(t.seats[1].chips, 12_500);
+  assert.deepEqual(viewFor(t, 'p2').lastAdjust, { seq: 1, seat: 1, amount: 2_500, later: false });
+  t = adjustChips(t, 1, -12_500);
+  assert.equal(t.seats[1].chips, 0);
+  assert.equal(viewFor(t, 'p0').lastAdjust.amount, -12_500);
+  assert.throws(() => adjustChips(t, 1, -1), /only has 0 chips/);
+  assert.throws(() => adjustChips(t, 5, 100), TableError, 'empty seat');
+  assert.throws(() => adjustChips(t, 0, 0), TableError);
+  assert.throws(() => adjustChips(t, 0, 'lots'), TableError);
+  // A stack never goes past the largest stack.
+  t = adjustChips(t, 0, FRIEND_MAX_STACK * 2);
+  assert.equal(t.seats[0].chips, FRIEND_MAX_STACK);
+  assert.throws(() => adjustChips(t, 0, 1), /most chips/);
+});
+
+test('host chip changes for a player in the hand land when it ends', () => {
+  let t = startHand(table(3), seeded(3));
+  const seat = t.hand.toAct;
+  const before = t.seats[seat].chips;
+  const bank = totalChips(t);
+  t = adjustChips(t, seat, 5_000);
+  t = adjustChips(t, seat, -1_000);
+  assert.equal(t.seats[seat].chips, before, 'nothing moves mid-hand');
+  assert.equal(totalChips(t), bank);
+  assert.equal(viewFor(t, 'p0').seats[seat].pendingChips, 4_000);
+  assert.equal(viewFor(t, 'p0').lastAdjust.later, true);
+  // Everyone folds to the big blind.
+  while (!t.hand.result) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'fold' });
+  }
+  assert.equal(totalChips(t), bank + 4_000);
+  assert.equal(t.pendingChips, undefined);
+  assert.equal(viewFor(t, 'p0').seats[seat].pendingChips, 0);
+  assert.equal(t.lastAdjust.later, false);
+  assert.equal(t.lastAdjust.amount, 4_000);
+});
+
+test('a folded player gets the host’s change at once; a take never goes below 0', () => {
+  let t = startHand(table(3), seeded(5));
+  const seat = t.hand.toAct;
+  t = act(t, idAt(t, seat), { type: 'fold' });
+  const chips = t.seats[seat].chips;
+  t = adjustChips(t, seat, 1_000);
+  assert.equal(t.seats[seat].chips, chips + 1_000);
+  // Queued take bigger than the stack: the stack ends at 0, not below.
+  t = startHand(table(2), seeded(6));
+  const bb = t.hand.bb;
+  t = adjustChips(t, bb, -50_000);
+  while (!t.hand.result) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'call' });
+    if (t.hand.runout) t = finishRunout(t);
+  }
+  assert.equal(t.seats[bb].chips, 0);
+});
+
+test('host sits a player out; a bot can’t be sat out', () => {
+  let t = table(3);
+  t = hostSitOut(t, 2);
+  assert.equal(t.seats[2].sittingOut, true);
+  t = addBot(t, 5, { playerId: 'bot-1', name: 'Bot' });
+  assert.throws(() => hostSitOut(t, 5), /Remove the bot/);
+  t = comeBack(t, 'p2');
+  assert.equal(t.seats[2].sittingOut, false);
+});
+
+test('host removes a player: folds them, frees the seat, and they can’t sit again', () => {
+  let t = startHand(table(3), seeded(8));
+  const seat = [0, 1, 2].find(i => i !== t.hand.toAct);
+  const id = idAt(t, seat);
+  t = kickPlayer(t, seat);
+  assert.equal(t.hand.players[seat].folded, true);
+  assert.equal(t.seats[seat].leaving, true);
+  assert.throws(() => sitDown(t, 7, { playerId: id }), new RegExp(REMOVED_MSG));
+  // Between hands the seat is simply freed.
+  let u = kickPlayer(table(3), 1);
+  assert.equal(u.seats[1], null);
+  assert.throws(() => sitDown(u, 1, { playerId: 'p1' }), TableError);
+  // A bot is just taken off.
+  u = addBot(u, 4, { playerId: 'bot-9', name: 'Bot' });
+  u = kickPlayer(u, 4);
+  assert.equal(u.seats[4], null);
+  assert.ok(!u.banned['bot-9']);
+});
+
+test('host changes blinds and starting stack: now between hands, next deal mid-hand', () => {
+  let t = table(3);
+  t = changeSettings(t, { bigBlind: 200, startingStack: 20_000 });
+  assert.deepEqual([t.settings.smallBlind, t.settings.bigBlind, t.settings.startingStack], [100, 200, 20_000]);
+  assert.deepEqual(rebuyRange(t), { min: 200, max: 20_000 });
+  assert.throws(() => changeSettings(t, { bigBlind: 1 }), TableError);
+  assert.throws(() => changeSettings(t, { bigBlind: 5_000 }), /at least 10 big blinds/);
+  assert.throws(() => changeSettings(t, { startingStack: FRIEND_MAX_STACK + 1 }), TableError);
+  t = startHand(t, seeded(2));
+  t = changeSettings(t, { bigBlind: 400 });
+  assert.equal(t.settings.bigBlind, 200, 'not mid-hand');
+  assert.equal(viewFor(t, 'p1').nextSettings.bigBlind, 400);
+  assert.equal(viewFor(t, 'p1').lastSettings.later, true);
+  while (!t.hand.result) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'fold' });
+  }
+  t = startHand(t, seeded(4));
+  assert.equal(t.settings.bigBlind, 400);
+  assert.equal(t.settings.smallBlind, 200);
+  assert.equal(t.nextSettings, undefined);
+  assert.equal(t.hand.players[t.hand.bb].invested, 400, 'new big blind posted');
 });
 
 console.log(`\nfriend-table: ${passed} passed`);
