@@ -19,7 +19,8 @@ import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
-import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref } from '../../platform/storage';
+import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand } from '../../platform/storage';
+import { summarizeHand } from '../../engine/playerStats.js';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
   gradeSituationDecision, bbText,
@@ -242,6 +243,21 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
     if (spot) setDrillStats(recordDrill(spot.situation.id, !!allDecisions[0]?.isCorrect));
+    // Lifetime profile stats. A situation's set-up action wasn't your choice, so
+    // only what you did from your first decision on counts toward your play style.
+    try {
+      const shownDown = !playerFolded && !oppFolded;
+      recordPlayerHand('trainer', summarizeHand({
+        history: getOpp().history || [],
+        me: 'player',
+        net: delta,
+        bigBlind: BIG_BLIND,
+        boardCards: shownDown ? game.board.length : getBoardAtStreet(game.board, phase).length,
+        showdown: shownDown,
+        wonShowdown: outcome === 'win' || outcome === 'split',
+        countFrom: spot?.history?.length || 0,
+      }), { decisions: allDecisions.length, good: allDecisions.filter(x => x.isCorrect).length });
+    } catch {}
 
     // The bets on the felt slide into the pot whatever ended the hand. On a fold they
     // used to vanish at once and turn up in the pot without moving.

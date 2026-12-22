@@ -19,7 +19,8 @@ import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
-import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref } from '../../platform/storage';
+import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand } from '../../platform/storage';
+import { botsHandSummary } from '../../engine/playerStats.js';
 import { isAutomatedBrowser } from '../../ui/automation';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
@@ -799,6 +800,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             endStacks:    { player: newPlayerChips, bots: updatedBots.map(b => ({ id: b.id, chips: b.chips })) },
           });
           saveHandToHistory(hRec);
+          recordPlayerHand('bots', botsHandSummary(hRec));
           handRecordRef.current = null;
         }
       } catch {}

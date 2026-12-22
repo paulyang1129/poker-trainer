@@ -683,6 +683,8 @@ export function viewFor(state, playerId) {
     num: h.num, dealer: h.dealer, sb: h.sb, bb: h.bb, street: h.street,
     board: h.board.slice(0, h.shown), pot: h.pot, tableBet: h.tableBet, minRaise: h.minRaise,
     toAct: h.toAct, runout: !!h.runout, players, result: h.result,
+    // Everyone's actions this hand (no cards): the same list every player watched play out.
+    log: h.log || [],
     potTotal: h.pot + Object.values(h.players).reduce((t, q) => t + q.streetBet, 0),
   };
   view.legal = mySeat >= 0 ? legalActions(state, mySeat) : null;
