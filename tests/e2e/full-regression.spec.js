@@ -526,11 +526,13 @@ test('12 · all streets check: all 5 community cards dealt', async ({ page }) =>
   await goToBots(page);
   await startGame(page, { botCount: 1 });
 
-  const streets = ['preflop', 'flop', 'turn', 'river'];
-  for (const street of streets) {
-    await page.waitForFunction((s) => window.__POKER_STATE__?.phase === s, street, { timeout: 12_000 }).catch(() => {});
-    await waitForMyTurn(page).catch(() => {});
-    await doCall(page).catch(() => {});
+  // Call or check every time it is our turn until the hand ends. (One action per
+  // street wasn't enough: when the bot bets after we check, the street needs a
+  // second action, and the hand sat waiting on the river.)
+  for (let i = 0; i < 16; i++) {
+    const st = await page.evaluate(() => window.__POKER_STATE__);
+    if (st?.result) break;
+    if (await waitForMyTurn(page, 4_000).then(() => true, () => false)) await doCall(page).catch(() => {});
   }
 
   await waitFor(page, () => window.__POKER_STATE__?.result !== null, 12_000);
