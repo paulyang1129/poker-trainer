@@ -347,7 +347,7 @@ export function multiwayResult(t, deal) {
     got,
     showdown: !!r.showdown,
     endStreet: r.showdown ? 'river' : h.street,
-    others: deal.seats.map((s, i) => ({ seat: i, pos: s.pos, stackBB: s.stackBB, cards: h.players[i].hole, folded: h.players[i].folded, won: won.has(i) }))
+    others: deal.seats.map((s, i) => ({ seat: i, pos: s.pos, stackBB: s.stackBB, cards: h.players[i].hole, folded: h.players[i].folded, won: won.has(i), showdown: !!r.showdown }))
       .filter(o => o.seat !== seat),
   };
 }

@@ -179,7 +179,9 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                 </div>
                 <p className="min-w-0 text-xs leading-snug">
                   {o.won && <span className="text-emerald-300 font-bold">Won · </span>}
-                  <span className={o.folded ? 'text-gray-500' : 'text-gray-300'}>{o.folded ? 'Folded' : best ? best.name : 'In to the end'}</span>
+                  <span className={o.folded ? 'text-gray-500' : 'text-gray-300'}>
+                    {o.folded ? 'Folded' : !o.showdown ? (o.won ? 'Took the pot without a showdown' : 'In to the end') : best ? best.name : 'Showed down'}
+                  </span>
                 </p>
               </div>
             );

@@ -258,9 +258,12 @@ test('TS-12 · multiway: six players at their own stacks, graded with the multiw
   await expect(spot).toBeVisible();
   await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Squeeze or call');
   await expect(page.locator('[data-testid="stack-badge"]')).toContainText('100 BB effective');
-  // Every player's stack: six of them, not all the same, yours at 100.
+  // The stack of everyone still in (MP folded): not all the same, yours at 100.
   const stacks = page.locator('[data-testid="spot-stack"]');
-  await expect(stacks).toHaveCount(6);
+  await expect(stacks).toHaveCount(5);
+  await expect(page.locator('[data-testid="spot-stack"][data-pos="MP"]')).toHaveCount(0);
+  await expect(spot).toHaveAttribute('data-players-in', '5');
+  await expect(page.locator('[data-testid="multiway-status"]')).toHaveText('Your turn · $2,500 to call · 5 in');
   await expect(page.locator('[data-testid="spot-stack"][data-hero="true"]')).toContainText('You BTN');
   await expect(page.locator('[data-testid="spot-stack"][data-hero="true"]')).toContainText('100 BB');
   await expect(page.locator('[data-testid="spot-stack"][data-pos="SB"]')).toContainText('35 BB');

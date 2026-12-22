@@ -964,10 +964,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         </p>
         <StackBadge depth={drill.multiway ? multiwayDepthInfo(drill) : depthInfo(drill)} />
       </div>
-      {/* Multiway: everyone's stack, so the different depths are plain to see. */}
+      {/* Multiway: the stack of everyone still in, so the different depths are plain
+          to see (the seats show the rest; the review lists every stack). */}
       {drill.multiway && (
-        <SpotStacks seats={drill.seats} className="mt-1"
-          folded={drill.seats.map((_, i) => i).filter(i => drill.table.hand.players[i]?.folded)} />
+        <SpotStacks seats={drill.seats.filter((_, i) => !drill.table.hand.players[i]?.folded)} className="mt-1" />
       )}
       {drill.leakTitle && (
         <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>

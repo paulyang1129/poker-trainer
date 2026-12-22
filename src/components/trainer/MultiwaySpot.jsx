@@ -23,7 +23,6 @@ import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { BIG_BLIND, fmt } from '../../engine/constants';
 import { testOverrides } from '../../engine/testOverrides.js';
 
-const STREET_LABEL = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 // How long a bot takes, how fast an all-in board comes out, and how long the
 // finished hand (every card face up) stays before the review. Faster once you've
 // folded: you're only watching.
@@ -144,7 +143,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFin
   // What the line above the buttons says.
   let status;
   if (h.result) status = resultLine(h.result, table, heroSeat);
-  else if (legal) status = legal.toCall > 0 ? `Your turn · ${fmt(legal.toCall)} to call` : 'Your turn';
+  else if (legal) status = `${legal.toCall > 0 ? `Your turn · ${fmt(legal.toCall)} to call` : 'Your turn'} · ${livePlayers(table)} in`;
   else if (h.runout) status = 'All in: the board runs out';
   else if (mine.folded) status = 'You folded · the hand plays out';
   else status = `${posName(deal.seats[h.toAct]?.pos ?? '')} is thinking…`;
@@ -153,15 +152,9 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFin
     .filter(([k, q]) => Number(k) !== heroSeat && !q.folded && table.seats[k].chips > 0)
     .map(([k, q]) => table.seats[k].chips + q.streetBet));
 
-  const top = (
-    <>
-      {banner}
-      <p data-testid="multiway-street" className="flex justify-between text-[10px] uppercase tracking-widest text-gray-500 px-1 mt-1">
-        <span>{h.result ? 'Hand over' : STREET_LABEL[h.street]}</span>
-        <span className="normal-case tracking-normal">{livePlayers(table)} players in</span>
-      </p>
-    </>
-  );
+  // The banner's title already names the street, so nothing else goes above the
+  // table: on a phone every line there is a line the table and buttons lose.
+  const top = banner;
 
   const bar = (
     <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
@@ -197,7 +190,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFin
   );
 
   return (
-    <div data-testid="multiway-spot" data-street={h.street} data-over={h.result ? 'true' : undefined}>
+    <div data-testid="multiway-spot" data-street={h.street} data-players-in={livePlayers(table)} data-over={h.result ? 'true' : undefined}>
       <FriendsFelt
         view={view}
         meta={{ hostSeat: heroSeat, isHost: false, connected: {} }}
