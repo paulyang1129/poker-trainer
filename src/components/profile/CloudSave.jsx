@@ -46,6 +46,9 @@ export default function CloudSave() {
   const [, tick] = useState(0);
 
   useEffect(() => onCloudState(s => setCloud(s)), []);
+  // Once signed in, the sign-in form starts over: after signing out it asks for an email again.
+  const signedInNow = !!cloud && !['signed-out', 'starting', 'off'].includes(cloud.status);
+  useEffect(() => { if (signedInNow) { setSent(false); setCode(''); setError(''); } }, [signedInNow]);
   // "Saved 2 min ago" moves on while the menu is open.
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(t); }, []);
 
