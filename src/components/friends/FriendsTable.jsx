@@ -1,6 +1,8 @@
 // Play with friends: host a table, share a code or link, friends take seats.
 // The host's browser runs the game (friendSession.js → engine/friendTable.js);
-// this screen only shows the view it gets and sends button presses.
+// this screen only shows the view it gets and sends button presses. When the
+// host's browser goes away the table moves to a guest's browser, so the session
+// behind this screen can change (onSwitch) from guest to host or back.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import ActionButtons from '../shared/ActionButtons';
@@ -36,7 +38,11 @@ function playerId() {
   const key = 'poker-trainer-friends-id';
   let id = perTab ? loadTabPref(key) : loadPref(key);
   if (!id) {
-    id = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    // Your id is what proves it's you when you come back to a seat, so it's hard to guess.
+    const rnd = globalThis.crypto?.getRandomValues
+      ? [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('')
+      : Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+    id = `p-${Date.now().toString(36)}-${rnd}`;
     (perTab ? saveTabPref : savePref)(key, id);
   }
   return id;
@@ -98,10 +104,18 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
 
   const me = () => ({ playerId: playerId(), name: (name.trim() || 'Player').slice(0, 16), avatar: playerAvatar });
 
+  const onClosed = (msg) => { sessionRef.current = null; setClosedMsg(msg); setPhase('closed'); };
+  // Shared by every session this screen runs: the table can move between
+  // browsers, and the new session reports here like the old one did.
+  const hooks = {
+    onView, onError: showError, onNote: showNote, onClosed,
+    onSwitch: (s) => { sessionRef.current = s; },
+  };
+
   const host = async () => {
     setPhase('connecting');
     const s = new HostSession({
-      transport: pickTransport(), me: me(), onView, onError: showError,
+      transport: pickTransport(), me: me(), ...hooks,
       // e2e tests can make the bots quicker; otherwise they think 0.7–1.5s like the session's default.
       ...(testOverrides().friendBotDelay != null ? { botDelay: testOverrides().friendBotDelay } : {}),
       settings: (() => { const startingStack = cleanStartingStack(stackText, BIG_BLIND); return { ...blindsForStack(startingStack), startingStack }; })(),
@@ -122,10 +136,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     const code = cleanTableCode(codeArg ?? joinCode);
     if (!isTableCode(code)) { showError('Table codes are 5 letters and numbers.'); return; }
     setPhase('connecting');
-    const s = new GuestSession({
-      transport: pickTransport(), code, me: me(), onView, onError: showError,
-      onClosed: (msg) => { sessionRef.current = null; setClosedMsg(msg); setPhase('closed'); },
-    });
+    const s = new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
     sessionRef.current = s;
     try {
       await s.start();
@@ -137,8 +148,11 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     }
   };
 
-  const leave = () => {
-    sessionRef.current?.stop();
+  // keepGoing: the host leaves and the table carries on with the others.
+  const leave = (keepGoing = false) => {
+    const s = sessionRef.current;
+    if (keepGoing === true && s instanceof HostSession) s.handOff();
+    else s?.stop();
     sessionRef.current = null;
     setView(null); setMeta(null);
     setPhase('lobby');
@@ -149,13 +163,27 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
   // Close the table cleanly when this screen goes away.
   useEffect(() => () => sessionRef.current?.stop(), []);
 
-  // A host closing the tab ends the table for everyone: ask first.
+  // A host closing the tab: the table carries on in a friend's browser. Say so
+  // to them now (best effort: the page may be gone before it's sent; then they
+  // notice the host is missing after a short wait). If the page comes back
+  // from the browser's cache, sit back down as a player.
   useEffect(() => {
-    if (phase !== 'table' || !meta?.isHost) return;
+    const onHide = () => { const s = sessionRef.current; if (s instanceof HostSession) s.handOff(); };
+    const onShow = (e) => { const s = sessionRef.current; if (e.persisted && s instanceof HostSession && s.handedOff) s.becomeGuest(); };
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
+    return () => { window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow); };
+  }, []);
+
+  // A hand that's being played is called off when the host's tab closes (the
+  // cards live only there): ask first then.
+  const hostHandLive = phase === 'table' && !!meta?.isHost && !!view?.hand && !view.hand.result;
+  useEffect(() => {
+    if (!hostHandLive) return;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [phase, meta?.isHost]);
+  }, [hostHandLive]);
 
   const send = (m) => {
     const s = sessionRef.current;
@@ -355,6 +383,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const nameAt = (s) => view.seats[s]?.name || 'A player';
   const legal = view.legal;
   const onLeaveClick = () => (closeNeedsConfirm(view, meta.isHost) ? setConfirmClose(true) : leave());
+  // Other people (not bots) at the table: they can carry on without the host.
+  const othersSeated = view.seats.some((s, i) => !!s && !s.bot && i !== view.mySeat);
 
   // A finished hand you were dealt into adds to your profile stats, once: the
   // hand's key is kept for the tab so a reload on the result doesn't count it again.
@@ -638,11 +668,14 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         <LeaveConfirm
           title="Close this table?"
           body={h && !h.result
-            ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby.'
-            : 'Everyone at the table goes back to the lobby and the table is gone.'}
+            ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing and this hand is called off with every bet given back.'
+            : othersSeated
+              ? 'Everyone at the table goes back to the lobby and the table is gone. If you leave instead, the others keep playing and your chips wait for you.'
+              : 'Everyone at the table goes back to the lobby and the table is gone.'}
           confirmLabel="Close table"
           onConfirm={() => { setConfirmClose(false); leave(); }}
           onCancel={() => setConfirmClose(false)}
+          {...(othersSeated ? { altLabel: 'Leave, keep it going', onAlt: () => { setConfirmClose(false); leave(true); } } : {})}
         />
       )}
       {rebuyOpen && busted && (

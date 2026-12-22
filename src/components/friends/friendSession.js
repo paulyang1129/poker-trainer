@@ -18,10 +18,24 @@
  * GuestSession lives in a friend's browser. It sends "sit", "act", "leave" and
  * "rebuy" requests and shows whatever view the host sends back.
  *
+ * When the host's browser goes away (the tab closes, or the phone is offline
+ * for a while), the table carries on in a guest's browser. The host keeps every
+ * seated guest up to date with a handoff pack ({ t: 'succ', pack }): the table
+ * as it would carry on without the host (engine tableForHandoff: a hand being
+ * played is called off and the chips go back, the host stays seated but away),
+ * who takes over in what order, and the host's epoch. Each person in the pack
+ * goes by a one-way hash of their player id (handoffId), so the next host never
+ * learns anyone's id and can't pose as them later. When the host is gone, the
+ * first guest in the order opens the table again under the same code (epoch + 1)
+ * and everyone else rejoins it; a guest further down the order waits a little
+ * longer before trying, in case the ones before it are gone too. An old host
+ * that comes back finds a host with a later epoch and sits back down as a guest.
+ *
  * Messages (all plain JSON):
  *   guest → host  { t: 'hello', playerId, name, avatar }
  *                 { t: 'sit', seat, buyIn? } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
  *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed', msg? }
+ *                 | { t: 'succ', pack } | { t: 'hostLeaving' }  (carry on without me, now)
  * meta: { code, running, turnMsLeft, nextHandMsLeft, connected: [seat...] }
  */
 
@@ -34,6 +48,7 @@ import {
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
 import { newTableCode, NetError } from '../../platform/friendNet.js';
+import { tableForHandoff, cleanHandoffTable } from '../../engine/friendTable.js';
 
 // Time to act before the table checks or folds for you. Everyone gets the full
 // clock, someone who lost their connection too (nobody plays for them), and
@@ -48,13 +63,54 @@ export const BOT_THINK_MS = [700, 1500];
 export const RUNOUT_STREET_MS = 1_600;
 const botThinkMs = () => BOT_THINK_MS[0] + Math.random() * (BOT_THINK_MS[1] - BOT_THINK_MS[0]);
 
+// Taking over a table whose host went away.
+export const TAKEOVER_STAGGER_MS = 4_000;  // the k-th guest in line waits k × this before opening the table itself
+export const CARRY_ON_MS = 45_000;         // after this long with no table to rejoin, give up
+export const RESUME_HOLD_MS = 8_000;       // a new host waits this long for everyone to rejoin before dealing
+export const HOST_LEFT_NOTE = 'The host left. Keeping the table going…';
+export const NOW_HOST_NOTE = "You're running the table now.";
+
+// A player's id as the next host knows them: a slow one-way hash, salted with
+// the table code, so the pack that every seated guest holds gives nobody
+// another player's id (their id is what proves who they are when they rejoin).
+export const HANDOFF_ID_ROUNDS = 60_000;
+export async function handoffId(code, playerId, rounds = HANDOFF_ID_ROUNDS) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(String(playerId)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`pokertrainer:${code}`), iterations: rounds }, base, 128);
+  return `h-${[...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+const isHashedId = (id) => typeof id === 'string' && id.startsWith('h-');
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// A pack from the network, made safe, or null.
+function cleanPack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const table = cleanHandoffTable(raw.table);
+  if (!table || !Array.isArray(raw.order)) return null;
+  const epoch = Number.isInteger(raw.epoch) && raw.epoch >= 0 ? raw.epoch : 0;
+  return { epoch, running: !!raw.running, order: raw.order.slice(0, 9).map(x => String(x).slice(0, 64)), table };
+}
+
 export class HostSession {
-  constructor({ transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, runoutDelay = RUNOUT_STREET_MS, rng = Math.random, turnMs = TURN_MS }) {
+  constructor({
+    transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, runoutDelay = RUNOUT_STREET_MS, rng = Math.random, turnMs = TURN_MS,
+    code = null, handoff = null, onNote, onSwitch, onClosed, hashRounds = HANDOFF_ID_ROUNDS, resumeHoldMs = RESUME_HOLD_MS,
+  }) {
     this.transport = transport;
     this.me = me;                    // { playerId, name, avatar }
+    this.rawMe = me;                 // the same, with the id as this browser knows it
     this.settings = settings;
     this.onView = onView;
     this.onError = onError || (() => {});
+    // Taking over: the code stays, the table comes from the old host's pack.
+    this.fixedCode = code;
+    this.handoff = handoff;
+    this.epoch = handoff ? handoff.epoch + 1 : 0;
+    this.hashRounds = hashRounds;
+    this.resumeHoldMs = resumeHoldMs;
+    this.hashes = new Map();         // player id → handoffId (worked out once each)
+    this.hooks = { onView, onError, onNote, onSwitch, onClosed };
     this.now = now;
     this.state = createFriendTable(settings);
     this.conns = new Map();          // conn.id → { conn, playerId, name, avatar }
@@ -71,7 +127,11 @@ export class HostSession {
   }
 
   async start() {
-    for (let tries = 0; tries < 5; tries++) {
+    if (this.fixedCode) {
+      this.link = await this.transport.host(this.fixedCode, { epoch: this.epoch });
+      this.code = this.fixedCode;
+    }
+    for (let tries = 0; !this.code && tries < 5; tries++) {
       const code = newTableCode();
       try {
         this.link = await this.transport.host(code);
@@ -82,7 +142,16 @@ export class HostSession {
       }
     }
     if (!this.code) throw new NetError('Could not open a table. Try again.');
+    if (this.handoff) {
+      this.state = this.handoff.table;
+      this.running = this.handoff.running;
+      this.me = { ...this.me, playerId: await this.idFor(this.me.playerId) };
+      // Give everyone a moment to rejoin before the next deal.
+      this.holdUntil = this.now() + this.resumeHoldMs;
+    }
     this.link.onConnect((conn) => this.addConn(conn));
+    // The table moved on to another host while this browser was away.
+    this.link.onRival?.(() => this.becomeGuest('Someone else is running this table now, so you are back as a player.'));
     // While the host's phone is offline friends can't find the table: say so on the host's screen.
     this.link.onStatus?.((online) => { this.offline = !online; this.publish(); });
     this.publish();
@@ -97,10 +166,103 @@ export class HostSession {
     this.stopped = true;
   }
 
+  // The host goes, the table stays: guests carry on without this browser
+  // (the tab is closing, or the host chose to leave and keep it going).
+  handOff() {
+    if (this.stopped) return;
+    clearTimeout(this.turnTimer); clearTimeout(this.nextTimer);
+    this.conns.forEach(({ conn, playerId }) => { if (playerId) conn.send({ t: 'hostLeaving' }); });
+    this.stopped = true;
+    this.handedOff = true;
+    const link = this.link;
+    setTimeout(() => (link?.drop ? link.drop() : link?.close()), 250);
+  }
+
+  // Back at this table as a player, under whoever runs it now.
+  becomeGuest(note) {
+    if (!this.handedOff) {
+      if (this.stopped) return;
+      this.stopped = true;
+      clearTimeout(this.turnTimer); clearTimeout(this.nextTimer);
+      this.link?.drop ? this.link.drop() : this.link?.close();
+    }
+    this.handedOff = false;
+    const g = new GuestSession({ transport: this.transport, code: this.code, me: this.rawMe, ...this.hooks, hashRounds: this.hashRounds });
+    this.hooks.onSwitch?.(g);
+    if (note) this.hooks.onNote?.(note);
+    return g.start().then(() => g, (e) => { this.hooks.onClosed?.(e?.message || 'Lost the connection to the table.'); return null; });
+  }
+
+  // The id this table knows a player by. On a table that was handed on, people
+  // from before go by their hashed id; a newcomer keeps their own. Nobody may
+  // send an id that looks hashed (that's how they'd take someone else's seat).
+  async idFor(raw) {
+    let id = String(raw || '').slice(0, 64);
+    if (isHashedId(id)) id = `p-${id}`;
+    if (!this.handoff || !id) return id;
+    const hashed = await this.hashOf(id);
+    const s = this.state;
+    const known = s.seats.some(x => x && x.playerId === hashed)
+      || [s.banked, s.banned, s.pendingChips].some(o => o && hashed in o);
+    return known ? hashed : id;
+  }
+
+  async hashOf(id) {
+    if (!this.hashes.has(id)) this.hashes.set(id, handoffId(this.code, id, this.hashRounds));
+    return this.hashes.get(id);
+  }
+
+  // Who takes over if this host goes: seated people who are here, clockwise from the host.
+  successors() {
+    const n = this.state.seats.length;
+    const mine = Math.max(0, seatOf(this.state, this.me.playerId));
+    const bySeat = new Map();
+    this.conns.forEach((e) => {
+      if (!e.playerId) return;
+      const seat = seatOf(this.state, e.playerId);
+      const s = this.state.seats[seat];
+      if (seat >= 0 && !s.bot && !s.away && !bySeat.has(seat)) bySeat.set(seat, e.conn.id);
+    });
+    return [...bySeat.keys()].sort((a, b) => ((a - mine + n) % n) - ((b - mine + n) % n)).map(seat => bySeat.get(seat));
+  }
+
+  // Keep every seated guest's handoff pack current (only sent when it changes).
+  shareHandoff() {
+    if (this.stopped) return;
+    if (this.sharing) { this.shareAgain = true; return; }
+    this.sharing = true;
+    (async () => {
+      do {
+        this.shareAgain = false;
+        const state = this.state;
+        const ids = new Set();
+        state.seats.forEach(x => { if (x && !x.bot) ids.add(x.playerId); });
+        [state.banked, state.banned, state.pendingChips].forEach(o => o && Object.keys(o).forEach(id => ids.add(id)));
+        const renamed = new Map();
+        for (const id of ids) {
+          if (!isHashedId(id) && !String(id).startsWith(BOT_ID_PREFIX)) renamed.set(id, await this.hashOf(id));
+        }
+        if (this.stopped) return;
+        const pack = {
+          epoch: this.epoch, running: this.running, order: this.successors(),
+          table: tableForHandoff(state, this.me.playerId, (id) => renamed.get(id) || id),
+        };
+        const json = JSON.stringify(pack);
+        if (json !== this.packJson) {
+          this.packJson = json;
+          this.pack = pack;
+          this.conns.forEach(e => { if (e.playerId) e.conn.send({ t: 'succ', pack }); });
+        }
+      } while (this.shareAgain && !this.stopped);
+    })().catch((e) => console.error(e)).finally(() => { this.sharing = false; });
+  }
+
   addConn(conn) {
     const entry = { conn, playerId: null, name: 'Player', avatar: 'fox' };
     this.conns.set(conn.id, entry);
-    conn.onMessage((m) => this.onMessage(entry, m));
+    // One message at a time per player: working out an id can take a moment.
+    let queue = Promise.resolve();
+    conn.onMessage((m) => { queue = queue.then(() => this.onMessage(entry, m)); });
     conn.onClose(() => {
       this.conns.delete(conn.id);
       if (!entry.playerId) return;
@@ -110,11 +272,12 @@ export class HostSession {
     });
   }
 
-  onMessage(entry, m) {
+  async onMessage(entry, m) {
     if (this.stopped || !m || typeof m !== 'object') return;
     try {
       if (m.t === 'hello') {
-        entry.playerId = String(m.playerId || '').slice(0, 64) || entry.conn.id;
+        entry.playerId = (await this.idFor(m.playerId)) || entry.conn.id;
+        if (this.stopped) return;
         entry.name = String(m.name || 'Player').slice(0, 16);
         entry.avatar = String(m.avatar || 'fox').slice(0, 24);
         if (entry.playerId === this.me.playerId) entry.playerId = `${entry.playerId}-guest`;
@@ -124,6 +287,7 @@ export class HostSession {
         if (isBanned(this.state, entry.playerId)) { this.dropConn(entry, REMOVED_MSG); return; }
         if (seatOf(this.state, entry.playerId) >= 0) this.update(setAway(this.state, entry.playerId, false));
         else this.sendView(entry);
+        if (this.pack) entry.conn.send({ t: 'succ', pack: this.pack });
         return;
       }
       if (!entry.playerId) return;
@@ -255,7 +419,7 @@ export class HostSession {
       }
     }
     if (!live && this.running && !this.nextDeadline && canStartHand(this.state)) {
-      const wait = h ? NEXT_HAND_MS : 300;
+      const wait = Math.max(h ? NEXT_HAND_MS : 300, (this.holdUntil || 0) - this.now());
       this.nextDeadline = this.now() + wait;
       this.nextTimer = setTimeout(() => { this.nextDeadline = 0; if (this.running) this.dealNow(); }, wait);
     }
@@ -303,6 +467,7 @@ export class HostSession {
     const meta = this.meta();
     this.conns.forEach(entry => { if (entry.playerId) this.sendView(entry, meta); });
     this.onView(viewFor(this.state, this.me.playerId), { ...meta, isHost: true, offline: !!this.offline });
+    this.shareHandoff();
   }
 }
 
@@ -338,20 +503,83 @@ export function closeNeedsConfirm(view, isHost) {
 }
 
 export class GuestSession {
-  constructor({ transport, code, me, onView, onError, onClosed }) {
-    Object.assign(this, { transport, code, me, onView, onError, onClosed });
+  constructor({ transport, code, me, onView, onError, onClosed, onNote, onSwitch, hashRounds, stagger = TAKEOVER_STAGGER_MS, carryOnMs = CARRY_ON_MS, resumeHoldMs }) {
+    Object.assign(this, { transport, code, me, onView, onError, onClosed, onNote, onSwitch, hashRounds, stagger, carryOnMs, resumeHoldMs });
   }
 
   async start() {
     this.conn = await this.transport.join(this.code);
-    this.conn.onMessage((m) => {
-      if (!m || this.left) return;   // after Leave, ignore what's still in flight
+    this.wire(this.conn);
+  }
+
+  wire(conn) {
+    conn.onMessage((m) => {
+      if (!m || this.left || conn !== this.conn) return;   // after Leave, ignore what's still in flight
       if (m.t === 'state') this.onView(m.view, { ...m.meta, isHost: false });
       else if (m.t === 'error') this.onError?.(m.msg);
+      else if (m.t === 'succ') this.pack = cleanPack(m.pack) || this.pack;
+      else if (m.t === 'hostLeaving') this.carryOn(true);
       else if (m.t === 'closed') { this.hostClosed = true; this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
     });
-    this.conn.onClose(() => { if (!this.left && !this.hostClosed) this.onClosed?.('Lost the connection to the table.'); });
-    this.conn.send({ t: 'hello', ...this.me });
+    conn.onClose(() => {
+      if (this.left || this.hostClosed || conn !== this.conn) return;
+      if (this.pack || conn.stale) this.carryOn(false, conn.stale);
+      else this.onClosed?.('Lost the connection to the table.');
+    });
+    conn.send({ t: 'hello', ...this.me });
+  }
+
+  // The host is gone: rejoin whoever runs the table now, or run it ourselves
+  // if we're next in line and nobody has opened it yet.
+  // stale: the host is there and only asked us to knock again.
+  async carryOn(hostSaidSo, stale = false) {
+    if (this.carrying || this.left || (!this.pack && !stale)) return;
+    this.carrying = true;
+    const old = this.conn;
+    const myId = old?.id;
+    this.conn = null;
+    try { old?.close(); } catch { /* gone */ }
+    if (!stale) this.onNote?.(HOST_LEFT_NOTE);
+    const pack = this.pack;
+    const place = pack ? pack.order.indexOf(myId) : -1;
+    const start = Date.now();
+    // A host that said goodbye takes a moment to leave the channel.
+    if (hostSaidSo) await sleep(800);
+    while (!this.left && Date.now() - start < this.carryOnMs) {
+      // Rejoin whoever runs the table now. Only when nobody answers, and it's
+      // our turn in line, open it ourselves: the transport refuses while a host
+      // is still on the channel, so a live host never loses the table this way.
+      try {
+        const conn = await this.transport.join(this.code, { findHostMs: 2_500 });
+        if (this.left) { conn.close(); return; }
+        this.conn = conn;
+        this.carrying = false;
+        this.wire(conn);
+        return;
+      } catch { /* nobody answered */ }
+      if (this.left) return;
+      if (place >= 0 && Date.now() - start >= place * this.stagger) {
+        const host = new HostSession({
+          transport: this.transport, me: this.me, settings: pack.table.settings, code: this.code, handoff: pack,
+          onView: this.onView, onError: this.onError, onNote: this.onNote, onSwitch: this.onSwitch, onClosed: this.onClosed,
+          ...(this.hashRounds ? { hashRounds: this.hashRounds } : {}),
+          ...(this.resumeHoldMs != null ? { resumeHoldMs: this.resumeHoldMs } : {}),
+        });
+        try {
+          await host.start();
+          if (this.left) { host.stop(); return; }
+          this.left = true;
+          this.onSwitch?.(host);
+          this.onNote?.(NOW_HOST_NOTE);
+          host.publish();
+          return;
+        } catch (e) {
+          if (!(e instanceof NetError)) console.error(e);
+        }
+      }
+      await sleep(700);
+    }
+    if (!this.left) this.onClosed?.('The host left and the table could not carry on.');
   }
 
   send(m) { this.conn?.send(m); }
