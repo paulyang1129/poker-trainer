@@ -12,8 +12,11 @@
  * Pure JS: no React, window or storage, so it runs in Node unit tests.
  *
  * Seats are numbered 0..maxSeats-1 clockwise. A seat is null when empty, else
- *   { playerId, name, avatar, chips, away, leaving }
+ *   { playerId, name, avatar, chips, away, leaving, bot? }
  * A player who is away (lost their connection) sits out until they're back.
+ * A bot seat (bot: true) is filled by the host; the host's browser makes its
+ * decisions (botBrain/friendBots.js). Bots are never away, take a fresh stack
+ * when they bust, and a hand only deals while at least one person is in it.
  * state.hand, while a hand is on (or its result is showing):
  *   { num, dealer, sb, bb, street, deck, board (all 5, dealt up front), shown
  *     (how many board cards are face up), pot (chips collected from finished
@@ -138,6 +141,25 @@ export function setAway(state, playerId, away) {
   return next;
 }
 
+// The host fills an empty seat with a bot. id must start with BOT_ID_PREFIX.
+export const BOT_ID_PREFIX = 'bot-';
+export function addBot(state, seatIdx, { playerId, name, avatar }) {
+  if (!String(playerId || '').startsWith(BOT_ID_PREFIX)) throw new TableError('Not a bot.');
+  const next = sitDown(state, seatIdx, { playerId, name, avatar });
+  next.seats[seatIdx].bot = true;
+  return next;
+}
+
+// The host takes a bot off the table: like a person leaving, it folds now if
+// it's in a hand and the seat frees up when the hand ends.
+export function removeBot(state, seatIdx) {
+  const s = state.seats[seatIdx];
+  if (!s || !s.bot) throw new TableError('There’s no bot in that seat.');
+  return standUp(state, s.playerId);
+}
+
+export const isBot = (seat) => !!seat && !!seat.bot;
+
 // Play money: a busted player can take a fresh stack between hands.
 export function rebuy(state, playerId) {
   const seat = seatOf(state, playerId);
@@ -150,11 +172,15 @@ export function rebuy(state, playerId) {
 }
 
 // Dealt into the next hand: seated, has chips, connected, not on the way out.
-const dealable = (s) => !!s && s.chips > 0 && !s.leaving && !s.away;
+// A busted bot counts: it takes a fresh stack when the hand is dealt.
+const dealable = (s) => !!s && (s.chips > 0 || !!s.bot) && !s.leaving && !s.away;
 
+// Two players to deal to, at least one of them a person (bots don't play on
+// their own when everyone has gone).
 export function canStartHand(state) {
   if (handInProgress(state)) return false;
-  return state.seats.filter(dealable).length >= 2;
+  const live = state.seats.filter(dealable);
+  return live.length >= 2 && live.some(s => !s.bot);
 }
 
 // ── A hand ────────────────────────────────────────────────────────────────────
@@ -162,8 +188,10 @@ export function canStartHand(state) {
 export function startHand(state, rng = Math.random) {
   if (!canStartHand(state)) throw new TableError('Need two players with chips to deal.');
   const next = clone(state);
-  // Seats that were leaving go now; then everyone with chips is dealt in.
+  // Seats that were leaving go now, busted bots take a fresh stack, then
+  // everyone with chips is dealt in.
   next.seats = next.seats.map(s => (s && s.leaving ? null : s));
+  next.seats.forEach(s => { if (s && s.bot && s.chips <= 0) s.chips = next.settings.startingStack; });
   const n = next.seats.length;
   const inHand = (i) => dealable(next.seats[i]);
   const live = next.seats.map((_, i) => i).filter(inHand);
@@ -196,7 +224,7 @@ export function startHand(state, rng = Math.random) {
     players[seat].streetBet += pay;
     players[seat].invested += pay;
     players[seat].lastAction = `${label} ${fmtChips(pay)}`;
-    next.hand.log.push({ seat, street: 'preflop', action: label, amount: pay });
+    next.hand.log.push({ seat, street: 'preflop', action: label, amount: pay, total: players[seat].streetBet });
   };
   post(sb, next.settings.smallBlind, 'SB');
   post(bb, next.settings.bigBlind, 'BB');
@@ -249,7 +277,7 @@ export function applyAction(state, seat, action, { forced = false } = {}) {
   const record = (label, amount = 0) => {
     p.acted = true;
     p.lastAction = amount ? `${label} ${fmtChips(amount)}` : label;
-    h.log.push({ seat, street: h.street, action: label.toLowerCase(), amount });
+    h.log.push({ seat, street: h.street, action: label.toLowerCase(), amount, total: p.streetBet });
   };
 
   let type = action?.type;
@@ -407,7 +435,7 @@ export function viewFor(state, playerId) {
   const h = state.hand;
   const view = {
     settings: state.settings,
-    seats: state.seats.map(s => s && { name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, leaving: s.leaving }),
+    seats: state.seats.map(s => s && { name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, leaving: s.leaving, bot: !!s.bot }),
     dealer: state.dealer,
     handNum: state.handNum,
     mySeat,

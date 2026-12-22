@@ -35,7 +35,7 @@
 | Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. "Play a regular hand instead" deals a fresh hand with the practice chips |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
-| Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only |
+| Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
 - The host's browser runs the table: `engine/friendTable.js` (pure rules) inside `HostSession` (`components/friends/friendSession.js`).
@@ -44,6 +44,10 @@
   broadcast for messages, every host↔guest message encrypted (ECDH + AES-GCM) so nobody reads other players' cards off the channel.
   Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example); without them the Friends tab says it isn't set up.
   `?net=local` swaps in a BroadcastChannel between tabs of one browser (used by tests/e2e/friends.spec.js).
+- Bots: the host taps "+ Bot" on an empty seat (or "+ Add a bot" between hands) and "BOT ✕" to take one off. The host's browser
+  runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in `HostSession`),
+  each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
+  while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
 - Turn clock 30s (check/fold for you), dropped players are folded after 2s and sit out until they reconnect, next hand deals 5s after a result.
 - Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
 
