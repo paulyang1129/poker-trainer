@@ -39,5 +39,11 @@ ok(called.sizing && !called.sizing.yours, 'calling AA: still shows the raise siz
 const trash = evaluateDecision('preflop', 'fold', [c('7', 's'), c('2', 'h')], [], 'SB', { pot: 1500, toCall: 500 });
 ok(trash.sizing === null, 'no sizing when raising is not right');
 
+// Folding where calling or raising were both fine still says what to raise to.
+{
+  const fold = evaluateDecision('flop', 'fold', [c('J', 'S'), c('K', 'C')], [c('4', 'D'), c('Q', 'H'), c('Q', 'D')], 'BTN', { pot: 2000, toCall: 1000, tableBet: 1000, stack: 99000 });
+  ok(!fold.correctActions.includes('raise') || (fold.sizing && fold.sizing.verb === 'Raise'), 'fold where raise was one right play: raise size shown');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

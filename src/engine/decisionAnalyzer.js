@@ -316,12 +316,13 @@ export function evaluateDecision(street, action, holeCards, board, position, ctx
   return evalPostflop(street, action, holeCards, board, position, ctx);
 }
 
-// Bet-sizing advice for a decision: shown when a bet or raise was the best play, or
-// the player raised where raising was one of the right plays. ctx.tableBet is the highest bet on the
-// street before acting (defaults to toCall), ctx.raiseTo the player's raise-to total,
+// Bet-sizing advice for a decision: shown whenever a bet or raise is one of the right
+// plays, so a review that says "Call or Raise" also says what size to raise to.
+// ctx.tableBet is the highest bet on the street before acting (defaults to toCall),
+// ctx.raiseTo the player's raise-to total,
 // ctx.stack the player's chips behind. Returns { to, label, why, yours? } or null.
 function sizingAdvice(street, action, correctActions, ctx, spot) {
-  if (!(correctActions[0] === 'raise' || (action === 'raise' && correctActions.includes('raise')))) return null;
+  if (!correctActions.includes('raise')) return null;
   const s = suggestBetSize({
     street, pot: ctx.pot ?? 0,
     tableBet: ctx.tableBet ?? ctx.toCall ?? 0,

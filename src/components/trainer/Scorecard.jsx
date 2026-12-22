@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import SizingTip from '../shared/SizingTip';
+import DecisionAdvice from '../shared/DecisionAdvice';
 import Card from '../shared/Card';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
@@ -166,12 +166,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                   <div className="flex items-center gap-2">
                     <span className="text-sm">{r.icon}</span>
                     <span className="text-white font-semibold text-sm">{STREET_LABEL[d.street]}</span>
-                    <span className="text-gray-400 text-xs">{actionLabel(d, d.action)}</span>
-                    {!d.isCorrect && (
-                      <span className="text-yellow-400 text-xs">
-                        → {d.correctActions.map(a => actionLabel(d, a)).join('/')}
-                      </span>
-                    )}
+                    <span className="text-gray-400 text-xs">You: {actionLabel(d, d.action)}</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className={`text-[11px] font-bold ${r.colorClass}`}>{r.label}</span>
@@ -183,12 +178,16 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                     </span>
                   </div>
                 </div>
-                {/* Short feedback first (bold) then full feedback */}
-                {d.shortFeedback && (
-                  <p className="text-xs text-white/80 font-medium leading-snug">{d.shortFeedback}</p>
-                )}
-                <p className="text-xs text-gray-400 leading-relaxed">{d.feedback}</p>
-                <SizingTip sizing={d.sizing} />
+                {/* Best play, why, sizing: labelled rows; the long explanation folds away */}
+                <DecisionAdvice
+                  street={d.street}
+                  isCorrect={d.isCorrect}
+                  correctActions={d.correctActions}
+                  facingBet={!!d.facingBet}
+                  why={d.shortFeedback || d.feedback}
+                  detail={d.shortFeedback ? d.feedback : null}
+                  sizing={d.sizing}
+                />
                 {/* Range grid — collapsible, same as live view */}
                 {d.holeCards && d.position && (
                   <RangeGrid
