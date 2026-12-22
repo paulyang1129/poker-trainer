@@ -46,11 +46,12 @@ function modeRoot(mode) {
 }
 
 // Pot centre in page coordinates: centred in the table, on the pot pill when it is
-// shown (the pot row sits at top 118px and is about 26px tall).
+// shown (the pot row sits at the table's data-pot-top, 118px on the Bots table, and
+// is about 26px tall).
 function potCentre(table) {
   const tr = table.getBoundingClientRect();
   const pill = table.querySelector('[data-testid="pot-display"]');
-  const y = pill ? centre(pill).y : tr.top + 131;
+  const y = pill ? centre(pill).y : tr.top + Number(table.dataset.potTop ?? 118) + 13;
   return { x: tr.left + tr.width / 2, y };
 }
 
@@ -84,6 +85,16 @@ export function offsetToPotFromEdge(mode, edge, edgePx, pileH = 24) {
   const pot = potCentre(table);
   const y = edge === 'top' ? tr.top + edgePx + pileH / 2 : tr.bottom - edgePx - pileH / 2;
   return { dx: 0, dy: Math.round(pot.y - y) };
+}
+
+// Ref callback for a sweep ghost (the element carrying .chip-collect-to-pot): aims
+// it at the pot from where its pile actually is on screen, so tables that place
+// piles by layout math (Friends) land on the pot too.
+export function aimAtPot(node) {
+  const off = offsetToPotFrom(node?.parentElement);
+  if (!off) return;
+  node.style.setProperty('--collect-dx', `${off.dx}px`);
+  node.style.setProperty('--collect-dy', `${off.dy}px`);
 }
 
 // Style for the element that carries the .chip-collect-to-pot animation.

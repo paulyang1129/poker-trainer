@@ -89,6 +89,7 @@ export default function PokerTable({
   return (
     <div
       data-testid="poker-table"
+      data-pot-top={potTop}
       className={`relative ${flex ? 'flex-1 min-w-0' : 'w-full'}`}
       style={{
         height,

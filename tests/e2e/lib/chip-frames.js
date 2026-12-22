@@ -49,7 +49,7 @@ export function installSampler() {
     if (table) {
       const tr = table.getBoundingClientRect();
       const pill = table.querySelector('[data-testid="pot-display"]');
-      const potY = pill ? (() => { const r = pill.getBoundingClientRect(); return r.top + r.height / 2; })() : tr.top + 131;
+      const potY = pill ? (() => { const r = pill.getBoundingClientRect(); return r.top + r.height / 2; })() : tr.top + Number(table.dataset.potTop ?? 118) + 13;
       const piles = [];
       const stacks = new Set();
       table.querySelectorAll('svg').forEach(svg => {
@@ -70,6 +70,7 @@ export function installSampler() {
         let kind = 'unknown', seat = null, el;
         if ((el = svg.closest('[data-testid^="bet-chip-"]'))) { kind = 'bet-pile'; seat = el.dataset.testid.slice(9); }
         else if ((el = svg.closest('[data-testid^="friends-bet-"]'))) { kind = 'bet-pile'; seat = el.dataset.testid.slice(12); }
+        else if (svg.closest('[data-testid^="friends-fly-"]')) kind = 'bet-fly';
         else if ((el = svg.closest('[data-testid^="collect-ghost-"]'))) { kind = 'sweep'; seat = el.dataset.testid.slice(14); }
         else if (svg.closest('[class*="chip-collect-"]')) kind = 'sweep';
         else if (svg.closest('[data-testid="player-bet-anim"]')) kind = 'bet-fly';
