@@ -10,8 +10,8 @@
  *   - the game never stalls: something changes, or it's the player's turn, within 15s
  *   - short, uneven stacks so all-ins and side pots happen often
  * Trainer (DOM only): stacks + bets + pot stay at the starting total, and the game
- *   never stalls. Regular hands and practice situations (each situation has its
- *   own stacks, so its total is checked within the hand).
+ *   never stalls. The Trainer deals practice situations only; each has its own
+ *   stacks, so its total is checked within the hand.
  * Evaluator: opens and is clicked through.
  * Every console error and uncaught page error is collected.
  *
@@ -175,7 +175,7 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
   }
 }
 
-async function soakTrainer({ label, vp, hands, situations = false }) {
+async function soakTrainer({ label, vp, hands }) {
   console.log(`\n== ${label}`);
   const browser = await chromium.launch();
   const { ctx, page } = await newPage(browser, vp, {}, 1_000_000);
@@ -185,9 +185,7 @@ async function soakTrainer({ label, vp, hands, situations = false }) {
     const trail = [];
     const deadline = Date.now() + 240_000;
     while (played < hands && Date.now() < deadline) {
-      const deal = situations
-        ? page.locator('button', { hasText: /Deal Hand|Next Situation/ }).first()
-        : page.locator('button', { hasText: /Play a regular hand|Deal Again/ }).first();
+      const deal = page.locator('button', { hasText: /Deal Hand|Next Situation/ }).first();
       if (await deal.isVisible().catch(() => false)) {
         if (played === 3) await shot(page, `${label}-scorecard`);
         trail.push('click: ' + (await deal.innerText().catch(() => '?')).trim());
@@ -275,8 +273,7 @@ await soakBots({ label: 'bots5-short-stacks', vp: desktop, bots: 5, stacks: [30_
 await soakBots({ label: 'bots3-mixed', vp: desktop, bots: 3, stacks: [250_000, 40_000, 90_000], buyIn: 300_000, hands: 120 });
 await soakBots({ label: 'bots1-hu', vp: desktop, bots: 1, stacks: [60_000], buyIn: 200_000, hands: 120 });
 await soakBots({ label: 'bots5-real-timing-phone', vp: phone, bots: 5, stacks: [200_000, 80_000, 150_000, 40_000, 300_000], buyIn: 200_000, hands: 12, fast: false, shotAt: ['flop', 'river', 'result'] });
-await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 80 });
-await soakTrainer({ label: 'trainer-situations-desktop', vp: desktop, hands: 60, situations: true });
+await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 120 });
 await soakTrainer({ label: 'trainer-phone', vp: phone, hands: 10 });
 await soakEvaluator({ label: 'evaluator-phone', vp: phone });
 

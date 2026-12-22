@@ -32,7 +32,7 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. "Play a regular hand instead" deals a fresh hand with the practice chips |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (13 set-up spots: Mix / Preflop / Flop / Turn / River), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 1,000/2,000, Regulars 2,500/5,000, Sharks 5,000/10,000, Pros 10,000/20,000 (`engine/botLevels.js`). Min buy-in 100 BB of the level; a level opens when the bank covers it; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
@@ -179,6 +179,6 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),
   chips add up and grading matches the written answer. Add a variant there by adding it to the template.
-- Each spot uses its own stacks; the Trainer's practice chips wait and come back on "Done with situations".
+- Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Done with situations".
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).
