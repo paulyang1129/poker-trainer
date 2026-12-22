@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
+import PreActionButtons from '../shared/PreActionButtons';
+import RebuyDialog from './RebuyDialog';
 import FriendsFelt from './FriendsFelt';
 import { HostSession, GuestSession } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
@@ -71,6 +73,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
   const [meta, setMeta] = useState(null);
   const [stamp, setStamp] = useState(0);
   const [toast, setToast] = useState('');
+  const [note, setNote] = useState('');
   const [closedMsg, setClosedMsg] = useState('');
   const [copied, setCopied] = useState(false);
   const sessionRef = useRef(null);
@@ -80,6 +83,9 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
 
   const toastTimer = useRef(null);
   const showError = (msg) => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3500); };
+  // News for everyone at the table (someone added chips), shown like the error toast but calm.
+  const noteTimer = useRef(null);
+  const showNote = (msg) => { setNote(msg); clearTimeout(noteTimer.current); noteTimer.current = setTimeout(() => setNote(''), 3500); };
 
   // Views can still arrive for a moment after you leave; only the current session's count.
   const onView = (v, m) => {
@@ -189,6 +195,12 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
           {toast}
         </div>
       )}
+      {note && !toast && (
+        <div role="status" data-testid="friends-note" className="fixed left-1/2 -translate-x-1/2 z-50 px-3 py-2 rounded-lg text-sm font-semibold"
+          style={{ top: 64, background: '#0f2a1c', border: '1px solid #166534', color: '#bbf7d0', maxWidth: 340 }}>
+          {note}
+        </div>
+      )}
 
       {phase === 'lobby' && (
         <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar }} />
@@ -214,7 +226,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
       )}
 
       {phase === 'table' && view && meta && (
-        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied }}
+        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote }}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -305,8 +317,18 @@ function StackField({ stackText, setStackText, input }) {
 
 // ── The table ────────────────────────────────────────────────────────────────
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote }) {
   const [raising, setRaising] = useState(false);
+  // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
+  // played when your turn comes, as on the Bots table. It only counts for the
+  // betting round it was picked in.
+  const [preAction, setPreAction] = useState(null); // { id, callCost, key }
+  const [rebuyOpen, setRebuyOpen] = useState(false);
+  // The open seat you tapped: pick your buy-in before you sit. Someone coming
+  // back to the table sits straight down with the stack they left with.
+  const [sitSeat, setSitSeat] = useState(-1);
+  const onSit = (seat) => (view.myBanked != null ? send({ t: 'sit', seat }) : setSitSeat(seat));
+  useEffect(() => { if (view.mySeat >= 0 || (sitSeat >= 0 && view.seats[sitSeat])) setSitSeat(-1); }, [view.mySeat, sitSeat >= 0 && !!view.seats[sitSeat]]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = view.hand;
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
@@ -325,6 +347,44 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const turnKey = h ? `${h.num}-${h.street}-${h.tableBet}-${h.toAct}` : '';
   useEffect(() => { setRaising(false); }, [turnKey]);
 
+  // ── Moves picked ahead of your turn ──
+  const roundKey = h && !h.result ? `${h.num}-${h.street}` : '';
+  const toCallNow = myPlayer && me ? Math.max(0, Math.min(me.chips, h.tableBet - myPlayer.streetBet)) : 0;
+  // Not during an all-in run-out: nobody acts until the showdown.
+  const waitingInHand = !!h && !h.result && !h.runout && !!myPlayer && !myPlayer.folded && !legal && (me?.chips ?? 0) > 0;
+  const myHandLive = !!h && !h.result && !!myPlayer && !myPlayer.folded;
+  useEffect(() => { setPreAction(p => (p && p.key === roundKey ? p : null)); }, [roundKey]);
+  useEffect(() => {
+    if (!legal || !preAction) return;
+    const queued = preAction;
+    setPreAction(null);
+    if (queued.key !== roundKey) return;
+    if (queued.id === 'fold') send({ t: 'act', action: { type: 'fold' } });
+    else if (queued.id === 'checkCall') {
+      // Dropped if it was a check and someone bet, or the call got bigger.
+      const ok = queued.callCost === 0 ? legal.toCall === 0 : legal.toCall <= queued.callCost;
+      if (ok) send({ t: 'act', action: { type: 'call' } });
+    } else if (queued.id === 'raise' && legal.canRaise) setRaising(true);
+  }, [turnKey, !!legal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Out of chips: the add-chips pop-up opens once you're out of a hand ──
+  const busted = !!me && me.chips === 0 && !(h && !h.result && myPlayer);
+  useEffect(() => {
+    if (!busted) { setRebuyOpen(false); return undefined; }
+    // Let the pot reach the winner before the pop-up covers the table.
+    const t = setTimeout(() => setRebuyOpen(true), h?.result ? 1500 : 0);
+    return () => clearTimeout(t);
+  }, [busted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Tell everyone when someone adds chips (not on the screen of the one who did).
+  const seenRebuy = useRef(view.lastRebuy?.seq ?? 0);
+  useEffect(() => {
+    const r = view.lastRebuy;
+    if (!r || r.seq <= seenRebuy.current) return;
+    seenRebuy.current = r.seq;
+    if (r.seat !== view.mySeat) showNote?.(`${nameAt(r.seat)} added ${fmtChips(r.amount)} chips.`);
+  }, [view.lastRebuy?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+
   let status;
   if (h && !h.result && h.runout) {
     status = 'All in · running out the board';
@@ -342,6 +402,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     status = 'Waiting for the host to deal.';
   }
   if (!h?.result && view.mySeat < 0) status = `Pick an open seat to play. ${status}`;
+  else if (me?.sittingOut && !legal && !h?.result) status = `You're sitting out. ${status}`;
 
   const headerBtn = 'text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border';
   const won = h?.result && h.result.winners.some(w => w.seat === view.mySeat && w.amount > 0);
@@ -385,7 +446,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         </p>
       )}
 
-      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} />
+      <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} />
 
       {/* Bottom action bar, as on the Bots table */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
@@ -400,9 +461,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           </p>
         )}
 
-        {legal && h && !h.result && (
+        {(legal || waitingInHand) && h && !h.result && (
           <div className="relative">
-            {raising && legal.canRaise && (
+            {legal && raising && legal.canRaise && (
               <RaiseMenu
                 pot={h.potTotal}
                 playerSB={myPlayer?.streetBet ?? 0}
@@ -417,11 +478,18 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             )}
             <ActionButtons
               onAction={(a) => (a === 'raise' ? setRaising(true) : send({ t: 'act', action: { type: a } }))}
-              disabled={false}
-              toCall={legal.toCall}
-              raiseLocked={!legal.canRaise}
+              disabled={!legal}
+              toCall={legal ? legal.toCall : toCallNow}
+              raiseLocked={legal ? !legal.canRaise : false}
               chipsIn={myPlayer?.streetBet ?? 0}
             />
+            {!legal && (
+              <PreActionButtons
+                toCall={toCallNow}
+                preAction={preAction?.key === roundKey ? preAction.id : null}
+                onPreAction={(id) => setPreAction(id ? { id, callCost: toCallNow, key: roundKey } : null)}
+              />
+            )}
           </div>
         )}
 
@@ -454,21 +522,62 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
                 Pause dealing
               </button>
             )}
-            {me && me.chips === 0 && (
-              <button data-testid="friends-rebuy" onClick={() => send({ t: 'rebuy' })} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: '#14532d' }}>
-                Take a new stack ({fmt(view.settings.startingStack)})
+            {busted && !rebuyOpen && (
+              <button data-testid="friends-rebuy-open" onClick={() => setRebuyOpen(true)} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: '#14532d' }}>
+                Add chips
               </button>
             )}
           </div>
         )}
-        {meta.isHost && meta.running && h && !h.result && (
-          <div className="flex justify-center">
+        {/* Sitting out. While you're still playing a hand, a small link (the
+            table stays clear); between hands, a big I'm back button. */}
+        {me && me.sittingOut && (myHandLive ? (
+          <p className="text-xs text-center" style={{ color: '#9ca3af' }}>
+            You’ll sit out after this hand.{' '}
+            <button data-testid="friends-back" onClick={() => send({ t: 'back' })} className="underline" style={{ color: '#e5e7eb' }}>
+              Keep playing
+            </button>
+          </p>
+        ) : (
+          <div className="flex flex-col items-center gap-1">
+            <button data-testid="friends-back" onClick={() => send({ t: 'back' })}
+              className="w-full text-white font-bold py-3 text-base tracking-widest uppercase transition-all duration-150 active:scale-95"
+              style={{ background: '#e03030', borderRadius: 8 }}>
+              I'm back
+            </button>
+            <span className="text-xs" style={{ color: '#9ca3af' }}>You’re dealt in from the next hand after you tap I’m back.</span>
+          </div>
+        ))}
+        <div className="flex justify-center gap-4">
+          {me && !me.sittingOut && me.chips > 0 && (
+            <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-xs underline" style={{ color: '#9ca3af' }}>
+              {h && !h.result && myPlayer ? 'Sit out after this hand' : 'Sit out'}
+            </button>
+          )}
+          {meta.isHost && meta.running && h && !h.result && (
             <button data-testid="friends-pause" onClick={pause} className="text-xs underline" style={{ color: '#9ca3af' }}>
               Pause after this hand
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+      {sitSeat >= 0 && view.mySeat < 0 && (
+        <RebuyDialog
+          kind="sit"
+          startingStack={view.settings.startingStack}
+          bigBlind={view.settings.bigBlind}
+          onAdd={(buyIn) => { const seat = sitSeat; setSitSeat(-1); send({ t: 'sit', seat, buyIn }); }}
+          onLater={() => setSitSeat(-1)}
+        />
+      )}
+      {rebuyOpen && busted && (
+        <RebuyDialog
+          startingStack={view.settings.startingStack}
+          bigBlind={view.settings.bigBlind}
+          onAdd={(amount) => { setRebuyOpen(false); send({ t: 'rebuy', amount }); }}
+          onLater={() => setRebuyOpen(false)}
+        />
+      )}
     </div>
   );
 }
