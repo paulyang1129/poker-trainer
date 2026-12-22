@@ -243,6 +243,24 @@ export function resetDrillStats() {
   return {};
 }
 
+// What you did in each graded spot and what was right (engine/leakFinder.js
+// spotGradeEntry), newest last, for the leak finder. Last 200 kept.
+const SPOT_GRADES_KEY = 'poker-trainer-spot-grades';
+const MAX_SPOT_GRADES = 200;
+
+export function loadSpotGrades() {
+  try {
+    const all = JSON.parse(localStorage.getItem(SPOT_GRADES_KEY));
+    return Array.isArray(all) ? all.filter(isObj).slice(-MAX_SPOT_GRADES) : [];
+  } catch { return []; }
+}
+
+export function recordSpotGrade(entry) {
+  const all = [...loadSpotGrades(), { ...entry, ts: Date.now() }].slice(-MAX_SPOT_GRADES);
+  try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
+  return all;
+}
+
 // ── Lifetime player stats (the profile) ──────────────────────────────────────
 // Every hand you play at the Trainer, the Bots table or a Friends table adds to
 // these (rules in engine/playerStats.js). There is deliberately no reset.

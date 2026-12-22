@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import { useState, useEffect, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
 import Card from '../shared/Card';
 import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
@@ -19,7 +19,10 @@ import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
-import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand } from '../../platform/storage';
+import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand,
+  loadSpotGrades, recordSpotGrade, loadPlayerStats } from '../../platform/storage';
+import { findLeaks, spotGradeEntry, pickLeakSpot } from '../../engine/leakFinder.js';
+import LeakFinder from './LeakFinder';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, dealSituation,
@@ -83,6 +86,24 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [drillStats, setDrillStats] = useState(() => loadDrillStats());
   // Stack depth filter for the situations: 'any' | 'short' | 'deep' (STACK_FILTERS).
   const [drillStack, setDrillStack] = useState(() => knownStack(loadPref('poker-trainer-situation-stack', 'any')));
+  // Leak finder: what you did in each graded spot, and the leak being practised
+  // (Deal Hand then deals that leak's spots) with its score so far.
+  const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
+  const [leakFocus, setLeakFocus]   = useState(null);
+  const leakFocusRef                = useRef(null);
+  const [focusScore, setFocusScore] = useState({ right: 0, played: 0 });
+  const recentLeakSpotsRef          = useRef([]);
+  // Hands at the Bots and Friends tables change the profile stats the leak finder reads.
+  const [playStatsTick, setPlayStatsTick] = useState(0);
+  useEffect(() => {
+    const onChange = () => setPlayStatsTick(t => t + 1);
+    window.addEventListener('poker-player-stats-changed', onChange);
+    return () => window.removeEventListener('poker-player-stats-changed', onChange);
+  }, []);
+  const leakResult = useMemo(
+    () => findLeaks({ grades: spotGrades, drillStats, playStats: loadPlayerStats() }),
+    [spotGrades, drillStats, playStatsTick],
+  );
   const getOpp = () => (drillRef.current
     ? drillOppRef.current
     : (oppRef.current = oppRef.current || createTrainerOpponent({ bigBlind: BIG_BLIND })));
@@ -135,6 +156,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       position: game?.position ?? null,
       // Situations have their own stacks: chips are conserved within one hand.
       drill: drill?.situation.id ?? null, hand: handIdRef.current,
+      drillVariant: drill?.variantIndex ?? null, leakFocus: leakFocus?.id ?? null,
       handEndPhase,
     };
   });
@@ -260,6 +282,14 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     setChipDelta(delta);
     setStats(recordHand(allDecisions));
     if (spot) setDrillStats(recordDrill(spot.situation.id, !!allDecisions[0]?.isCorrect));
+    if (spot && allDecisions[0]) {
+      const right = !!allDecisions[0].isCorrect;
+      try { setSpotGrades(recordSpotGrade(spotGradeEntry(spot, allDecisions[0].action, right))); } catch {}
+      // A spot dealt for the leak being practised counts toward its score.
+      if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
+        setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
+      }
+    }
     // Lifetime profile stats. A situation's set-up action wasn't your choice, so
     // only what you did from your first decision on counts toward your play style.
     try {
@@ -423,13 +453,19 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const ov = testOverrides().trainerSituation;
     const [ovSpot, ovVariant] = ov ? String(ov).split('#') : [];
     const [ovId, ovDepth] = ovSpot ? ovSpot.split('@') : [];
-    const sit = SITUATION_BY_ID[ovId] ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack);
-    const d = dealSituation(sit, {
-      variantIndex: ovVariant !== undefined ? Number(ovVariant) : undefined,
+    // Practising a leak: deal one of that leak's spots (a test override still wins).
+    const focus = leakFocusRef.current;
+    const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
+    const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
+      ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack);
+    const dealt = dealSituation(sit, {
+      variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
       stack: drillStack,
     });
-    if (!d) return;
+    if (!dealt) return;
+    const d = leakPick ? { ...dealt, leakId: focus.id, leakTitle: focus.title } : dealt;
+    if (leakPick) recentLeakSpotsRef.current = [...recentLeakSpotsRef.current, `${leakPick.id}#${leakPick.vi}`].slice(-6);
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
     if (!savedChipsRef.current) savedChipsRef.current = { p: playerChips, o: oppChips };
@@ -483,6 +519,17 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     if (saved) { setPlayerChips(saved.p); setOppChips(saved.o); }
     setPot(0);
     handleDealAgain();
+  };
+
+  const practiceLeak = (leak) => {
+    leakFocusRef.current = leak;
+    recentLeakSpotsRef.current = [];
+    setLeakFocus(leak);
+    setFocusScore({ right: 0, played: 0 });
+  };
+  const stopLeakPractice = () => {
+    leakFocusRef.current = null;
+    setLeakFocus(null);
   };
 
   const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
@@ -772,7 +819,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             </p>
           </div>
 
-          <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack} stats={drillStats} />
+          {leakFocus
+            ? <LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} />
+            : <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack} stats={drillStats} />}
 
           <button
             data-testid="deal-situation"
@@ -789,6 +838,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             ♠ Deal Hand
           </button>
         </div>
+
+        {!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}
 
         <StatsPanel stats={stats} onReset={setStats} />
       </div>
@@ -816,6 +867,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             story: drill.situation.story,
             depth: depthInfo(drill),
             result: bbText(chipDelta),
+            leak: drill.leakId && leakFocus?.id === drill.leakId ? { title: drill.leakTitle, ...focusScore } : null,
           } : null}
           onDone={drill ? finishSituations : null}
         />
@@ -848,6 +900,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         </p>
         <StackBadge depth={depthInfo(drill)} />
       </div>
+      {drill.leakTitle && (
+        <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>
+      )}
       {/* On short screens the story keeps to one line (index.css); a tap shows it all. */}
       <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
         className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
