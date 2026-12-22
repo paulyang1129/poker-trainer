@@ -151,6 +151,6 @@ function callEquity(sit, ctx, rng, opts) {
   const opponents = ctx.opponents.map(o => ({ width: o.preLine ? o.width : Math.min(1, o.width * 1.5) }));
   return estimateEquity({
     hole: sit.hole.map(cardId), board: [], opponents,
-    iterations: opts.iterations ?? 220, rng,
+    iterations: opts.iterations ?? 220, rng: opts.equityRng ?? rng,
   });
 }
