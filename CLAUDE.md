@@ -59,8 +59,7 @@
   big blind / starting stack (`changeSettings`; small blind is half, stack at least 10 big blinds). Nothing touches a hand
   being played: a chip change for someone still in the hand lands when it ends (`state.pendingChips`), new settings start
   with the next deal (`state.nextSettings`). Everyone gets a note for each change (`lastAdjust`, `lastSettings`). These are
-  host-only messages in `HostSession.hostDo`; the same message from a guest is ignored. The host can't hand the table to
-  someone else: it runs in the host's browser.
+  host-only messages in `HostSession.hostDo`; the same message from a guest is ignored.
 - Turn clock 30s for everyone, dropped players included (nobody plays for a person): when it runs out the table checks or folds that turn.
   Running out of time, losing the connection or tapping "Sit out" sits a player out (`sittingOut`); they aren't dealt in again,
   even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
@@ -74,7 +73,16 @@
   comes and only counts for the betting round it was picked in. No hand-strength label at a friends table.
 - All-in run-outs: when at most one player can still bet, nobody acts and the host deals the rest of the board one street
   every 1.6s (`RUNOUT_STREET_MS`, `dealRunout` in the engine; `hand.runout` is true meanwhile), then the showdown.
-- Limits: the table lives in the host's tab (closing it ends the table). Free Supabase projects pause after a week unused.
+- The table outlives the host's tab: the host keeps every seated guest up to date with a handoff pack (`{ t: 'succ' }`:
+  `tableForHandoff` calls off a live hand with every bet given back and keeps the host seated but away; player ids are
+  PBKDF2 hashes salted with the code, `handoffId`, so nobody learns anyone's id). When the host's tab closes (`pagehide` →
+  `handOff`, or the host gone from presence 20s), the next seated guest clockwise reopens the same code (`epoch` + 1) and
+  the rest rejoin with their seats and chips; the next in line waits 4s more each (`GuestSession.carryOn`). A host that comes
+  back to a table with a later epoch steps down and rejoins as a player (`becomeGuest`). The Close table dialog also offers
+  "Leave, keep it going". Close table itself still ends the table for everyone. With no other person seated, the table ends.
+- Channel safety: anyone with the code can post on the channel, so goodbyes travel encrypted, a joining guest refuses when
+  two different host keys answer, and an id that looks hashed can't claim a seat (tests/unit/friend-handoff.test.mjs).
+- Limits: free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
 - No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
@@ -217,7 +225,7 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   860px tall, a tap opens it) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
-  their hand ("Opponent's hand · you folded" after a fold).
+  their hand ("Opponent's hand · after your fold").
 - e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.
   Card specs use suit variables (`'A:x 5:x'` with a `'K:x 8:x 3:y'` board is the nut flush draw) so spots deal with random suits.
 - `tests/unit/situations.test.mjs` deals every variant many times and checks the hero holds the intended hand (`expect`),

@@ -244,7 +244,7 @@ test('TS-11 · after a fold the opponent\'s cards show, on the table and in the 
   await main(page).locator('button', { hasText: 'Fold' }).click();
   const oppHand = page.locator('[data-testid="opp-hand"]');
   await expect(oppHand).toBeVisible({ timeout: 10_000 });
-  await expect(oppHand).toContainText('you folded');
+  await expect(oppHand).toContainText('after your fold');
   // Their two cards, face up, then the flop that was out when you folded.
   await expect(oppHand.locator('[data-face-up="true"]')).toHaveCount(5);
 });
