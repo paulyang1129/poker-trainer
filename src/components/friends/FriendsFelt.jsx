@@ -12,7 +12,7 @@ import ChipStack from '../shared/ChipStack';
 import PlayerSeat from '../shared/PlayerSeat';
 import PokerTable from '../shared/PokerTable';
 import WinBanner from '../shared/WinBanner';
-import { SeatAvatar } from '../trainer/DealMeIn';
+import { SeatAvatar } from '../shared/PlayerAvatars';
 import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
 import { botLook } from '../../ui/botLook';
 import { fitSeatLayout, SEAT_SIZES } from '../../ui/seatLayout';

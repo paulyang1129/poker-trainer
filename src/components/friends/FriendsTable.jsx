@@ -2,7 +2,7 @@
 // The host's browser runs the game (friendSession.js → engine/friendTable.js);
 // this screen only shows the view it gets and sends button presses.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SeatAvatar } from '../trainer/DealMeIn';
+import { SeatAvatar } from '../shared/PlayerAvatars';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import FriendsFelt from './FriendsFelt';
