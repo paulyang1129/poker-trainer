@@ -269,7 +269,7 @@ export default function PlayerSeat({
         {showCards ? (
           <div style={{ position: 'relative', width: 49, height: 52, flexShrink: 0 }}>
             {[0, 1].map(i => (
-              <div key={i} style={{ position: 'absolute', left: i * offset, top: 0 }}>
+              <div key={i} style={{ position: 'absolute', left: i * 13, top: 0 }}>
                 <Card
                   card={faceDown ? null : cards[i] ?? null}
                   faceDown={faceDown || !cards[i]}
