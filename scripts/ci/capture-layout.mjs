@@ -236,7 +236,11 @@ async function friends(vp) {
       await g.getByTestId('friends-name').fill(name);
       await g.getByTestId('friends-join-btn').click();
       await g.getByTestId('friends-table-code').waitFor();
-      await g.locator('[data-testid^="friends-sit-"]').first().click();
+      // Seat buttons only (friends-sit-out is the sit-out link), then the buy-in if asked.
+      await g.locator('[data-testid^="friends-sit-"]:not([data-testid="friends-sit-out"])').first().click();
+      const dialog = g.getByTestId('friends-buyin-dialog');
+      await g.getByTestId('friends-my-cards').or(dialog).first().waitFor();
+      if (await dialog.isVisible()) await g.getByTestId('friends-buyin').click();
       await g.getByTestId('friends-my-cards').waitFor();
       guests.push(g);
     }
