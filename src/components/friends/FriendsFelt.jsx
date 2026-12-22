@@ -13,7 +13,8 @@ import PlayerSeat from '../shared/PlayerSeat';
 import PokerTable from '../shared/PokerTable';
 import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../trainer/DealMeIn';
-import { HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
+import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
+import { botLook } from '../../ui/botLook';
 import { fitSeatLayout, SEAT_SIZES } from '../../ui/seatLayout';
 import { collectVars } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
@@ -48,6 +49,32 @@ function chipStyle(layout, i) {
 function chipToPot(layout, i) {
   const p = layout.chips[i];
   return { dx: -(p.x - layout.tableW / 2), dy: POT_FROM_CENTRE - (p.y - layout.tableH / 2) };
+}
+
+// A seat's avatar: a person's chosen avatar, or a bot's emoji ring (as on the Bots tab).
+function Avatar({ seat, size, folded = false }) {
+  if (seat?.bot) {
+    const look = botLook(seat.avatar);
+    return <div data-testid="bot-avatar" style={botAvatarStyle(look.color, size, folded)}>{look.emoji}</div>;
+  }
+  return <SeatAvatar avatarId={seat?.avatar} size={size} />;
+}
+
+// The small tag on a bot's seat. For the host it's the button that takes the bot off.
+function BotTag({ seat, canRemove, send }) {
+  const style = {
+    position: 'absolute', top: -6, right: -10, zIndex: 8, fontSize: 8, fontWeight: 800, lineHeight: '14px',
+    padding: '0 5px', borderRadius: 999, letterSpacing: '0.06em',
+    background: canRemove ? 'rgba(17,24,39,0.95)' : 'rgba(99,102,241,0.85)', color: canRemove ? '#e5e7eb' : '#fff',
+    border: canRemove ? '1px solid #4b5563' : 'none',
+  };
+  if (!canRemove) return <span data-testid={`friends-bot-tag-${seat}`} style={style}>BOT</span>;
+  return (
+    <button data-testid={`friends-remove-bot-${seat}`} aria-label="Remove this bot" title="Remove this bot"
+      onClick={(e) => { e.stopPropagation(); send({ t: 'removeBot', seat }); }} style={style}>
+      BOT ✕
+    </button>
+  );
 }
 
 const POSITION = (h, seat) => (!h ? null : h.dealer === seat ? 'BTN' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null);
@@ -180,6 +207,15 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
       Open
     </div>
   );
+  // The host can put a bot in any empty seat.
+  const addBotBtn = (seat, size) => (
+    <button data-testid={`friends-add-bot-${seat}`} onClick={() => send({ t: 'addBot', seat })} aria-label="Add a bot to this seat"
+      className="rounded-full flex flex-col items-center justify-center text-[9px] font-bold leading-tight"
+      style={{ width: size, height: size, border: '1.5px dashed rgba(165,180,252,0.6)', color: '#c7d2fe', background: 'rgba(99,102,241,0.12)' }}>
+      <span style={{ fontSize: 13, lineHeight: 1 }}>+</span>Bot
+    </button>
+  );
+  const hostSeated = meta.isHost && view.mySeat >= 0;
   const smallAvatar = layout.variant === 'top' ? 32 : 28;
 
   // ── Your seat, under the table ────────────────────────────────────────────
@@ -223,7 +259,7 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
     // A full table, watching: the seat at the bottom belongs to someone else.
     const ap = h?.players?.[anchor];
     hero = (
-      <PlayerSeat variant="opp" avatarNode={<SeatAvatar avatarId={anchorSeat.avatar} size={46} />}
+      <PlayerSeat variant="opp" avatarNode={<Avatar seat={anchorSeat} size={46} />}
         cards={ap?.hole || []} faceDown={!ap?.hole} dealKey={h?.num ?? 0} seatId={anchor}
         chips={chipsAt(anchor)} name={anchorSeat.name} />
     );
@@ -255,17 +291,19 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
               if (!s) {
                 return (
                   <div key={`open-${seat}`} style={seatStyle(layout, i)}>
-                    {view.mySeat < 0 ? sitBtn(seat, smallAvatar + 22) : openSpot(smallAvatar + 4)}
+                    {view.mySeat < 0 ? sitBtn(seat, smallAvatar + 22) : hostSeated ? addBotBtn(seat, smallAvatar + 10) : openSpot(smallAvatar + 4)}
                   </div>
                 );
               }
               const p = h?.players?.[seat];
               const away = s.away || meta.connected?.[seat] === false;
               return (
-                <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} style={{ ...seatStyle(layout, i), opacity: away && !p ? 0.6 : 1 }}>
+                <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} data-bot={s.bot ? 'true' : undefined}
+                  style={{ ...seatStyle(layout, i), opacity: away && !p ? 0.6 : 1 }}>
+                  {s.bot && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variant}
-                    avatarNode={<SeatAvatar avatarId={s.avatar} size={smallAvatar} />}
+                    avatarNode={<Avatar seat={s} size={smallAvatar} folded={!!p?.folded} />}
                     cards={p?.hole || []}
                     faceDown={!p?.hole}
                     showCards={!!p}
