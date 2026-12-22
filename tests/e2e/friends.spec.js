@@ -266,3 +266,38 @@ test('FR-07 a player can sit out and come back; sitting out is shown to everyone
   await checkDown([page, sam], 60);
   await expect(jo.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2', { timeout: 15_000 });
 });
+
+test('FR-08 whoever busts picks how much to add (no automatic top-up); the other player is told', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 10000);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 3);
+  await page.getByTestId('friends-deal').click();
+  const screens = { 0: page, 3: sam };
+  for (let hand = 0; hand < 4; hand++) {
+    // Heads-up: the button (Paul) acts first preflop. Paul shoves, Sam calls.
+    await expect(page.getByTestId('friends-status')).toContainText('Your turn', { timeout: 15_000 });
+    await page.getByTestId('friends-screen').getByTestId('action-raise').click();
+    await page.getByRole('button', { name: /^All In/ }).click();
+    await sam.getByTestId('friends-screen').getByTestId('action-call').click();
+    await expect(page.getByTestId('friends-status')).toContainText(/wins? /, { timeout: 15_000 });
+    const chips = async (seat) => (await page.getByTestId(`friends-seat-${seat}`).getByTestId(seat === 0 ? 'chip-player' : `chip-bot-${seat}`).first().textContent()).replace(/\D/g, '');
+    await page.waitForTimeout(2_000); // the pot lands on the winner
+    const broke = (await chips(0)) === '0' ? 0 : (await chips(3)) === '0' ? 3 : -1;
+    if (broke < 0) continue; // a split pot: shove again
+    const loser = screens[broke], winner = screens[broke === 0 ? 3 : 0];
+    await expect(loser.getByTestId('friends-rebuy-dialog')).toBeVisible({ timeout: 5_000 });
+    await expect(winner.getByTestId('friends-rebuy-dialog')).toHaveCount(0);
+    // Nothing is added by itself: the next hand doesn't deal while they choose.
+    await expect(winner.getByTestId('friends-status')).toContainText(/wins? /);
+    await loser.getByTestId('friends-rebuy-amount').fill('20000');
+    await expect(loser.getByTestId('friends-rebuy-note')).toContainText('The most you can add is 10,000');
+    await expect(loser.getByTestId('friends-rebuy')).toBeDisabled();
+    await loser.getByTestId('friends-rebuy-amount').fill('2500');
+    await loser.getByTestId('friends-rebuy').click();
+    await expect(loser.getByTestId('friends-rebuy-dialog')).toHaveCount(0);
+    await expect(winner.getByTestId('friends-note')).toContainText(`${broke === 0 ? 'Paul' : 'Sam'} added 2,500 chips`);
+    await expect(page.getByTestId(`friends-seat-${broke}`)).toContainText('2,500');
+    return;
+  }
+  throw new Error('nobody went broke in four all-in hands');
+});
