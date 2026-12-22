@@ -234,7 +234,12 @@ export class HostSession {
   schedule() {
     const h = this.state.hand;
     const live = handInProgress(this.state);
-    const key = live ? `${h.num}:${h.street}:${h.toAct}:${h.log.length}` : '';
+    // The turn's identity: hand, street, who's to act and how many times they've
+    // acted this street. Someone else's move that doesn't change the turn (another
+    // player leaving and folding out of turn) keeps the same clock running.
+    const key = live
+      ? `${h.num}:${h.street}:${h.toAct}:${h.log.filter(e => e.seat === h.toAct && e.street === h.street).length}`
+      : '';
     if (key !== this.turnKey) {
       clearTimeout(this.turnTimer); this.turnDeadline = 0; this.turnKey = key;
       if (live && h.runout) {
@@ -299,6 +304,37 @@ export class HostSession {
     this.conns.forEach(entry => { if (entry.playerId) this.sendView(entry, meta); });
     this.onView(viewFor(this.state, this.me.playerId), { ...meta, isHost: true, offline: !!this.offline });
   }
+}
+
+// ── Screen decisions (pure, so they're tested in Node) ──────────────────────
+
+/**
+ * The move a queued pre-action plays when your turn comes, or null if it's
+ * dropped. queued: { id: 'fold'|'checkCall'|'raise', callCost } (callCost: the
+ * price to call when it was queued); legal: legalActions for your turn.
+ * Returns { type } to send, { openRaise: true } to open the raise sheet, or null.
+ */
+export function preActionMove(queued, legal) {
+  if (!queued || !legal) return null;
+  // A queued fold checks instead when checking is free: never fold for nothing.
+  // (The engine still accepts a fold with nothing to call if you tap Fold yourself.)
+  if (queued.id === 'fold') return { type: legal.canCheck ? 'check' : 'fold' };
+  if (queued.id === 'checkCall') {
+    // Dropped if it was a check and someone bet, or the call got bigger.
+    const ok = queued.callCost === 0 ? legal.toCall === 0 : legal.toCall <= queued.callCost;
+    return ok ? { type: 'call' } : null;
+  }
+  if (queued.id === 'raise' && legal.canRaise) return { openRaise: true };
+  return null;
+}
+
+// The host's Close table ends the game for everyone, so it asks first while a
+// hand is being played or other people (not bots) are sitting at the table.
+export function closeNeedsConfirm(view, isHost) {
+  if (!isHost || !view) return false;
+  const handOn = !!view.hand && !view.hand.result;
+  const othersSeated = view.seats.some((s, i) => !!s && !s.bot && i !== view.mySeat);
+  return handOn || othersSeated;
 }
 
 export class GuestSession {

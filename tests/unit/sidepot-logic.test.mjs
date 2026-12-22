@@ -414,11 +414,8 @@ if (failed > 0) {
 console.log();
 if (failed === 0) {
   console.log(G('  ✓ buildSidePots / findPotWinners: correct (when given correct investments).'));
-  console.log(Y('  ⚠ BUG in BotPractice.jsx handleAction call path:'));
-  console.log(Y('    When player calls all-in for less than the shorter of two all-in bots,'));
-  console.log(Y('    the refund collapses both bots\' streetBets to the player\'s level,'));
-  console.log(Y('    destroying the side pot between the two bots.'));
-  console.log(Y('    File: src/components/botpractice/BotPractice.jsx (~line 648-658)'));
+  // (The short all-in call path in BotPractice now leaves refunds to the end of
+  // the betting round: bettingRound.uncalledTopBet, tests/unit/bots-betting-rules.test.mjs.)
 } else {
   process.exit(1);
 }

@@ -10,7 +10,7 @@ import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
 import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
-import { claimPackage } from './engine/chipShop';
+import { claimPackage, settleClaims } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -246,19 +246,32 @@ export default function App() {
   // + Chips opens the chip shop (free play-money packages and chip codes).
   // Every change reads the saved bank first, so chips won at an open table count.
   const [shopOpen, setShopOpen] = useState(false);
-  const [shopClaims, setShopClaims] = useState(() => loadShopClaims());
+  // Saved claims, with any made while the clock ran ahead counted as made now.
+  const loadClaims = () => {
+    const saved = loadShopClaims();
+    const settled = settleClaims(saved, Date.now());
+    if (settled !== saved) saveShopClaims(settled);
+    return settled;
+  };
+  const [shopClaims, setShopClaims] = useState(() => loadClaims());
   const setBank = (next) => {
     saveBotChips(next, 'shop');
     setHeaderChips(next);
   };
   const handleAddChips = () => {
     setHeaderChips(loadBotChips().player);
-    setShopClaims(loadShopClaims());
+    setShopClaims(loadClaims());
     setShopOpen(true);
   };
   const handleClaimPackage = (pkg) => {
-    const done = claimPackage(loadBotChips().player, pkg, loadShopClaims(), Date.now());
-    if (!done) return;
+    const claims = loadClaims();
+    const done = claimPackage(loadBotChips().player, pkg, claims, Date.now());
+    if (!done) {
+      // Already claimed (e.g. in another tab): show the saved claims and bank.
+      setShopClaims(claims);
+      setHeaderChips(loadBotChips().player);
+      return;
+    }
     saveShopClaims(done.claims);
     setShopClaims(done.claims);
     setBank(done.bank);

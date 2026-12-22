@@ -145,6 +145,27 @@ function tripsScenario(holeCards, tripsRank) {
   return { type: 'kicker_battle', kicker: k, kicker2: k2, kickerStrength: ks, equity: ks==='strong'?0.62:ks==='medium'?0.50:0.35 };
 }
 
+// True when the player's made hand is only the board's own hand: the hole cards
+// don't improve it, so the opponent holds at least the same hand. Pair and two
+// pair count as the board's when no pair uses a hole card (the hole cards are
+// only kickers); a straight or flush on a five-card board counts as the board's
+// when the player's best five doesn't beat the board's five. Trips, full houses
+// and quads on the board have their own kicker-battle grading.
+function playsTheBoard(holeCards, board, best, boardBest) {
+  if (!best || !boardBest || best.score === 0 || best.score !== boardBest.score) return false;
+  if (best.score === 3 || best.score === 6 || best.score === 7) return false;
+  if (best.score <= 2) {
+    const pairVals = (best.tiebreak || []).slice(1, 1 + best.score); // [score, pair ranks..., kickers]
+    return !holeCards.some(c => pairVals.includes(RV[c.rank]));
+  }
+  if (board.length < 5 || !boardBest.tiebreak) return false;
+  const a = best.tiebreak, b = boardBest.tiebreak;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  }
+  return true; // the same five cards' worth: playing the board
+}
+
 // Estimate equity against opponent's likely range, accounting for board structure and aggression
 function estimateEquity(score, handCtx, bStruct, oppAggressive, drawEqVal) {
   const { hasBoardTrips, hasBoardQuads, hasBoardPair, isWet } = bStruct;
@@ -181,10 +202,8 @@ function estimateEquity(score, handCtx, bStruct, oppAggressive, drawEqVal) {
 
 // Returns EV delta in big blinds (0 = optimal, negative = EV lost).
 function preflopEVDelta(action, correctActions, tier) {
-  if (correctActions.includes(action)) {
-    // Calling when raise is the primary correct line = slightly passive
-    return (action === 'call' && correctActions[0] === 'raise') ? -0.15 : 0;
-  }
+  // Any play listed as correct costs nothing: the review marks it "You did this".
+  if (correctActions.includes(action)) return 0;
   const LOSS = {
     premium:     { fold: -3.0, call: -1.2, check: -1.2 },
     strong:      { fold: -2.0, call: -0.8, check: -0.8 },
@@ -196,11 +215,9 @@ function preflopEVDelta(action, correctActions, tier) {
 }
 
 function postflopEVDelta(action, correctActions, score, equity, pot, toCall, bigBlind = BIG_BLIND) {
-  if (correctActions.includes(action)) {
-    if (action === 'call'  && correctActions[0] === 'raise') return -0.15;
-    if (action === 'check' && correctActions[0] === 'raise') return -0.25;
-    return 0;
-  }
+  // Any play listed as correct costs nothing (a check or call listed beside a
+  // raise used to be graded "Slightly Off" while the review said "You did this").
+  if (correctActions.includes(action)) return 0;
   const potBB = pot / bigBlind;
   if (action === 'fold') {
     if (score >= 5) return -Math.max(3.0, +((potBB * equity * 1.3).toFixed(1)));
@@ -429,8 +446,16 @@ function evalPreflop(action, holeCards, position, ctx = {}) {
 function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
   const { pot = 0, toCall = 0 } = ctx;
   const allCards    = [...holeCards, ...board];
-  const handResult  = evaluateBestHand(allCards) || { score: 0, name: 'High Card', desc: 'high card' };
-  const { score, name: handName } = handResult;
+  const madeHand    = evaluateBestHand(allCards) || { score: 0, name: 'High Card', desc: 'high card' };
+  // A hand the board makes on its own (K♣Q♣ on A-7-2-7, 3-2 on 5-6-7-8-9) isn't the
+  // player's: grade it from what the hole cards add, which is only high cards.
+  const boardBest   = board.length >= 3 ? evaluateBestHand(board) : null;
+  const playsBoard  = playsTheBoard(holeCards, board, madeHand, boardBest);
+  const handResult  = playsBoard ? { ...madeHand, playsBoard: true } : madeHand;
+  const score       = playsBoard ? 0 : madeHand.score;
+  const handName    = playsBoard ? 'Playing the board' : madeHand.name;
+  const boardHandStr = playsBoard
+    ? `${/pair/i.test(boardBest.name) ? '' : 'a '}${boardBest.name.toLowerCase()} (${boardBest.desc})` : '';
   const streetsLeft = street === 'flop' ? 2 : street === 'turn' ? 1 : 0;
   // On the river there are no cards to come, so there are no outs or draws.
   const { outs, draws } = streetsLeft > 0 ? countDraws(holeCards, board) : { outs: 0, draws: [] };
@@ -504,7 +529,8 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
     }
   } else if (score === 1) {
     if (poReqPct != null) {
-      correctActions = equityPct > poReqPct + 2 ? ['call', 'raise']
+      // Good odds: call. Raising one pair into a bet is over-aggressive (the feedback says so).
+      correctActions = equityPct > poReqPct + 2 ? ['call']
                      : equityPct > poReqPct - 4 ? ['call', 'check']
                      : ['fold', 'check'];
     } else {
@@ -602,6 +628,26 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
     } else {
       fb = `Board of ${bs} has four ${qName}s — pure kicker battle. Your kicker is ${kickerStr} (${eqLabel} equity). ${isAce ? 'Ace is the best possible kicker — raise or bet for value.' : `Evaluate whether ${kickerStr} beats the likely range before committing heavily.`} ${poLine ?? ''}`;
     }
+
+  // ── The board's own hand: the hole cards add only kickers ────────────────
+  } else if (playsBoard) {
+    const boardNote = `${h} on ${bs} — the board itself makes ${boardHandStr} and your hole cards don't improve it, so you're playing the board: your opponent has at least the same hand.`;
+    const drawNote  = drawStr ? ` You still have a ${drawStr} (${outs} outs, ${Math.round(drawEq * 100)}% draw equity, ${slStr}).` : '';
+    const v = {
+      fold:  isCorrect
+        ? `Folding is right: with nothing of your own you can split the pot at best, and a bet usually means they have more. ${poLine ?? ''}`
+        : oppBet
+        ? `Don't fold — ${poLine ?? ''} Your draw gives you enough equity to continue.`
+        : `Never fold when you can check for free.`,
+      call:  isCorrect
+        ? `Calling is fine here. ${poLine ?? ''}`
+        : `Calling with only the board's hand is a losing play — anything that connects with the board beats you, and the rest split. ${poLine ? poLine + ' ' : ''}Fold instead.`,
+      check: `Checking is right — your hole cards add nothing to the board, so there's no value in betting.`,
+      raise: isCorrect
+        ? `A semi-bluff can work with your draw. ${poLine ?? ''}`
+        : `${oppBet ? 'Raising' : 'Betting'} here is a pure bluff — your hole cards add nothing to the board's hand. ${oppBet ? 'Fold instead.' : 'Check instead.'}`,
+    }[action];
+    fb = `${boardNote}${drawNote} ${v}`;
 
   // ── Four of a kind / Straight flush / Royal flush ────────────────────────
   } else if (score >= 7) {
@@ -753,7 +799,15 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
 
   const evDelta       = postflopEVDelta(action, correctActions, score, equity, pot, toCall, ctx.bigBlind ?? BIG_BLIND);
   const rating        = getRating(evDelta);
-  const shortFeedback = postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handResult?.name || 'your hand');
+  const shortFeedback = playsBoard && !drawStr
+    ? (isCorrect
+        ? `Playing the board (${boardBest.name.toLowerCase()}, ${equityPct}% equity) — your hole cards add nothing; ${action} is right.`
+        : action === 'raise'
+        ? `${toCall > 0 ? 'Raising' : 'Betting'} with only the board's ${boardBest.name.toLowerCase()} is a bluff — ${toCall > 0 ? 'fold' : 'check'} instead.`
+        : action === 'call'
+        ? `The board's ${boardBest.name.toLowerCase()} isn't your hand (${equityPct}%) — calling loses; fold.`
+        : postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName))
+    : postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName);
   const sizing = sizingAdvice(street, action, correctActions, ctx, { inPosition: inPos, score, isWet, drawEq });
   return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, evDelta, rating, shortFeedback, sizing };
 }

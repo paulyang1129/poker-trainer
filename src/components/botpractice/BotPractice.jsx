@@ -30,7 +30,7 @@ import {
   initHandRecord, recordAction, finalizeHandRecord,
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
-import { firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
+import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
 import { fitSeatLayout } from '../../ui/seatLayout';
 import { useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
@@ -77,6 +77,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // Tracks total aggressive actions this street (player raise + any bot re-raises).
   // Capped at STREET_RAISE_CAP; reset each new street.
   const [streetRaiseCount, setStreetRaiseCount] = useState(0);
+  // Size of the last full raise this street (the next raise must add at least this
+  // much), and whether a short all-in has left the player able only to call.
+  const [streetLastRaise, setStreetLastRaise] = useState(0);
+  const [heroCallOnly, setHeroCallOnly]       = useState(false);
   // Pre-action queue: player can select their next action while bots are acting.
   const [preAction, setPreAction]             = useState(null); // 'fold' | 'checkCall' | 'raise' | null
   const [preActionCallCost, setPreActionCallCost] = useState(0); // toCall at time of selection
@@ -133,11 +137,17 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const handStartChipsRef    = useRef(STARTING_CHIPS);
   // Seat-ordered betting state for the current street: which seats still owe an
   // action (0 = player, s = bots[s-1]) and how many bets/raises have been made.
-  const roundRef             = useRef({ pending: new Set(), raiseCount: 0 });
+  const roundRef             = useRef({ pending: new Set(), raiseCount: 0, lastRaise: 0, callOnly: new Set() });
+  // Chips the player ends the hand with while the hand-end animation runs (Stand Up
+  // during it banks these; the result commit is then skipped).
+  const endingChipsRef       = useRef(null);
   const currentDealerIdxRef  = useRef(0);     // dealer seat index for the current hand
   const playerPositionRef    = useRef(null);  // player's position name for the current hand
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
+  // Seat ids of the last hand dealt and its dealer seat, so the button moves to the
+  // next seat still at the table when a bot busts (nextDealerSeat).
+  const lastSeatsRef       = useRef(null);
   const handNumRef         = useRef(0);  // monotonic hand counter (1-based)
   const handRecordRef      = useRef(null); // in-flight hand history record; null between hands
   const readsRef           = useRef(createReads()); // what the bots have seen of everyone this session
@@ -233,7 +243,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // AND the player has already taken their action (prevents skipping player turn on incomplete blind).
   const allInRunout   = allBotsAllIn && toCall === 0 && playerActedThisStreet;
   // Raise is locked when there's an incomplete blind OR the per-street raise cap is hit.
-  const isRaiseLocked = raiseLocked || streetRaiseCount >= STREET_RAISE_CAP;
+  // Also locked when the player can only call: a short all-in after they acted
+  // didn't re-open the betting, or their stack doesn't cover more than the call.
+  const isRaiseLocked = raiseLocked || streetRaiseCount >= STREET_RAISE_CAP || heroCallOnly || playerChips <= toCall;
+  // The smallest legal raise: the current bet plus the last full raise (one big blind
+  // when nobody has raised), capped at the player's stack.
+  const minRaiseTo = Math.min(tableBet + Math.max(streetLastRaise, bigBlind), playerChips + playerStreetBet);
 
   useEffect(() => {
     if (!botRevealStep) return;
@@ -365,21 +380,24 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setPreActionTableBet(0);
 
     if (pendingAction === 'fold') {
-      handleAction('fold');
+      // Nobody bet after all: a queued fold checks instead of throwing away a free card.
+      handleAction(newToCall === 0 ? 'check' : 'fold');
     } else if (pendingAction === 'checkCall') {
       // Cancel if: was check but someone bet, or was call but amount increased.
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
       if (valid) handleAction('call');
     } else if (pendingAction === 'raise') {
-      // Always open raise menu — shows current state so player can confirm or adjust.
-      setShowRaiseMenu(true);
+      // Open the raise menu to confirm or adjust — unless raising isn't allowed now
+      // (raise cap, a short all-in, or a stack that only covers the call).
+      if (!isRaiseLocked) setShowRaiseMenu(true);
     }
   }, [botActing, preAction]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Let the bots act in seat order from startSeat until the action reaches the
   // player or the round closes (src/engine/bettingRound.js). Records each bot action
   // in the hand history in the order it happened.
-  const walkBots = ({ street, board, bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, pot: potNow, heroCanAct, respondingToPlayerRaise = false }) => {
+  const walkBots = ({ street, board, bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, pot: potNow, heroCanAct, respondingToPlayerRaise = false,
+                     lastRaise = roundRef.current.lastRaise, callOnly = roundRef.current.callOnly }) => {
     const brainTable = {
       bots: walkFrom,
       player: {
@@ -390,9 +408,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     };
     const r = runBotTurns({
       bots: walkFrom, startSeat, pending, tableBet: tb, raiseCount, raiseCap: STREET_RAISE_CAP,
-      heroCanAct, pot: potNow, decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable, bigBlind }),
+      heroCanAct, pot: potNow, lastRaise, callOnly,
+      decide: makeBotDecider(street, board, { respondingToPlayerRaise, brainTable, bigBlind }),
     });
-    roundRef.current = { pending: r.pending, raiseCount: r.raiseCount };
+    roundRef.current = { pending: r.pending, raiseCount: r.raiseCount, lastRaise: r.lastRaise, callOnly: r.callOnly };
+    setStreetLastRaise(r.lastRaise);
+    setHeroCallOnly(r.callOnly.has(0));
     try {
       r.events.forEach(e => recordAction(handRecordRef.current, { actor: String(r.bots[e.botIdx].id), action: e.action, amount: e.amount, street }));
     } catch {}
@@ -445,6 +466,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setPlayerStreetBet(0);
     setPlayerChips(newPlayerChips);
     setPhase(nextStreet);
+    // A new street: nothing locks the player's raise, and a move queued on the
+    // street before doesn't carry over.
+    setRaiseLocked(false);
+    setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
 
     // Postflop the first live seat left of the button opens (BB heads-up). Bots
     // before the player act now; the rest act after the player.
@@ -453,6 +478,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       startSeat: firstToActSeat(nextStreet, currentDealerIdxRef.current, numSeats),
       pending: openingPending(newPlayerChips, heroFoldedRef.current, resetBots),
       tableBet: 0, raiseCount: 0, pot: newPot, heroCanAct: newPlayerChips > 0 && !heroFoldedRef.current,
+      lastRaise: bigBlind, callOnly: new Set(),
     });
     setStreetRaiseCount(r.raiseCount);
     const active = r.bots.filter(b => !b.folded);
@@ -506,7 +532,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     // Rotate dealer button among [player=0, bot0=1, bot1=2, ...].
     // In HU (2 seats) the dealer is also SB (standard HU rules).
     const numSeats  = botsForHand.length + 1;
-    const dealerIdx = dealerIdxRef.current % numSeats;
+    const seatIds   = ['player', ...botsForHand.map(b => String(b.id))];
+    const dealerIdx = lastSeatsRef.current
+      ? nextDealerSeat(lastSeatsRef.current.ids, lastSeatsRef.current.dealer, seatIds)
+      : dealerIdxRef.current % numSeats;
+    lastSeatsRef.current = { ids: seatIds, dealer: dealerIdx };
     dealerIdxRef.current++;
 
     // SB is left of dealer; in HU dealer IS the SB.
@@ -590,6 +620,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       startSeat: firstToActSeat('preflop', dealerIdx, numSeats),
       pending: openingPending(newPlayerChips, false, freshBots),
       tableBet: actualMaxBlind, raiseCount: 0, pot: startPot, heroCanAct: newPlayerChips > 0,
+      lastRaise: bigBlind, callOnly: new Set(),
     });
     const { bots: finalBots, tableBet: tBet, potAdded } = preflop;
     const activePre = finalBots.filter(b => !b.folded);
@@ -656,6 +687,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     let message, sub, won;
     let heroWinHand = null; // set when the player wins the pot at showdown
     const startChips = handStartChipsRef.current;
+    // Stand Up (or anything else that moves on) during the hand-end animation bumps
+    // handGenRef: the timers below must not then commit this hand's result.
+    const gen = handGenRef.current;
     setHandEnding(true);
     // Cancel any in-flight bet animations when the hand ends.
     if (playerFolded) setPlayerBetAnim(null);
@@ -732,8 +766,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         }
         const lost     = startChips - newPlayerChips;
         const handName = evaluateBestHand([...bestBot.holeCards, ...board])?.name || '';
-        message = `${bestBot.name} wins! −${fmt(lost)}`;
-        sub = handName ? `${bestBot.name} had ${handName}` : '';
+        if (playerNet > 0) {
+          // A short all-in bot won the main pot, but the player won the bigger side
+          // pot (this read "Alex wins! −$-40,000" before).
+          const mine = evaluateBestHand([...pCards, ...board])?.name || '';
+          message = `You win the side pot! +${fmt(playerNet)}`;
+          sub = `${bestBot.name} won the main pot${handName ? ` with ${handName}` : ''}${mine ? ` · you had ${mine}` : ''}`;
+        } else if (playerNet === 0) {
+          message = `${bestBot.name} wins the main pot. You broke even`;
+          sub = handName ? `${bestBot.name} had ${handName}` : '';
+        } else {
+          message = `${bestBot.name} wins! −${fmt(lost)}`;
+          sub = handName ? `${bestBot.name} had ${handName}` : '';
+        }
       }
     }
 
@@ -762,7 +807,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const showWinAnim   = finalPot > 0;
     const winningBotIds = finalBots.filter(b => !b.folded && (winnings[b.id] ?? 0) > 0).map(b => b.id);
 
+    endingChipsRef.current = newPlayerChips;
     const commitResult = () => {
+      if (gen !== handGenRef.current) return;
+      endingChipsRef.current = null;
       saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
@@ -811,6 +859,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       const bigWin = heroWinHand != null && (winnings['player'] ?? 0) > 0 && slowWinMoment();
       if (bigWin) setWinBanner({ handName: heroWinHand, amount: newPlayerChips - startChips });
       setTimeout(() => {
+        if (gen !== handGenRef.current) return;
         let chipId = Date.now() * 10;
         const anims = [];
         if ((winnings['player'] ?? 0) > 0)
@@ -866,6 +915,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setPreActionTableBet(0);
     reserveChipsRef.current = 0;
     dealerIdxRef.current    = 0;
+    lastSeatsRef.current    = null;
     handGenRef.current += 1;
     heroFoldedRef.current = false;
     setWatching(false);
@@ -875,10 +925,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   };
 
   const handleLeave = () => {
-    saveBotChips(reserveChipsRef.current + playerChips, 'table');
+    // Leaving while a finished hand's pot is still moving: bank what the hand paid out.
+    const tableChips = handEnding && endingChipsRef.current != null ? endingChipsRef.current : playerChips;
+    endingChipsRef.current = null;
+    saveBotChips(reserveChipsRef.current + tableChips, 'table');
     const sess = sessionRef.current;
     if (sess && sess.hands > 0) {
-      setLastSession({ ...sess, net: playerChips - sess.startStack, bots: bots.length });
+      setLastSession({ ...sess, net: tableChips - sess.startStack, bots: bots.length });
     }
     sessionRef.current = null;
     returnToSetup();
@@ -889,6 +942,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const handleAction = (action) => {
     // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
     if (phase === 'result' || botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
+    // A queued "check/call" with nothing to call is a check (it was recorded as nothing).
+    if (action === 'call' && toCall === 0) action = 'check';
     const streetIdx = STREETS.indexOf(phase);
     let newPlayerChips = playerChips;
     let newPot         = pot;
@@ -952,27 +1007,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         recordAction(handRecordRef.current, { actor: 'player', action: 'call', amount: actual, street: phase, grade: _grade });
       } catch {}
 
-      // BUG B FIX: when player calls all-in for less than the current bet, only refund
-      // the uncontested excess — the portion above the second-highest participant's
-      // investment that no other active player can match. Bots in valid side pots
-      // against each other must NOT be collapsed to the player's level.
-      if (actual < toCall) {
-        const effectiveBet = playerStreetBet + actual;
-        // contestCeiling = the second-highest bet this street, folded bots included
-        // (their chips stay in the pot, so a live bot's bet up to that level is matched).
-        // Anything above this ceiling has no counterpart and is uncontested.
-        const allBets = [effectiveBet, ...bots.map(b => b.streetBet || 0)].sort((a, b) => b - a);
-        const contestCeiling = allBets.length >= 2 ? allBets[1] : allBets[0];
-        currentBots = bots.map(bot => {
-          if (bot.folded) return bot;
-          const refund = Math.max(0, bot.streetBet - contestCeiling);
-          if (refund > 0) {
-            newPot -= refund;
-            return { ...bot, chips: bot.chips + refund, streetBet: bot.streetBet - refund };
-          }
-          return bot;
-        });
-      }
+      // A short all-in call refunds nothing yet: bots seated after the player may
+      // still call the full bet. Whatever stays uncalled once the round closes goes
+      // back below (refundUncalled), and the side pots settle the rest.
     }
 
     if (action === 'check') {
@@ -1015,12 +1052,22 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
     const isLast      = streetIdx === STREETS.length - 1;
     const activeAfter = r.bots.filter(b => !b.folded);
+    // The round is over: the part of the top bet nobody matched (e.g. above a
+    // short all-in call) goes back to the bot that bet it.
+    let closedBots = r.bots;
+    let refunded   = 0;
+    const uncalled = uncalledTopBet([newPlayerStreetBet, ...r.bots.map(b => b.streetBet || 0)]);
+    if (uncalled && uncalled.seat > 0 && !r.bots[uncalled.seat - 1].folded) {
+      refunded = uncalled.amount;
+      closedBots = r.bots.map((b, i) => i === uncalled.seat - 1
+        ? { ...b, chips: b.chips + refunded, streetBet: (b.streetBet || 0) - refunded } : b);
+    }
     animateEvents(currentBots, r.events, () => {
-      const potNow = newPot + r.potAdded;
+      const potNow = newPot + r.potAdded - refunded;
       if (isLast || activeAfter.length === 0) {
-        doEndHand(false, potNow, newPlayerChips, r.bots, fullBoard, playerHoleCards, newPlayerStreetBet);
+        doEndHand(false, potNow, newPlayerChips, closedBots, fullBoard, playerHoleCards, newPlayerStreetBet);
       } else {
-        advanceToStreet(streetIdx + 1, potNow, newPlayerChips, r.bots, fullBoard, newPlayerStreetBet);
+        advanceToStreet(streetIdx + 1, potNow, newPlayerChips, closedBots, fullBoard, newPlayerStreetBet);
       }
     });
   };
@@ -1028,6 +1075,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const handleRaise = (raiseTotal) => {
     // BUG E FIX: heroFolding guard (consistent with handleAction).
     if (botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
+    // A "raise" that doesn't go above the current bet (a stack that only covers the
+    // call) is a call: it must not re-open the betting.
+    if (raiseTotal <= tableBet) { setShowRaiseMenu(false); handleAction('call'); return; }
     setPlayerActedThisStreet(true);
     const board = getBoardAtStreet(fullBoard, phase);
     const extra = raiseTotal - playerStreetBet;
@@ -1049,12 +1099,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     // The raise re-opens the action for every live bot with chips. Walk the seats
     // from the one after the player; a bot re-raise puts the player back in
     // pending, and the walk stops there for the player's answer.
-    const pending = new Set();
-    bots.forEach((b, i) => { if (!b.folded && b.chips > 0) pending.add(i + 1); });
+    // A full raise re-opens every bot; a short all-in only asks them to call the
+    // extra, and bots that already acted can't raise again (afterHeroRaise).
+    const liveSeats = [];
+    bots.forEach((b, i) => { if (!b.folded && b.chips > 0) liveSeats.push(i + 1); });
+    const reopened = afterHeroRaise({
+      raiseTo: raiseTotal, tableBet, lastRaise: Math.max(roundRef.current.lastRaise || 0, bigBlind),
+      pending: roundRef.current.pending, liveSeats, callOnly: roundRef.current.callOnly,
+    });
     const r = walkBots({
-      street: phase, board, bots, startSeat: 1, pending, tableBet: raiseTotal,
+      street: phase, board, bots, startSeat: 1, pending: reopened.pending, tableBet: raiseTotal,
       raiseCount: roundRef.current.raiseCount + 1, pot: runningPot,
       heroCanAct: finalPlayerChips > 0, respondingToPlayerRaise: true,
+      lastRaise: reopened.lastRaise, callOnly: reopened.callOnly,
     });
     const updatedBots       = r.bots;
     const effectiveTableBet = r.tableBet;
@@ -1679,6 +1736,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                   onRaise={handleRaise}
                   onCancel={() => setShowRaiseMenu(false)}
                   bigBlind={bigBlind}
+                  minRaiseTotal={minRaiseTo}
                 />
               )}
               <ActionButtons

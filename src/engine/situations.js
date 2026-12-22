@@ -114,7 +114,7 @@ export const SITUATIONS = [
             miss: { call: 'Calling out of position this short wastes your hand: shove and make them decide.', fold: 'Folding a strong ace this short is a big mistake.' } },
           { hero: '55', best: ['raise'], ok: ['call'], size: { allIn: true }, why: 'A small pair is a re-shove at 15 big blinds: it’s ahead of most of a min-raising range, and folds win a pot that’s a fifth of your stack.',
             miss: { fold: 'A pocket pair this short is too strong to fold to a min-raise.' } },
-          { hero: 'T4s', best: ['call'], ok: ['fold'], why: 'You pay 1 to win 4, so you need only 20%. A suited hand gets there, but it’s too weak to shove.',
+          { hero: 'T4s', best: ['call'], ok: ['fold'], why: 'You pay 1 to win 3, so you need only 25%. A suited hand gets there, but it’s too weak to shove.',
             miss: { raise: 'Shoving ten-four gets called by every hand that beats it.' } },
           { hero: '[78]3o', best: ['fold'], ok: ['call'], why: 'Even at a good price, unconnected low offsuit cards miss too often. Short-stacked, every chip you waste matters more.',
             miss: { raise: 'A shove with trash gets called by better hands.' }, cost: 0.6 },
@@ -459,6 +459,11 @@ export const STACK_FILTERS = [
   { id: 'short', label: 'Short ≤ 25 BB', test: bb => bb <= 25 },
   { id: 'deep',  label: 'Deep 100+ BB',  test: bb => bb >= 100 },
 ];
+// Saved Trainer prefs can hold a group or stack filter id from an older version:
+// an id that isn't known means the default ('mix', 'any').
+export const knownGroup = g => (SITUATION_GROUPS.some(x => x.id === g) ? g : 'mix');
+export const knownStack = st => (STACK_FILTERS.some(x => x.id === st) ? st : 'any');
+
 const depthFits = (d, stack) => !STACK_FILTERS.find(f => f.id === stack)?.test || STACK_FILTERS.find(f => f.id === stack).test(d.effBB);
 
 // 'Short stack' / 'Mid stack' / 'Deep' / 'Very deep' for a depth in big blinds.
@@ -487,7 +492,8 @@ export const SITUATION_BY_ID = Object.fromEntries(SITUATIONS.map(s => [s.id, s])
 
 // The templates in a group, keeping only those with a depth that fits `stack`.
 export function situationsInGroup(group, stack = 'any') {
-  const inGroup = group && group !== 'mix' ? SITUATIONS.filter(s => s.group === group) : SITUATIONS;
+  const g = knownGroup(group);
+  const inGroup = g !== 'mix' ? SITUATIONS.filter(s => s.group === g) : SITUATIONS;
   return inGroup.filter(s => s.depths.some(d => depthFits(d, stack)));
 }
 

@@ -22,14 +22,29 @@ export const CHIP_PACKAGES = BOT_LEVELS.slice(0, 3).map((level, i) => ({
   waitMs: WAITS[i],
 }));
 
+// A claim saved while the device clock ran ahead is in the future. Each one
+// counts as made now (save the result), so a wrong clock never locks a package
+// for the clock error on top of its wait. Returns the same object when nothing
+// was in the future.
+export function settleClaims(claims, now) {
+  if (!claims || typeof claims !== 'object') return {};
+  let changed = false;
+  const out = {};
+  for (const [id, t] of Object.entries(claims)) {
+    if (Number.isFinite(t) && t > now) { out[id] = now; changed = true; } else out[id] = t;
+  }
+  return changed ? out : claims;
+}
+
 // When a package can be claimed again (0 = now). claims: { [packageId]: timestamp }.
-export function nextClaimAt(pkg, claims = {}) {
-  const last = claims[pkg.id];
-  return Number.isFinite(last) ? last + pkg.waitMs : 0;
+// A future claim time shows as a wait from now (see settleClaims).
+export function nextClaimAt(pkg, claims = {}, now = Date.now()) {
+  const last = claims?.[pkg.id];
+  return Number.isFinite(last) ? Math.min(last, now) + pkg.waitMs : 0;
 }
 
 export function canClaim(pkg, claims, now) {
-  return now >= nextClaimAt(pkg, claims);
+  return now >= nextClaimAt(pkg, claims, now);
 }
 
 // Claim a package: the new bank and claims, or null while it's still waiting.

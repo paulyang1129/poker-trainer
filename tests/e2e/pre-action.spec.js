@@ -424,14 +424,27 @@ test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios 
       continue;
     }
 
-    await waitForResult(page, 15_000);
-    const res     = await gs(page);
+    // The queued Fold either folds (a bet came) or, when nobody bet, checks instead of
+    // throwing away a free hand (Dec 22 fix): then it's the player's turn again later
+    // in the hand, with nothing queued. Wait for whichever comes first.
+    await waitFor(page, () => {
+      const s = window.__POKER_STATE__;
+      return s && (s.result !== null || (!s.botActing && !s.preAction && s.toCall === 0
+        && ['preflop', 'flop', 'turn', 'river'].includes(s.phase) && !s.heroFolding && !s.handEnding));
+    }, 15_000);
     const preGone = (await getPreAction(page)) === null;
     const stripGone = !(await page.locator('[data-testid="pre-action-buttons"]').isVisible());
+    const checkedInstead = (await gs(page)).result === null;
+    if (checkedInstead) {
+      // Finish the hand by hand so the next iteration starts clean.
+      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
+        .click({ timeout: 5_000 }).catch(() => {});
+      await waitForResult(page, 15_000);
+    }
 
-    results.push({ i: i + 1, queued, preGone, stripGone });
+    results.push({ i: i + 1, queued, preGone, stripGone, checkedInstead });
     const ok = queued && preGone && stripGone;
-    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: queued=${queued} cleared=${preGone} noStrip=${stripGone}`);
+    console.log(`  ${ok ? '✓' : '✗'} iter ${i + 1}: queued=${queued} cleared=${preGone} noStrip=${stripGone}${checkedInstead ? ' (no bet came: checked)' : ''}`);
 
     expect(preGone,   `iter ${i + 1}: preAction cleared after fold`).toBe(true);
     expect(stripGone, `iter ${i + 1}: no ghost strip`).toBe(true);

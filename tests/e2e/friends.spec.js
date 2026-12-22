@@ -123,9 +123,11 @@ test('FR-03 a wrong code says so; leaving the table frees the seat', async ({ pa
   await expect(sam.getByTestId('friends-lobby')).toBeVisible();
   await expect(page.getByTestId('friends-sit-1')).toHaveCount(0);
   await expect(page.getByTestId('friends-seat-1')).toHaveCount(0);
-  // Closing the table tells the guests.
+  // Closing the table tells the guests. With someone else seated, the host confirms first.
   await joinTable(sam, code, 'Sam', 2);
   await page.getByTestId('friends-leave').click();
+  await expect(page.getByTestId('leave-confirm')).toContainText('Close this table?');
+  await page.getByTestId('leave-confirm-yes').click();
   await expect(sam.getByTestId('friends-closed')).toContainText('The host closed the table.');
 });
 

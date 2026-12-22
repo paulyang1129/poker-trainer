@@ -18,12 +18,39 @@ const defaults = () => ({
   recentHands: [], // last 20, { ts, total, correct }
 });
 
+// A count from saved data: a finite number of at least 0, else 0.
+const count = v => (Number.isFinite(v) && v >= 0 ? v : 0);
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// Saved stats can be from an older version or damaged (null fields, wrong types).
+// Each field that doesn't have the right shape falls back to its default, so the
+// stats panel and recordHand never meet a null.
+export function normalizeStats(p) {
+  const d = defaults();
+  if (!isObj(p)) return d;
+  const byStreet = {};
+  for (const street of Object.keys(d.byStreet)) {
+    const b = isObj(p.byStreet) ? p.byStreet[street] : null;
+    byStreet[street] = isObj(b) ? { correct: count(b.correct), total: count(b.total) } : d.byStreet[street];
+  }
+  const recentHands = Array.isArray(p.recentHands)
+    ? p.recentHands.filter(h => isObj(h) && Number.isFinite(h.total) && Number.isFinite(h.correct)).slice(0, 20)
+    : d.recentHands;
+  return {
+    ...d, ...p,
+    totalHands: count(p.totalHands),
+    correctDecisions: count(p.correctDecisions),
+    totalDecisions: count(p.totalDecisions),
+    byStreet,
+    recentHands,
+  };
+}
+
 export function loadStats() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return defaults();
-    const p = JSON.parse(raw);
-    return { ...defaults(), ...p, byStreet: { ...defaults().byStreet, ...p.byStreet } };
+    return normalizeStats(JSON.parse(raw));
   } catch {
     return defaults();
   }
@@ -35,10 +62,11 @@ export function recordHand(decisions) {
 
   decisions.forEach(d => {
     stats.totalDecisions += 1;
-    stats.byStreet[d.street].total += 1;
+    const st = stats.byStreet[d.street];
+    if (st) st.total += 1;
     if (d.isCorrect) {
       stats.correctDecisions += 1;
-      stats.byStreet[d.street].correct += 1;
+      if (st) st.correct += 1;
     }
   });
 
@@ -86,7 +114,10 @@ export function saveBotChips(player, source = 'other') {
 const SHOP_KEY = 'poker-trainer-chip-shop';
 
 export function loadShopClaims() {
-  try { return JSON.parse(localStorage.getItem(SHOP_KEY))?.claims || {}; } catch { return {}; }
+  try {
+    const claims = JSON.parse(localStorage.getItem(SHOP_KEY))?.claims;
+    return isObj(claims) ? claims : {};
+  } catch { return {}; }
 }
 
 export function saveShopClaims(claims) {
@@ -148,7 +179,14 @@ export function saveTabPref(key, value) {
 const DRILL_KEY = 'poker-trainer-situations';
 
 export function loadDrillStats() {
-  try { return JSON.parse(localStorage.getItem(DRILL_KEY)) || {}; } catch { return {}; }
+  try {
+    const all = JSON.parse(localStorage.getItem(DRILL_KEY));
+    if (!isObj(all)) return {};
+    // Keep only entries with the { played, correct } shape.
+    return Object.fromEntries(Object.entries(all)
+      .filter(([, s]) => isObj(s))
+      .map(([id, s]) => [id, { played: count(s.played), correct: count(s.correct) }]));
+  } catch { return {}; }
 }
 
 export function recordDrill(id, correct) {
