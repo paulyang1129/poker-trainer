@@ -9,6 +9,7 @@ export function installSampler() {
   const firstSeen = new Map();   // pile element -> time first seen
   const ghostLast = new Map();   // sweep ghost -> { age, dist, text }
   const takeoffChecked = new WeakSet();
+  const flightTracks = new Map(); // pot flight -> [{ x, y, t }] of its chips' centre, frame by frame
   let lastPot = null;            // the pot pile's chips, last frame it showed
   const streak = new Map();
   let seen = new Set();
@@ -98,6 +99,14 @@ export function installSampler() {
           const d = Math.hypot(r.left + r.width / 2 - (tr.left + tr.width / 2), r.top + r.height / 2 - potY);
           ghostLast.set(p.stack, { age: p.age, dist: d, text: p.text });
         }
+        if (p.kind === 'pot-flight') {
+          const b = chipBox(p.stack);
+          if (b) {
+            const tr = flightTracks.get(p.stack) ?? [];
+            tr.push({ x: b.cx, y: b.cy, t: now, text: p.text });
+            flightTracks.set(p.stack, tr);
+          }
+        }
         if (p.kind === 'pot-flight' && !takeoffChecked.has(p.stack)) {
           takeoffChecked.add(p.stack);
           const b = chipBox(p.stack);
@@ -114,6 +123,27 @@ export function installSampler() {
       }
       const pot = piles.find(p => p.kind === 'pot');
       if (pot) { const b = chipBox(pot.stack); if (b) lastPot = { ...b, at: now }; }
+      // The pot's flight to the winner is one unbroken glide: in the middle of its
+      // path it never slows to a near stop (it used to stop halfway, in front of the
+      // winner, then set off again). Judged on the whole track once the flight is gone.
+      for (const [el, tr] of [...flightTracks]) {
+        if (el.isConnected) continue;
+        flightTracks.delete(el);
+        if (tr.length < 8) continue;
+        const a = tr[0], z = tr[tr.length - 1];
+        const total = Math.hypot(z.x - a.x, z.y - a.y);
+        if (total < 40 || z.t <= a.t) continue;
+        const avg = total / (z.t - a.t); // px per ms
+        let slow = 0;
+        for (let i = 1; i < tr.length; i++) {
+          const dt = tr[i].t - tr[i - 1].t;
+          if (dt <= 0) continue;
+          const prog = Math.hypot(tr[i].x - a.x, tr[i].y - a.y) / total;
+          const ratio = Math.hypot(tr[i].x - tr[i - 1].x, tr[i].y - tr[i - 1].y) / dt / avg;
+          if (prog > 0.2 && prog < 0.8 && ratio < 0.4) slow++; else slow = 0;
+          if (slow >= 2) { report('the pot stops on its way to the winner', `${Math.round(prog * 100)}% of the way`, now, state); break; }
+        }
+      }
       for (const [el, l] of [...ghostLast]) {
         if (el.isConnected) continue;
         ghostLast.delete(el);
