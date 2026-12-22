@@ -23,6 +23,14 @@
  * turn, like for anyone who runs out of time. Losing the connection or running
  * out of time sits a player out (sittingOut): they aren't dealt in again until
  * they tap "I'm back" (comeBack), even if they reconnect.
+ * The host has a few admin powers (host-only messages in friendSession.js):
+ * give or take chips (adjustChips), sit a player out, remove a player from
+ * the table for good (kickPlayer: they can't sit down again at this table),
+ * and change the blinds and starting stack (changeSettings). Chip changes and
+ * new settings never touch a hand that's being played: for a player in the
+ * hand the change waits until it ends (state.pendingChips), and new blinds
+ * start with the next deal (state.nextSettings). Everyone sees every change
+ * (state.lastAdjust / state.lastSettings).
  * A bot seat (bot: true) is filled by the host; the host's browser makes its
  * decisions (botBrain/friendBots.js). Bots are never away, take a fresh stack
  * when they bust, and a hand only deals while at least one person is in it.
@@ -122,6 +130,7 @@ export function sitDown(state, seatIdx, { playerId, name, avatar, buyIn }) {
   if (!playerId) throw new TableError('Missing player.');
   if (seatIdx < 0 || seatIdx >= state.seats.length) throw new TableError('No such seat.');
   if (state.seats[seatIdx]) throw new TableError('That seat is taken.');
+  if (isBanned(state, playerId)) throw new TableError(REMOVED_MSG);
   if (seatOf(state, playerId) >= 0) throw new TableError('You already have a seat.');
   const banked = state.banked?.[playerId];
   const chips = banked ?? checkBuyIn(state, buyIn);
@@ -242,6 +251,112 @@ export function rebuy(state, playerId, amount) {
   return next;
 }
 
+// ── Host powers ───────────────────────────────────────────────────────────────
+// Only the host's own screen can send these (HostSession.hostDo); a guest's
+// message with the same name is ignored.
+
+export const REMOVED_MSG = 'The host removed you from this table.';
+export const isBanned = (state, playerId) => !!state.banned?.[playerId];
+
+// Still in the hand being played (a folded player's stack is out of play already).
+const inLiveHand = (state, seat) => handInProgress(state) && !!state.hand.players[seat] && !state.hand.players[seat].folded;
+
+// Change one seat's stack by `delta` (whole chips, + to give, − to take), never
+// below 0 or above FRIEND_MAX_STACK. Returns the change actually made.
+function changeStack(state, seat, delta, later = false) {
+  const s = state.seats[seat];
+  const before = s.chips;
+  s.chips = Math.min(FRIEND_MAX_STACK, Math.max(0, before + delta));
+  const amount = s.chips - before;
+  if (amount) state.lastAdjust = { seq: (state.lastAdjust?.seq || 0) + 1, seat, amount, later };
+  return amount;
+}
+
+/**
+ * The host gives (delta > 0) or takes (delta < 0) chips from the player in
+ * `seatIdx`. Someone who isn't in the hand being played (or has folded) gets
+ * the change now; for a player still in it, it waits until the hand is over (their chips are part
+ * of the bets until then), and state.lastAdjust.later says so.
+ */
+export function adjustChips(state, seatIdx, delta) {
+  const s = state.seats[seatIdx];
+  if (!s) throw new TableError('Nobody is in that seat.');
+  const d = Math.trunc(Number(delta));
+  if (!Number.isFinite(d) || d === 0) throw new TableError('Pick an amount.');
+  const next = clone(state);
+  if (inLiveHand(state, seatIdx)) {
+    const pending = { ...(next.pendingChips || {}) };
+    const total = (pending[s.playerId] || 0) + d;
+    if (total) pending[s.playerId] = total; else delete pending[s.playerId];
+    next.pendingChips = pending;
+    next.lastAdjust = { seq: (state.lastAdjust?.seq || 0) + 1, seat: seatIdx, amount: d, later: true };
+    return next;
+  }
+  if (d < 0 && -d > s.chips) throw new TableError(`${s.name} only has ${fmtChips(s.chips)} chips.`);
+  if (d > 0 && s.chips >= FRIEND_MAX_STACK) throw new TableError(`${s.name} already has the most chips a stack can hold.`);
+  changeStack(next, seatIdx, d);
+  return next;
+}
+
+// At the end of a hand, chip changes the host made during it land.
+function applyPendingChips(state) {
+  const pending = state.pendingChips;
+  if (!pending || !Object.keys(pending).length) return state;
+  delete state.pendingChips;
+  Object.entries(pending).forEach(([playerId, d]) => {
+    const seat = seatOf(state, playerId);
+    if (seat >= 0) changeStack(state, seat, d);
+  });
+  return state;
+}
+
+// The host sits a player out of the next hands (a hand they're in plays on).
+// They're dealt in again once they tap "I'm back".
+export function hostSitOut(state, seatIdx) {
+  const s = state.seats[seatIdx];
+  if (!s) throw new TableError('Nobody is in that seat.');
+  if (s.bot) throw new TableError('Bots don’t sit out. Remove the bot instead.');
+  return sitOut(state, s.playerId);
+}
+
+// The host removes a person from the table: they fold now if they're in a
+// hand, their seat frees up, and they can't sit down at this table again.
+export function kickPlayer(state, seatIdx) {
+  const s = state.seats[seatIdx];
+  if (!s) throw new TableError('Nobody is in that seat.');
+  if (s.bot) return removeBot(state, seatIdx);
+  const next = standUp(state, s.playerId);
+  next.banned = { ...(next.banned || {}), [s.playerId]: true };
+  if (next.pendingChips) delete next.pendingChips[s.playerId];
+  return next;
+}
+
+/**
+ * The host changes the big blind (small blind = half of it) and/or the starting
+ * stack. The stack must be at least FRIEND_MIN_STACK_BB big blinds. With no hand
+ * being played it applies now, otherwise from the next deal (state.nextSettings).
+ * The starting stack is also the most anyone can buy back in for, and what a
+ * new player or a busted bot gets.
+ */
+export function changeSettings(state, { bigBlind, startingStack } = {}) {
+  const cur = { ...state.settings, ...(state.nextSettings || {}) };
+  const bb = bigBlind == null ? cur.bigBlind : Math.floor(Number(bigBlind));
+  const stack = startingStack == null ? cur.startingStack : Math.floor(Number(startingStack));
+  if (!Number.isFinite(bb) || bb < 2) throw new TableError('The big blind must be at least 2.');
+  if (!Number.isFinite(stack) || stack <= 0) throw new TableError('Pick a starting stack.');
+  if (stack > FRIEND_MAX_STACK) throw new TableError(`The largest stack is ${fmtChips(FRIEND_MAX_STACK)}.`);
+  if (stack < FRIEND_MIN_STACK_BB * bb) {
+    throw new TableError(`The starting stack must be at least ${FRIEND_MIN_STACK_BB} big blinds (${fmtChips(FRIEND_MIN_STACK_BB * bb)}).`);
+  }
+  const settings = { bigBlind: bb, smallBlind: Math.floor(bb / 2), startingStack: stack };
+  const next = clone(state);
+  const later = handInProgress(state);
+  if (later) next.nextSettings = settings;
+  else { next.settings = { ...next.settings, ...settings }; delete next.nextSettings; }
+  next.lastSettings = { seq: (state.lastSettings?.seq || 0) + 1, ...settings, later };
+  return next;
+}
+
 // Dealt into the next hand: seated, has chips, connected, not sitting out and
 // not on the way out. A busted bot counts: it takes a fresh stack when the hand
 // is dealt.
@@ -260,6 +375,8 @@ export function canStartHand(state) {
 export function startHand(state, rng = Math.random) {
   if (!canStartHand(state)) throw new TableError('Need two players with chips to deal.');
   const next = clone(state);
+  // New blinds or starting stack the host picked during the last hand start now.
+  if (next.nextSettings) { next.settings = { ...next.settings, ...next.nextSettings }; delete next.nextSettings; }
   // Seats that were leaving go now, busted bots take a fresh stack, then
   // everyone with chips is dealt in.
   next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
@@ -480,7 +597,7 @@ function awardUncontested(state, winner) {
   state.seats[winner].chips += h.pot;
   h.toAct = -1;
   h.result = { winners: [{ seat: winner, amount: h.pot, handName: null }], returned: [], shown: {}, showdown: false };
-  return state;
+  return applyPendingChips(state);
 }
 
 function showdown(state) {
@@ -520,7 +637,7 @@ function showdown(state) {
   });
   h.toAct = -1;
   h.result = { winners, returned, shown, showdown: true };
-  return state;
+  return applyPendingChips(state);
 }
 
 // ── What each player may see ─────────────────────────────────────────────────
@@ -534,7 +651,11 @@ export function viewFor(state, playerId) {
   const h = state.hand;
   const view = {
     settings: state.settings,
-    seats: state.seats.map(s => s && { name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot }),
+    seats: state.seats.map(s => s && {
+      name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot,
+      // A chip change from the host that lands when the hand ends.
+      pendingChips: state.pendingChips?.[s.playerId] || 0,
+    }),
     dealer: state.dealer,
     handNum: state.handNum,
     mySeat,
@@ -542,6 +663,9 @@ export function viewFor(state, playerId) {
     lastRebuy: state.lastRebuy || null,
     // Chips this viewer left the table with, if any: they come back on sitting down.
     myBanked: playerId && state.banked && playerId in state.banked ? state.banked[playerId] : null,
+    lastAdjust: state.lastAdjust || null,
+    lastSettings: state.lastSettings || null,
+    nextSettings: state.nextSettings || null,
     hand: null,
     legal: null,
   };

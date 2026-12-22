@@ -227,5 +227,38 @@ await test('closing the table tells every guest', async () => {
   assert.equal(seen.b.at(-1).closed, 'The host closed the table.');
 });
 
+await test('host powers: only the host can use them; a removed player is sent away for good', async () => {
+  const { host, a, b, seen, last } = await setup();
+  // A guest sending host messages changes nothing.
+  a.send({ t: 'adjustChips', seat: 2, delta: 50_000 }); a.send({ t: 'kick', seat: 4 }); a.send({ t: 'settings', bigBlind: 2 });
+  await tick();
+  assert.equal(last('host').v.seats[2].chips, 10_000);
+  assert.ok(last('host').v.seats[4]);
+  assert.equal(last('host').v.settings.bigBlind, 100);
+  // The host gives A chips; B sees it happen.
+  host.hostDo({ t: 'adjustChips', seat: 2, delta: 5_000 }); await tick();
+  assert.equal(last('b').v.seats[2].chips, 15_000);
+  assert.equal(last('b').v.lastAdjust.amount, 5_000);
+  host.hostDo({ t: 'settings', bigBlind: 200, startingStack: 20_000 }); await tick();
+  assert.equal(last('a').v.settings.bigBlind, 200);
+  // The host can't remove themselves.
+  const errs = [];
+  host.onError = (m) => errs.push(m);
+  host.hostDo({ t: 'kick', seat: 0 });
+  assert.equal(errs.length, 1);
+  // Remove B: B's screen closes with a note, the seat frees, and B can't come back.
+  host.hostDo({ t: 'kick', seat: 4 }); await tick(300);
+  assert.equal(seen.b.at(-1).closed, 'The host removed you from this table.');
+  assert.equal(last('host').v.seats[4], null);
+  const again = new GuestSession({
+    transport: host.transport, code: host.code, me: { playerId: 'B', name: 'B', avatar: 'owl' },
+    onView: (v) => seen.b.push({ v }), onClosed: (msg) => seen.b.push({ closed: msg }),
+  });
+  await again.start(); await tick(300);
+  assert.equal(seen.b.at(-1).closed, 'The host removed you from this table.');
+  assert.equal(last('host').v.seats.filter(Boolean).length, 2);
+  host.stop();
+});
+
 console.log(`\nfriend-session: ${passed} passed`);
 process.exit(0);

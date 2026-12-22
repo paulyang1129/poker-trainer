@@ -10,13 +10,18 @@
  * brains and the table's reads live here, so the host's browser decides for
  * them (engine/botBrain/friendBots.js) after a short, human-looking pause.
  *
+ * Host powers, also only through hostDo: { t: 'adjustChips', seat, delta }
+ * (give + / take −), { t: 'hostSitOut', seat }, { t: 'kick', seat } (the
+ * player's connection gets { t: 'closed', msg } and they can't sit at this
+ * table again) and { t: 'settings', bigBlind?, startingStack? }.
+ *
  * GuestSession lives in a friend's browser. It sends "sit", "act", "leave" and
  * "rebuy" requests and shows whatever view the host sends back.
  *
  * Messages (all plain JSON):
  *   guest → host  { t: 'hello', playerId, name, avatar }
  *                 { t: 'sit', seat, buyIn? } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
- *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed' }
+ *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed', msg? }
  * meta: { code, running, turnMsLeft, nextHandMsLeft, connected: [seat...] }
  */
 
@@ -24,6 +29,7 @@ import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout,
+  adjustChips, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG,
 } from '../../engine/friendTable.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
@@ -114,6 +120,8 @@ export class HostSession {
         if (entry.playerId === this.me.playerId) entry.playerId = `${entry.playerId}-guest`;
         // Only the host makes bots: a guest can't take a bot's id and play its hand.
         if (entry.playerId.startsWith(BOT_ID_PREFIX)) entry.playerId = `p-${entry.playerId}`;
+        // Someone the host removed can't come back to this table.
+        if (isBanned(this.state, entry.playerId)) { this.dropConn(entry, REMOVED_MSG); return; }
         if (seatOf(this.state, entry.playerId) >= 0) this.update(setAway(this.state, entry.playerId, false));
         else this.sendView(entry);
         return;
@@ -142,8 +150,28 @@ export class HostSession {
     try {
       if (m.t === 'addBot') this.addBotAt(Number(m.seat));
       else if (m.t === 'removeBot') this.update(removeBot(this.state, Number(m.seat)));
+      else if (m.t === 'adjustChips') this.update(adjustChips(this.state, Number(m.seat), Number(m.delta)));
+      else if (m.t === 'hostSitOut') this.update(hostSitOut(this.state, Number(m.seat)));
+      else if (m.t === 'settings') this.update(changeSettings(this.state, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
+      else if (m.t === 'kick') this.kick(Number(m.seat));
       else this.perform(this.me.playerId, m);
     } catch (e) { if (e instanceof TableError) this.onError(e.message); else throw e; }
+  }
+
+  // The host removes a player: off the table now, and their screen goes back
+  // to the lobby with a note. The host can't remove themselves (Close table).
+  kick(seat) {
+    const s = this.state.seats[seat];
+    if (s && s.playerId === this.me.playerId) throw new TableError('To leave your own table, close it.');
+    this.update(kickPlayer(this.state, seat));
+    if (!s || s.bot) return;
+    this.conns.forEach(entry => { if (entry.playerId === s.playerId) this.dropConn(entry, REMOVED_MSG); });
+  }
+
+  dropConn(entry, msg) {
+    entry.conn.send({ t: 'closed', msg });
+    entry.playerId = null;   // so closing it doesn't mark anyone away
+    setTimeout(() => entry.conn.close(), 200);
   }
 
   // A bot takes an empty seat: same brains as the Bots tab, each its own blend.
@@ -284,7 +312,7 @@ export class GuestSession {
       if (!m || this.left) return;   // after Leave, ignore what's still in flight
       if (m.t === 'state') this.onView(m.view, { ...m.meta, isHost: false });
       else if (m.t === 'error') this.onError?.(m.msg);
-      else if (m.t === 'closed') { this.hostClosed = true; this.onClosed?.('The host closed the table.'); }
+      else if (m.t === 'closed') { this.hostClosed = true; this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
     });
     this.conn.onClose(() => { if (!this.left && !this.hostClosed) this.onClosed?.('Lost the connection to the table.'); });
     this.conn.send({ t: 'hello', ...this.me });

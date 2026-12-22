@@ -49,6 +49,14 @@
   runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in `HostSession`),
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
+- Host controls: the host taps "Host" in the table bar (or any player's seat) for `HostPanel.jsx`: give or take chips
+  (`adjustChips`), sit a player out (`hostSitOut`), remove a player for good (`kickPlayer`: their screen closes with
+  "The host removed you from this table." and they can't sit at that table again; a bot is just taken off), and change the
+  big blind / starting stack (`changeSettings`; small blind is half, stack at least 10 big blinds). Nothing touches a hand
+  being played: a chip change for someone still in the hand lands when it ends (`state.pendingChips`), new settings start
+  with the next deal (`state.nextSettings`). Everyone gets a note for each change (`lastAdjust`, `lastSettings`). These are
+  host-only messages in `HostSession.hostDo`; the same message from a guest is ignored. The host can't hand the table to
+  someone else: it runs in the host's browser.
 - Turn clock 30s for everyone, dropped players included (nobody plays for a person): when it runs out the table checks or folds that turn.
   Running out of time, losing the connection or tapping "Sit out" sits a player out (`sittingOut`); they aren't dealt in again,
   even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
