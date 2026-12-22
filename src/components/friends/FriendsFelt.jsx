@@ -14,7 +14,7 @@ import PokerTable from '../shared/PokerTable';
 import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../trainer/DealMeIn';
 import { HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
-import { fitSeatLayout } from '../../ui/seatLayout';
+import { fitSeatLayout, SEAT_SIZES } from '../../ui/seatLayout';
 import { collectVars } from '../../ui/chipFlight';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
@@ -226,6 +226,9 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
   }
 
   const heroInHand = !!myP;
+  // How far the lowest seat around the rail reaches below the padded table area.
+  const seatH = SEAT_SIZES[layout.variant]?.h ?? 0;
+  const sideBelow = Math.max(0, Math.ceil(Math.max(0, ...layout.seats.map(q => q.y + seatH / 2)) - layout.tableH - layout.padBottom) + 6);
   const showBets = h && !h.result && !ghosts;
 
   return (
@@ -262,7 +265,7 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
                     avatarNode={<SeatAvatar avatarId={s.avatar} size={smallAvatar} />}
                     cards={p?.hole || []}
                     faceDown={!p?.hole}
-                    showCards={!!p && !p.folded}
+                    showCards={!!p}
                     dealKey={h?.num ?? 0}
                     seatId={seat}
                     chips={chipsAt(seat)}
@@ -345,8 +348,10 @@ export default function FriendsFelt({ view, meta, stamp, send }) {
         </div>
       </div>
 
-      {/* Your seat */}
-      <div data-testid={view.mySeat >= 0 ? `friends-seat-${view.mySeat}` : undefined}>
+      {/* Your seat. It is at least as tall as the seats that hang below the
+          table beside it, so the status line under it never runs into them. */}
+      <div data-testid={view.mySeat >= 0 ? `friends-seat-${view.mySeat}` : undefined}
+        style={{ minHeight: sideBelow, paddingTop: heroInHand ? 0 : 6 }}>
         <div data-testid="friends-my-cards" data-cards={myP?.hole?.length ?? 0}>{hero}</div>
       </div>
     </div>

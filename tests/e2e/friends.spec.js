@@ -131,7 +131,7 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await page.getByTestId('friends-host-btn').click();
   const code = (await page.getByTestId('friends-table-code').textContent()).trim();
   await expect(page.getByTestId('friends-seat-0')).toContainText('250,000');
-  await expect(page.getByTestId('friends-table-stack')).toContainText('Stacks 250,000');
+  await expect(page.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
   await expect(page.getByTestId('friends-status')).toContainText(`Share code ${code}`);
 
   // A friend sees the host's stack, nine seats (eight open) and gets the same stack.
@@ -139,7 +139,7 @@ test('FR-04 the host sets everyone\'s stack; 100,000 when left alone; nine seats
   await sam.goto(`/?net=local&table=${code}`);
   await sam.getByTestId('friends-name').fill('Sam');
   await sam.getByTestId('friends-join-btn').click();
-  await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks 250,000');
+  await expect(sam.getByTestId('friends-table-stack')).toContainText('Stacks $250,000');
   await expect(sam.locator('[data-testid^="friends-sit-"]')).toHaveCount(8);
   await sam.getByTestId('friends-sit-8').click();
   await expect(sam.getByTestId('friends-seat-8')).toContainText('250,000');

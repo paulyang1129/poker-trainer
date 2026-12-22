@@ -342,12 +342,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       {/* Table bar: code (tap to copy), invite link, leave — styled like the Bots header */}
       <div className="flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
-          <p className="text-[10px] uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)' }}>
-            {copied === 'code' ? 'Code copied' : 'Table code · tap to copy'}
+          <p className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
+            {copied === 'code' ? 'Code copied' : 'Tap to copy code'}
           </p>
           <p data-testid="friends-table-code" className="text-xl font-extrabold tracking-[0.25em] text-white">{meta.code}</p>
-          <p data-testid="friends-table-stack" className="text-[10px] text-gray-500">
-            Stacks {fmt(view.settings.startingStack)} · blinds {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
+          <p data-testid="friends-table-stack" className="text-[10px] text-gray-500 whitespace-nowrap truncate">
+            Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
           </p>
         </button>
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
