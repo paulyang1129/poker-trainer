@@ -1,6 +1,7 @@
 // Asks before leaving a hand that's still being played (Stand Up, or switching
 // tabs). Leaving folds the hand, so the player should choose that knowingly.
-export default function LeaveConfirm({ title = 'Leave this hand?', body, confirmLabel = 'Fold and leave', onConfirm, onCancel }) {
+// altLabel/onAlt: an optional third choice, shown full width above the other two.
+export default function LeaveConfirm({ title = 'Leave this hand?', body, confirmLabel = 'Fold and leave', onConfirm, onCancel, altLabel, onAlt }) {
   return (
     <div
       data-testid="leave-confirm"
@@ -20,6 +21,16 @@ export default function LeaveConfirm({ title = 'Leave this hand?', body, confirm
           <p className="text-sm font-bold text-white">{title}</p>
           {body && <p className="text-xs text-gray-400 leading-relaxed">{body}</p>}
         </div>
+        {altLabel && (
+          <button
+            data-testid="leave-confirm-alt"
+            onClick={onAlt}
+            className="w-full rounded-xl py-2.5 text-xs font-bold border"
+            style={{ color: '#fde68a', borderColor: 'rgba(240,165,0,0.45)', background: 'rgba(240,165,0,0.08)' }}
+          >
+            {altLabel}
+          </button>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={onCancel}
