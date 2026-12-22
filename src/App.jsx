@@ -8,7 +8,7 @@ import BotPractice from './components/botpractice/BotPractice';
 import FriendsTable from './components/friends/FriendsTable';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
-import { loadBotChips, loadStats, resetStats, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
+import { loadBotChips, loadStats, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
 import { claimPackage } from './engine/chipShop';
 
 const HOLE_COUNT = 2;
@@ -266,14 +266,6 @@ export default function App() {
   };
   const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
 
-  const handleResetProgress = () => {
-    resetStats();
-    setProfileStats(loadStats());
-    saveBotChips(1_000_000, 'reset');
-    setHeaderChips(1_000_000);
-    dealMeInRef.current?.reset();
-  };
-
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
   const accuracy = profileStats.totalDecisions > 0
     ? Math.round((profileStats.correctDecisions / profileStats.totalDecisions) * 100)
@@ -502,25 +494,6 @@ export default function App() {
                         ${headerChips.toLocaleString()}
                       </span>
                     </div>
-                  </div>
-
-                  {/* Divider */}
-                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-
-                  {/* Action buttons */}
-                  <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {/* Adding chips lives in one place: the + Chips button in the top bar (the chip shop). */}
-                    <button
-                      onClick={handleResetProgress}
-                      style={{
-                        background: 'transparent', color: '#888',
-                        border: '1px solid #2a2a32', borderRadius: 8,
-                        padding: '10px 0', fontWeight: 600, fontSize: 13,
-                        cursor: 'pointer', width: '100%',
-                      }}
-                    >
-                      Reset Progress
-                    </button>
                   </div>
                 </div>
               )}

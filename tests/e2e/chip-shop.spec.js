@@ -6,6 +6,7 @@
  * CS-02: a wrong code shows an error; the right code (a test code, swapped in
  *        with the chipCode override) opens an amount box that adds any amount.
  * CS-03: a busted bank gets no free refill: only packages and codes add chips.
+ * CS-04: the profile has no Reset progress, so nothing puts the bank back to 1M.
  */
 import { test, expect } from '@playwright/test';
 
@@ -82,4 +83,12 @@ test('CS-03 · a low bank gets no free refill', async ({ page }) => {
   await expect(page.getByTestId('chip-shop')).not.toContainText('Refill');
   await page.getByTestId('chip-package-beginner-claim').click();
   await expect(page.getByTestId('chip-shop-bank')).toHaveText('100,000');
+});
+
+test('CS-04 · the profile has no Reset progress', async ({ page }) => {
+  await open(page, 0);
+  await page.getByTestId('chip-shop-close').click();
+  await page.getByRole('button', { name: 'Profile' }).click();
+  await expect(page.getByPlaceholder('Display name…')).toBeVisible();
+  await expect(page.locator('button', { hasText: /Reset/i })).toHaveCount(0);
 });
