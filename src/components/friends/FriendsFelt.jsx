@@ -241,7 +241,6 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       <PlayerSeat
         variant="hero"
         avatarNode={<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>}
-        cardDesign={me.look?.cards}
         cards={myP.hole || []}
         faceDown={false}
         dealKey={h.num}
@@ -271,7 +270,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     // A full table, watching: the seat at the bottom belongs to someone else.
     const ap = h?.players?.[anchor];
     hero = (
-      <PlayerSeat variant="opp" avatarNode={<ChatAnchor seat={anchor}><Avatar seat={anchorSeat} size={46} /></ChatAnchor>} cardDesign={anchorSeat.look?.cards}
+      <PlayerSeat variant="opp" avatarNode={<ChatAnchor seat={anchor}><Avatar seat={anchorSeat} size={46} /></ChatAnchor>}
         cards={ap?.hole || []} faceDown={!ap?.hole} dealKey={h?.num ?? 0} seatId={anchor}
         chips={chipsAt(anchor)} name={anchorSeat.name} />
     );
@@ -322,7 +321,6 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                   <PlayerSeat
                     variant={layout.variants[i]}
                     avatarNode={<ChatAnchor seat={seat}><Avatar seat={s} size={SMALL_AVATAR[layout.variants[i]]} folded={!!p?.folded} /></ChatAnchor>}
-                    cardDesign={s.look?.cards}
                     cards={p?.hole || []}
                     faceDown={!p?.hole}
                     showCards={!!p}

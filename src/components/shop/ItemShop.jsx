@@ -9,15 +9,15 @@ import { SeatAvatar } from '../shared/PlayerAvatars';
 import { TableItemArt, TitleTag } from '../shared/Cosmetics';
 import Card from '../shared/Card';
 
-// A card design shown as a back and an ace, small and overlapping.
-const SAMPLE = { rank: 'A', suit: 'h' };
+// A card design shown as a back, a black ace and a red king, small and fanned.
+const SAMPLES = [{ faceDown: true, card: null }, { card: { rank: 'A', suit: 's' } }, { card: { rank: 'K', suit: 'h' } }];
 function CardPair({ design, scale = 0.6 }) {
   const w = 36 * scale, h = 52 * scale;
   return (
-    <span aria-hidden="true" className="relative inline-block shrink-0" style={{ width: w * 1.6, height: h }}>
-      {[{ faceDown: true, left: 0 }, { faceDown: false, left: w * 0.6 }].map((c, i) => (
-        <span key={i} style={{ position: 'absolute', top: 0, left: c.left, transform: `scale(${scale}) rotate(${i ? 6 : -6}deg)`, transformOrigin: 'top left' }}>
-          <Card design={design} card={SAMPLE} faceDown={c.faceDown} size="sm" />
+    <span aria-hidden="true" className="relative inline-block shrink-0" style={{ width: w * 2.2, height: h * 1.08 }}>
+      {SAMPLES.map((c, i) => (
+        <span key={i} style={{ position: 'absolute', top: i === 1 ? 0 : h * 0.06, left: w * 0.6 * i, transform: `scale(${scale}) rotate(${(i - 1) * 8}deg)`, transformOrigin: 'top left' }}>
+          <Card design={design} card={c.card} faceDown={!!c.faceDown} size="sm" />
         </span>
       ))}
     </span>
@@ -120,7 +120,7 @@ export default function ItemShop({ collection, look, spendable, bank, avatarId, 
           );
         })}
       </div>
-      <p className="text-[11px] text-gray-500">Bought with play chips, yours for good. Frames, table items and card designs show at every table; at a Friends table everyone sees them, and taps your seat for your title.</p>
+      <p className="text-[11px] text-gray-500">Bought with play chips, yours for good. Frames and table items show at every table, and at a Friends table everyone sees them and can tap your seat for your title. Your card design is used for every card you see.</p>
     </div>
   );
 }
