@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { resetStats } from '../../platform/storage';
 
 const STREET_LABEL = { preflop: 'PREFLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER' };
@@ -8,6 +9,8 @@ function pct(correct, total) {
 
 export default function StatsPanel({ stats, onReset }) {
   const { totalHands, correctDecisions, totalDecisions, byStreet, recentHands } = stats;
+  // Reset wipes every Trainer stat, so it asks once before doing it.
+  const [confirming, setConfirming] = useState(false);
 
   if (totalHands === 0) {
     return (
@@ -35,13 +38,36 @@ export default function StatsPanel({ stats, onReset }) {
         >
           Performance
         </h3>
-        <button
-          onClick={() => { onReset(resetStats()); }}
-          className="transition-colors hover:text-red-400"
-          style={{ fontSize: 10, color: '#6b7280' }}
-        >
-          reset
-        </button>
+        {confirming ? (
+          <div className="flex items-center gap-2" data-testid="stats-reset-confirm">
+            <span style={{ fontSize: 11, color: '#9ca3af' }}>Clear these stats?</span>
+            <button
+              type="button"
+              onClick={() => { setConfirming(false); onReset(resetStats()); }}
+              className="rounded-md px-2 py-1 font-semibold text-white bg-red-600 hover:bg-red-500"
+              style={{ fontSize: 11 }}
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="rounded-md px-2 py-1 font-semibold text-gray-300 bg-white/10 hover:bg-white/15"
+              style={{ fontSize: 11 }}
+            >
+              Keep
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="rounded-md px-2 py-1 transition-colors hover:text-red-400 hover:bg-white/5"
+            style={{ fontSize: 11, color: '#6b7280' }}
+          >
+            Reset
+          </button>
+        )}
       </div>
 
       {/* Overall accuracy */}
