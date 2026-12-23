@@ -7,7 +7,7 @@ import { BOT_LEVELS, levelUnlocked, minBuyIn, maxBuyIn } from '../../engine/botL
 import { shortChips } from './buyIn';
 
 // A casino chip with the level's buy-in printed in the middle.
-function LevelChip({ rim, ins, label, size = 48, dim = false }) {
+export function LevelChip({ rim, ins, label, size = 48, dim = false }) {
   const r = size / 2;
   const insertR = r * 0.8;
   const innerR = r * 0.58;

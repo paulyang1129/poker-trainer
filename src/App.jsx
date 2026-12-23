@@ -18,6 +18,7 @@ import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
 import { TitleTag } from './components/shared/Cosmetics';
 import { setCardDesign } from './ui/cardDesign';
+import { REVIEW_EVENT } from './ui/reviewHandoff';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -266,6 +267,15 @@ export default function App() {
     savePref('poker-trainer-tab', id);
     setHeaderChips(loadBotChips().player);
   };
+
+  // A hand sent to Review (Bots hand history) opens the Review tab on Review a hand.
+  const tabChangeRef = useRef(handleTabChange);
+  tabChangeRef.current = handleTabChange;
+  useEffect(() => {
+    const on = () => { savePref(MODE_PREF, 'spot'); tabChangeRef.current('evaluator'); window.scrollTo({ top: 0 }); };
+    window.addEventListener(REVIEW_EVENT, on);
+    return () => window.removeEventListener(REVIEW_EVENT, on);
+  }, []);
 
   const handleNameChange = (v) => {
     setPlayerName(v);
