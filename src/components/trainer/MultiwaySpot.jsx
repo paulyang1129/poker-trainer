@@ -197,6 +197,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFin
         stamp={stamp}
         send={() => {}}
         top={top}
+        topAside
         bar={bar}
         mode="trainer"
         botTags={false}

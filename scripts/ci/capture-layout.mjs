@@ -41,6 +41,8 @@ const VIEWPORTS = [
   { name: 'tablet',          width: 768,  height: 1024, phone: true },
   { name: 'tablet-land',     width: 1024, height: 768,  phone: true },
   { name: 'desktop',         width: 1280, height: 800 },
+  { name: 'desktop-hd',      width: 1440, height: 900 },
+  { name: 'desktop-fhd',     width: 1920, height: 1080 },
 ];
 
 const problems = [];
@@ -329,12 +331,33 @@ async function friends(vp) {
   await ctx.close();
 }
 
+// The screens around the tables (Trainer start, Bots setup, Friends lobby,
+// Evaluator) on computer screens, where they sit in two columns.
+async function screens(vp) {
+  const label = `${vp.name}-screens`;
+  const { ctx, page } = await freshPage(vp);
+  try {
+    for (const tab of ['Trainer', 'Bots', 'Friends', 'Evaluator']) {
+      await openTab(page, tab);
+      await page.waitForTimeout(400);
+      await shot(page, `${label}-${tab.toLowerCase()}.png`);
+    }
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    if (wide) problems.push(`${label}: the page scrolls sideways`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+
 for (const vp of VIEWPORTS) {
   if (ONLY && !ONLY.test(vp.name)) continue;
+  if (vp.name.startsWith('desktop')) await screens(vp);
   if (MODES.includes('trainer')) await trainer(vp);
   if (MODES.includes('trainer')) await trainerHistory(vp);
   if (MODES.includes('trainer')) await trainerMultiway(vp);
-  if (MODES.includes('bots')) for (const n of (vp.name === 'desktop' || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
+  if (MODES.includes('bots')) for (const n of (vp.name.startsWith('desktop') || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
   if (MODES.includes('friends')) await friends(vp);
 }
 

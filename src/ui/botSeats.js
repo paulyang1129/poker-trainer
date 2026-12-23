@@ -1,3 +1,4 @@
+import { feltSpots, boardCardSize, BOARD_CARD_H } from './seatLayout.js';
 // Where each bot's seat and bet chips sit on the Bots table, as CSS styles,
 // and offsets used by the chip-flight animations.
 // ── Seat model ───────────────────────────────────────────────────────────────────
@@ -22,12 +23,13 @@ export function seatStyleFrom(layout, botIndex) {
   return { position: 'absolute', ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
 }
 
-// From a bot's bet pile to the pot pill (centred, top 118px, ~26px tall), in px.
+// From a bot's bet pile to the pot pill (centred, top 118px on a 220px table, moved
+// down on a taller one: feltSpots; ~26px tall), in px.
 // Used for a collect ghost when the pile itself isn't on screen to measure.
 export function layoutOffsetToPot(layout, botIndex) {
   const p = layout?.chips?.[botIndex];
   if (!p) return { dx: 0, dy: 110 };
-  const potY = 118 + 13 - layout.tableH / 2; // pot centre, from the table's centre
+  const potY = feltSpots(layout.tableH, BOARD_CARD_H[boardCardSize(layout.tableH)]).potTop + 13 - layout.tableH / 2; // pot centre, from the table's centre
   return { dx: -(p.x - layout.tableW / 2), dy: potY - (p.y - layout.tableH / 2) };
 }
 
@@ -37,7 +39,8 @@ export function chipStyleFrom(layout, botIndex) {
   return { ...centreOffset(layout, p), transform: 'translate(-50%, -50%)' };
 }
 
-// Compute the pixel offset from the pot center (top:118px in the table) to a bot's seat.
+// Compute the pixel offset from the pot center (the table's data-pot-top, 118px on a
+// 220px table) to a bot's seat.
 // Used to drive the --pot-dx / --pot-dy CSS variables on chip-fly-pot-target animations.
 export function getBotSeatOffset(botId) {
   // Both game modes can be mounted (hidden tabs stay alive), so look inside the Bots one.
@@ -49,6 +52,6 @@ export function getBotSeatOffset(botId) {
   const sr = seatEl.getBoundingClientRect();
   return {
     dx: (sr.left + sr.width  / 2) - (tr.left + tr.width  / 2),
-    dy: (sr.top  + sr.height / 2) - (tr.top  + 118),
+    dy: (sr.top  + sr.height / 2) - (tr.top  + Number(tableEl.dataset.potTop ?? 118)),
   };
 }

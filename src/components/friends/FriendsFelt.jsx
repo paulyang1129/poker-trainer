@@ -15,8 +15,8 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
 import { botLook } from '../../ui/botLook';
-import { fitSeatLayout } from '../../ui/seatLayout';
-import { useSideLayout, useTableRoom } from '../shared/useTableFit';
+import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS } from '../../ui/seatLayout';
+import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { fmt } from '../../engine/constants';
@@ -24,19 +24,11 @@ import { fmt } from '../../engine/constants';
 // A 9-seat table needs a taller oval than the Bots one (220px) for eight seats to
 // fit around it without touching; when the screen is short, shorter seats let it
 // come down to 220. Everything on the felt moves with the height (feltSpots) so
-// the board and pot stay in the middle.
+// the board and pot stay in the middle. On a computer screen the table may grow
+// wider and taller (DESK_TABLE_HS), down to the same 200 when the window is short.
 export const FRIEND_FELT_HS = [280, 260, 240, 220, 200];
+const DESK_FELT_HS = [...DESK_TABLE_HS, 200];
 export const FRIEND_FELT_H = FRIEND_FELT_HS[0];
-function feltSpots(tableH) {
-  const shift = (tableH - 220) / 2;
-  const potTop = 118 + shift;
-  return {
-    boardTop: 52 + shift,
-    potTop,
-    potFromCentre: potTop + 13 - (tableH - 40) / 2,  // pot pill centre below the felt's centre
-    heroBetFromCentre: (tableH - 40) / 2 - 14 - 12,  // your bet pile (bottom 14) below the centre
-  };
-}
 const SMALL_AVATAR = { top: 32, side: 28, row: 28, mini: 24 };
 const NAME_MAX = { top: 10, side: 8, row: 9, mini: 8 };
 
@@ -95,8 +87,10 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // the host panel for a seat.
 // mode: the data-mode of the tab it's drawn in (the Trainer's multiway spots use it too),
 // so your chips fly to and from your own seat. botTags: the BOT tag on bot seats
-// (off in the Trainer, where everyone else is a bot).
-export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null, mode = 'friends', botTags = true }) {
+// (off in the Trainer, where everyone else is a bot). topAside: on a computer
+// screen, `top` goes in a column beside the table instead of above it (the
+// Trainer's practice situation story).
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null, mode = 'friends', botTags = true, topAside = false }) {
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
@@ -108,14 +102,17 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
 
   // ── Seat layout (same fit as the Bots table) ──────────────────────────────
   const side = useSideLayout();
+  const desk = useDesktop() && !side;
   // dealtIn: the record at your seat is yours, not the last player's in a seat you just took.
   const inHand = !!h?.dealtIn;
   const { room, areaRef, blockRef, heroRef } = useTableRoom({ side, heroKey: `${view.mySeat}:${inHand}:${h?.num ?? ''}` });
   const layout = useMemo(() => fitSeatLayout({
-    containerW: room.width, botCount: n - 1, tableHs: FRIEND_FELT_HS, availH: room.availH,
+    containerW: room.width, botCount: n - 1, tableHs: desk ? DESK_FELT_HS : FRIEND_FELT_HS, availH: room.availH,
     heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
-  }), [room, side, n]);
-  const spots = feltSpots(layout.tableH);
+    ...(desk ? { maxTableW: DESK_TABLE_MAX_W } : {}),
+  }), [room, side, desk, n]);
+  const boardSize = boardCardSize(layout.tableH);
+  const spots = feltSpots(layout.tableH, BOARD_CARD_H[boardSize]);
   const layoutIndex = (seat) => others.indexOf(seat);
 
   // ── Chip flights, worked out from the change between two views ────────────
@@ -393,7 +390,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
             {h && h.board.length > 0 && (
               <div data-testid="friends-board" className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: spots.boardTop }}>
                 {h.board.map((c, i) => (
-                  <Card key={`${h.num}-c${i}`} card={c} size="sm" animDelay={i < 3 ? i * 150 : 0} />
+                  <Card key={`${h.num}-c${i}`} card={c} size={boardSize} animDelay={i < 3 ? i * 150 : 0} />
                 ))}
               </div>
             )}
@@ -423,9 +420,8 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       </div>
     );
   }
-  return (
-    <div className="space-y-2">
-      {top}
+  const main = (
+    <>
       <div ref={blockRef}>
         {tableArea}
         {/* Under the table: a little below it, or up on the rail when space is
@@ -436,6 +432,20 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
         </div>
       </div>
       {bar}
+    </>
+  );
+  if (desk && topAside && top) {
+    return (
+      <div className="desk-hand">
+        <div className="desk-aside">{top}</div>
+        <div className="space-y-2">{main}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {top}
+      {main}
     </div>
   );
 }

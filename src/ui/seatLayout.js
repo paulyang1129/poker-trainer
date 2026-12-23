@@ -39,6 +39,10 @@ export const TABLE_H        = 220;
 export const TABLE_RADIUS   = 100;
 export const TABLE_MIN_W    = 232; // five board cards (204px) still clear the rounded rail
 export const TABLE_MAX_W    = 520;
+// Computer screens (useDesktop): the table may grow much wider and taller, so it
+// spreads across the page instead of sitting small in the middle of it.
+export const DESK_TABLE_MAX_W = 1000;
+export const DESK_TABLE_HS    = [400, 370, 340, 310, 280, 250, 220];
 export const SEAT_GAP       = 6;   // clear space between a seat and the rail
 export const EDGE_PAD       = 4;   // keep seats this far inside the container edges
 export const CHIP_RADIUS    = 0.72; // chip distance along the ray, as a share of the table's half-size
@@ -153,16 +157,17 @@ function heightOf(l, heroH, heroGap = HERO_GAP) {
 }
 
 // Pick the roomiest layout that fits containerW (and availH, when given).
+//   maxTableW: the widest table allowed (DESK_TABLE_MAX_W on a computer screen)
 //   tableH:    one table height, or tableHs: the heights allowed, tallest first
 //   availH:    height the table area may take, the player's own seat included
 //   heroH:     height of the player's own seat under the table (0: it isn't there)
 //   heroHalfW: half its width (0: it isn't under the table)
 export function fitSeatLayout({
   containerW, botCount, tableH = TABLE_H, tableHs = null,
-  availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W,
+  availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W,
 }) {
   const heights = tableHs ?? [tableH];
-  const maxW = Math.min(TABLE_MAX_W, Math.floor(containerW));
+  const maxW = Math.min(maxTableW, Math.floor(containerW));
   const limit = containerW / 2 - EDGE_PAD;
   let best = null; // most compact layout that fits the width, if nothing fits the height
   for (const scheme of SCHEMES) {
@@ -208,3 +213,22 @@ function toPixels(l, total, fitsHeight, heroGap = HERO_GAP) {
     fits: !l.overlaps && l.halfSpan,
   };
 }
+
+// Where the board, the pot and your bet pile sit on a table of height tableH (the
+// layout zones in PokerTable.jsx are for 220px; a taller table moves them down to
+// stay centred). cardH: the board cards' height (Card sm 52, md 70).
+export const BOARD_CARD_H = { sm: 52, md: 70 };
+export function feltSpots(tableH, cardH = BOARD_CARD_H.sm) {
+  const shift = (tableH - TABLE_H) / 2;
+  const extra = Math.max(0, (cardH - BOARD_CARD_H.sm) / 2);
+  const potTop = 118 + shift + extra;
+  return {
+    boardTop: 52 + shift - extra,
+    potTop,
+    potFromCentre: potTop + 13 - (tableH - 40) / 2,  // pot pill centre below the felt's centre
+    heroBetFromCentre: (tableH - 40) / 2 - 14 - 12,  // your bet pile (bottom 14) below the centre
+  };
+}
+
+// Board cards: the bigger size once the table is tall enough for them.
+export const boardCardSize = (tableH) => (tableH >= 280 ? 'md' : 'sm');

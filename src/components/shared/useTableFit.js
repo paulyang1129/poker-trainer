@@ -20,18 +20,35 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const SIDE_QUERY = '(orientation: landscape) and (max-height: 500px)';
+// Computer screens (and tablets held sideways): wide and tall enough for the
+// desktop layout, with the page up to 1280px wide, two-column screens and bigger
+// tables. Keep in step with the same media query in index.css (.desk-*).
+export const DESK_QUERY = '(min-width: 1024px) and (min-height: 600px)';
 
-export function useSideLayout() {
-  const [side, setSide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(SIDE_QUERY).matches);
+function useMedia(query) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
   useEffect(() => {
-    const mq = window.matchMedia?.(SIDE_QUERY);
+    const mq = window.matchMedia?.(query);
     if (!mq) return undefined;
-    const onChange = () => setSide(mq.matches);
+    const onChange = () => setOn(mq.matches);
     onChange();
     mq.addEventListener?.('change', onChange);
     return () => mq.removeEventListener?.('change', onChange);
-  }, []);
-  return side;
+  }, [query]);
+  return on;
+}
+
+export function useSideLayout() {
+  return useMedia(SIDE_QUERY);
+}
+
+export function useDesktop() {
+  return useMedia(DESK_QUERY);
+}
+
+// A computer screen with room for a taller Trainer table (and the story beside it).
+export function useTallDesktop() {
+  return useMedia(`${DESK_QUERY} and (min-height: 860px)`);
 }
 
 const same = (a, b) => a.width === b.width && a.availH === b.availH && a.heroH === b.heroH && a.heroHalfW === b.heroHalfW;
