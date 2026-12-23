@@ -124,7 +124,7 @@ test('UI-01 · list view: rows match played hands (count, hole cards, net, grade
 
   // Net result should show a loss (player folded → negative)
   const netText0 = await row0.textContent();
-  expect(netText0).toMatch(/\$-\d|\$0/); // fmt() produces e.g. $-500 or $-1,000
+  expect(netText0).toMatch(/−\$\d|\$0/); // fmt() produces e.g. −$500 or −$1,000
 
   // Grade dot should appear (folding AA = mistake → red dot)
   const dot0 = row0.locator('[data-testid="grade-dot"]');

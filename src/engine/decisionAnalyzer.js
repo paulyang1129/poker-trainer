@@ -286,7 +286,10 @@ function preflopShortFeedback(action, isCorrect, tier, desc, eqStr) {
   return `Slightly off the optimal preflop line with ${desc}.`;
 }
 
-function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName) {
+// streetsLeft: cards still to come (2 on the flop, 1 on the turn, 0 on the river).
+// On the river there is no free card to see or to give, so that advice changes.
+function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName, streetsLeft = 1) {
+  const river = streetsLeft === 0;
   const eq    = Math.round(equity * 100);
   const poReq = (pot > 0 && toCall > 0) ? Math.round((toCall / (pot + toCall)) * 100) : null;
   const dStr  = draws?.join(' + ') || null;
@@ -299,7 +302,8 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
       if (action === 'call') return `Good call — ${eq}% equity vs ${poReq}% needed to break even.`;
     }
     if (score === 0 && dStr) return `${dStr.charAt(0).toUpperCase() + dStr.slice(1)} gives ${outs} outs (~${eq}%) — ${action} is correct.`;
-    if (score === 0) return action === 'fold' ? `No pair or draw (${eq}% equity) — correct fold.` : `Check to see a free card; no pair or draw.`;
+    if (score === 0) return action === 'fold' ? `No pair or draw (${eq}% equity) — correct fold.`
+      : river ? `No pair and nothing to bet for value — check and see the showdown for free.` : `Check to see a free card; no pair or draw.`;
     return `${eq}% equity — ${action} is the optimal line here.`;
   }
 
@@ -315,8 +319,12 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
   }
   if (action === 'check') {
     if (score >= 4) return `${handName} (${eq}%) is too strong to check — bet to build the pot.`;
-    if (score >= 2) return `Checking ${handName} (${eq}%) gives a free card — bet for value.`;
-    return `A bet here extracts value; checking gives draws a free card.`;
+    if (score >= 2) return river
+      ? `Checking ${handName} (${eq}%) misses value from worse hands — bet.`
+      : `Checking ${handName} (${eq}%) gives a free card — bet for value.`;
+    return river
+      ? `A bet here gets value from worse hands; checking lets them see the showdown for free.`
+      : `A bet here extracts value; checking gives draws a free card.`;
   }
   if (action === 'raise') {
     if (score === 0 && !dStr) return `${toCall > 0 ? 'Raising' : 'Betting'} with no pair or draw (${eq}%) is a losing bluff — ${toCall > 0 ? 'fold' : 'check'} instead.`;
@@ -654,7 +662,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
     const v = {
       raise: `Correct — extract maximum value. Build the pot as aggressively as the situation allows.`,
       call:  `Calling is fine; raising extracts significantly more value with such a dominant hand.`,
-      check: `Checking ${handName} is a costly slow-play. It occasionally works for deception, but it mostly gives opponents free cards. Bet or raise.`,
+      check: `Checking ${handName} is a costly slow-play. It occasionally works for deception, but it mostly ${streetsLeft === 0 ? 'misses value from worse hands' : 'gives opponents free cards'}. Bet or raise.`,
       fold:  `Never fold ${handName} — this is one of the strongest hands in poker. Folding here is a catastrophic error.`,
     }[action];
     fb = `${h} makes ${handName} (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
@@ -677,7 +685,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
     const sfNote = connected ? ` The board is connected — straight flush is theoretically possible but very rare; don't over-weight it.` : '';
     const v = {
       raise: `Good raise. Your flush is a ${eqLabel} favorite — build the pot and charge any hands chasing a full house.`,
-      call:  `Your flush (${eqLabel}) warrants raising to deny free cards and extract value. Calling is fine if you fear a re-raise bluff. ${poLine ?? ''}`,
+      call:  `Your flush (${eqLabel}) warrants raising to ${streetsLeft === 0 ? 'get more value from worse hands' : 'deny free cards and extract value'}. Calling is fine if you fear a re-raise bluff. ${poLine ?? ''}`,
       check: `Don't check a flush on ${bs} — ${eqLabel} equity. Bet to build the pot and charge any remaining draws or lesser made hands.`,
       fold:  `Never fold a flush on ${bs} — ${eqLabel} equity. This is one of the strongest possible holdings.`,
     }[action];
@@ -722,7 +730,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
       call:  `Two pair (${eqLabel}) on ${bs} is worth raising in most spots.${pairedBoardWarn}${wetWarn} ${poLine ?? ''} ${hasBoardPair && oppBet ? 'Though on this paired board, calling is reasonable to control pot size.' : ''}`,
       check: hasBoardPair && oppBet
         ? `Checking is not an option when facing a bet — you need to call or fold. Two pair (${eqLabel}).${pairedBoardWarn} ${poLine ?? ''}`
-        : `Two pair deserves a bet on ${bs} — ${eqLabel} equity.${pairedBoardWarn}${wetWarn} Checking gives opponents free cards.`,
+        : `Two pair deserves a bet on ${bs} — ${eqLabel} equity.${pairedBoardWarn}${wetWarn} ${streetsLeft === 0 ? 'Checking misses value from worse hands.' : 'Checking gives opponents free cards.'}`,
       fold:  hasBoardPair && oppBet && equity < 0.42
         ? `Folding two pair on a paired board facing aggression can be correct.${pairedBoardWarn} ${poLine ?? ''} Your equity (${eqLabel}) is marginal — fold if pot odds don't justify calling.`
         : `Don't fold two pair on ${bs} — ${eqLabel} equity.${pairedBoardWarn} ${poLine ?? 'This is a strong hand; folding gives up a large equity edge.'}`,
@@ -752,7 +760,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
         ? (equityPct > poReqPct + 2
             ? `Don't fold one pair on ${bs} — ${poLine}${drawNote} Your equity exceeds the break-even; calling is correct.`
             : `Folding one pair on ${bs} may be correct. ${poLine}${drawNote}${pairedNote}${wetNote} The math is close — folding is reasonable if the board is dangerous.`)
-        : `Folding one pair with no bet to call is wrong — check to see a free card.${drawNote}${pairedNote}`,
+        : `Folding one pair with no bet to call is wrong — ${streetsLeft === 0 ? 'check and see the showdown for free' : 'check to see a free card'}.${drawNote}${pairedNote}`,
     }[action];
     fb = `${h} makes one pair (${handResult.desc}) on ${bs} — ${eqLabel} equity. ${v}`;
 
@@ -806,8 +814,8 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
         ? `${toCall > 0 ? 'Raising' : 'Betting'} with only the board's ${boardBest.name.toLowerCase()} is a bluff — ${toCall > 0 ? 'fold' : 'check'} instead.`
         : action === 'call'
         ? `The board's ${boardBest.name.toLowerCase()} isn't your hand (${equityPct}%) — calling loses; fold.`
-        : postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName))
-    : postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName);
+        : postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName, streetsLeft))
+    : postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, outs, draws, handName, streetsLeft);
   const sizing = sizingAdvice(street, action, correctActions, ctx, { inPosition: inPos, score, isWet, drawEq });
   return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, evDelta, rating, shortFeedback, sizing };
 }
