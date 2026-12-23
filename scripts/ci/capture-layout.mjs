@@ -573,6 +573,12 @@ async function itemShop(vp) {
       if (await wide()) problems.push(`${label}: the page scrolls sideways (shop ${kind})`);
       await shot(page, `${label}-${kind}.png`);
     }
+    // Scrolled to the bottom of the list, Done must still be on screen.
+    await page.getByTestId('chip-shop-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(150);
+    const done = await page.getByTestId('chip-shop-close').boundingBox();
+    if (!done || done.y < 0 || done.y + done.height > vp.height) problems.push(`${label}: the shop's Done button is off the screen`);
+    await shot(page, `${label}-scrolled.png`);
     await page.getByTestId('chip-shop-close').click();
     await openTab(page, 'Bots');
     await page.locator('[data-mode="bots"] button').filter({ hasText: /^5$/ }).click();
@@ -590,7 +596,8 @@ async function itemShop(vp) {
   await ctx.close();
 }
 if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
-  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-se'), VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
+  // phone-se-bars: an iPhone SE with Safari's address and tool bars both showing.
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-se'), { name: 'phone-se-bars', width: 375, height: 553, phone: true }, VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
     if (!ONLY || ONLY.test(vp.name)) await itemShop(vp);
   }
 }

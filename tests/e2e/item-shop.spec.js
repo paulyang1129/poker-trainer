@@ -11,6 +11,8 @@
  *        stack on top of what's left (no chips made or lost).
  * IS-04: at a Friends table the other player sees your frame, table item and
  *        card backs, taps your seat for your title, and sees a change at once.
+ * IS-05: on a short phone screen the shop's Done button stays on screen while
+ *        the list scrolls, and closes the shop.
  */
 import { test, expect } from '@playwright/test';
 
@@ -203,4 +205,34 @@ test('IS-04 · at a Friends table the other player sees what you wear', async ({
   await page.getByTestId('chip-shop-close').click();
   await expect(paulSeat.locator('[data-frame]')).toHaveCount(0);
   await expect(paulSeat.getByTestId('seat-table-item')).toHaveAttribute('data-item', 'table-crown');
+});
+
+test('IS-05 · on a short phone screen Done stays on screen while the list scrolls', async ({ page }) => {
+  // About what an iPhone SE shows with Safari's bars in view.
+  await page.setViewportSize({ width: 375, height: 520 });
+  await seed(page, { bank: 1_000_000 });
+  await page.goto('/');
+  await openItems(page);
+  const done = page.getByTestId('chip-shop-close');
+  const onScreen = async () => {
+    const b = await done.boundingBox();
+    return !!b && b.y >= 0 && b.y + b.height <= 520 && b.x >= 0 && b.x + b.width <= 375;
+  };
+  expect(await onScreen()).toBe(true);
+  const sheet = await page.getByTestId('chip-shop').locator('> div').boundingBox();
+  expect(sheet.y).toBeGreaterThanOrEqual(0);
+  expect(sheet.y + sheet.height).toBeLessThanOrEqual(520);
+  // Scroll the list to the bottom (the Diamond frame) and back: Done never moves off.
+  const body = page.getByTestId('chip-shop-body');
+  await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(page.getByTestId('item-frame-diamond')).toBeInViewport();
+  expect(await onScreen()).toBe(true);
+  await page.mouse.move(187, 400);
+  await page.mouse.wheel(0, -2000);
+  expect(await onScreen()).toBe(true);
+  // The page behind doesn't scroll while the shop is open.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe('hidden');
+  await done.click();
+  await expect(page.getByTestId('chip-shop')).toHaveCount(0);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe('hidden');
 });
