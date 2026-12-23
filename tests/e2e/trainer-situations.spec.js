@@ -15,7 +15,7 @@
  * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
  * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
  * TS-08 a saved group / stack filter from an older version falls back to Mix / Any and Deal Hand still deals
- * TS-09 a mid-hand spot shows how the hand got here, open from the start: every street's action, sizes in BB and the board; the review repeats it
+ * TS-09 a mid-hand spot shows how the hand got here: a phone starts with the last street, the pill shows every street's action, sizes in BB and the board; the review repeats it
  * TS-10 an unopened spot has no history box; a tall screen shows the history without a tap
  * TS-11 once the hand is over the opponent's cards show, after a fold too (on the table and in the review)
  * TS-12 multiway: a six-handed squeeze spot seats everyone at their own stack, tells the story by position,
@@ -60,7 +60,10 @@ test('TS-02 · facing a c-bet with nothing: the spot is set up and folding is ri
   await expect(page.locator('[data-testid="situation-street"]')).toHaveText('Flop');
   await expect(page.locator('[data-testid="situation-banner"]')).not.toContainText('Facing a small c-bet');
   await expect(page.locator('[data-testid="situation-story"]')).toHaveCount(0);
+  // A computer-size screen shows every street, with no pill.
   await expect(page.locator('[data-testid="spot-history"]')).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history-street"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid="spot-history-toggle"]')).toBeHidden();
 
   // Flop dealt, opponent's 1,700 bet in front of them, 1,700 to call.
   await expect(page.locator('[data-testid="board-slot-empty"]')).toHaveCount(2);
@@ -193,19 +196,26 @@ test('TS-08 · an unknown saved group or stack filter falls back to Mix and Any'
 });
 
 test('TS-09 · a mid-hand spot shows how the hand got here, street by street', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 660 });
   await open(page, 'rv-bluff-catch#0');
   await page.locator('[data-testid="deal-situation"]').click();
   const hist = page.locator('[data-testid="situation-banner"] [data-testid="spot-history"]');
-  // 1280x720 is a short screen: the box starts open, and the pill beside the stack
-  // badge folds it away and opens it again.
-  const toggle = page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]');
-  await expect(hist).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await toggle.click();
-  await expect(hist).toBeHidden();
-  await toggle.click();
-  await expect(hist).toBeVisible();
   const streets = hist.locator('[data-testid="spot-history-street"]');
+  const toggle = page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]');
+  // A phone starts with the short version: the last street and your decision.
+  await expect(hist).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(streets.nth(3)).toBeVisible();
+  await expect(streets.nth(0)).toBeHidden();
+  await expect(hist.locator('[data-testid="spot-history-now"]')).toBeVisible();
+  // The pill shows every street; Hide goes back to the short version, and a tap on it opens it again.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(streets.nth(0)).toBeVisible();
+  await hist.locator('[data-testid="spot-history-head"]').click();
+  await expect(streets.nth(0)).toBeHidden();
+  await hist.click();
+  await expect(streets.nth(0)).toBeVisible();
   await expect(streets).toHaveCount(4);
   await expect(streets.nth(0)).toContainText('Button opens to 2.5 BB');
   await expect(streets.nth(0)).toContainText('You call 2.5 BB (1.5 more)');

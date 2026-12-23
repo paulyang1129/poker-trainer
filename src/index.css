@@ -507,17 +507,27 @@ body {
   .table-side .street-indicator > div > span { margin: 0; }
 }
 
-/* A mid-hand practice situation's action so far (SpotHistory.jsx): always shown on
-   tall screens; below 860px each spot starts with it open and a pill beside the
-   stack badge folds it away (a river spot's history is about six lines) and opens
-   it again. The review (.always) shows it whole. */
+/* A mid-hand practice situation's action so far (SpotHistory.jsx). Tall screens and
+   computers (the two-column layout, min-width 1024px and min-height 600px) show every
+   street. Phones (below 860px tall, or held sideways) start with a short version, so
+   your cards stay above the action buttons: the last street on one line and your
+   decision. The pill beside the stack badge, or a tap on it, shows every street (a
+   river spot's history is about six lines). The review (.always) shows it whole.
+   Keep the query in step with SHORT_QUERY in SpotHistory.jsx. */
 .spot-history-chevron, .spot-history-pill { display: none; }
 .spot-history-head { cursor: default; }
-@media (max-height: 859px) {
+@media (max-height: 859px) and (max-width: 1023px), (max-height: 599px) {
   .spot-history-pill { display: inline-flex; cursor: pointer; }
   .spot-history:not(.always) .spot-history-chevron { display: inline; }
   .spot-history:not(.always) .spot-history-head { cursor: pointer; }
-  .spot-history:not(.always):not(.open) { display: none; }
+  .spot-history:not(.always):not(.open) { cursor: pointer; padding-top: 3px; padding-bottom: 3px; }
+  .spot-history:not(.always):not(.open) .spot-history-head,
+  .spot-history:not(.always):not(.open) .spot-history-street:not(.is-last) { display: none; }
+  .spot-history:not(.always):not(.open) .spot-history-body { margin-top: 0; }
+  .spot-history:not(.always):not(.open) .spot-history-body > * + * { margin-top: 1px; }
+  .spot-history:not(.always):not(.open) .spot-history-line {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
 }
 
 /* Trainer on short screens: the practice situation's story keeps to one line until

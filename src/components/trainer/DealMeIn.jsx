@@ -88,10 +88,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [drill, setDrill]           = useState(null);
   // The action that led to the dealt spot (preflop and earlier streets), for the banner and review.
   const spotLog = useMemo(() => (!drill ? null : drill.multiway ? multiwayActionLog(drill) : spotActionLog(drill)), [drill]);
-  // Short screens: whether the history box is open. Each new spot starts with it open;
-  // the pill beside the stack badge folds it away.
-  const [historyOpen, setHistoryOpen] = useState(true);
-  useEffect(() => { setHistoryOpen(true); }, [drill]);
+  // Phones: whether the history box shows every street. Each spot starts with the
+  // short version (the last street and your decision); the pill shows the rest.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => { setHistoryOpen(false); }, [drill]);
   // A finished multiway spot: everyone else's cards for the review.
   const [mwResult, setMwResult] = useState(null);
   const drillRef                    = useRef(null);
