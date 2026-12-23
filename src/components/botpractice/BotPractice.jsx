@@ -1400,7 +1400,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   if (phase === 'setup' && tableMode === 'sng') {
     return (
-      <div className="space-y-4 py-4">
+      <div className="space-y-4 py-4 has-start-bar">
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
         <SitAndGoSetup
@@ -1427,7 +1427,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const canPlay      = savedChips >= TABLE_MIN;
 
     return (
-      <div className="space-y-6 py-4">
+      <div className="space-y-6 py-4 has-start-bar">
         {lastSession && (
           <div
             data-testid="session-summary"
@@ -1648,7 +1648,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           )}
         </div>
 
-        <div className="text-center">
+        {/* setup-start: pinned above the tab bar on phones (index.css), so Start
+            is one tap away without scrolling past every level. */}
+        <div className="text-center setup-start">
           <button
             disabled={!canPlay}
             onClick={() => {
