@@ -103,7 +103,7 @@ export default function SituationPicker({ group, onGroup, stack = 'any', onStack
       <details className="group px-1">
         <summary data-testid="situation-list-toggle" className="cursor-pointer select-none list-none text-[11px] font-semibold text-gray-400 hover:text-white">
           <span className="inline-block transition-transform group-open:rotate-90 mr-1">›</span>
-          {spots.length} {spots.length === 1 ? 'spot' : 'spots'} in this set
+          {spots.length} {spots.length === 1 ? 'spot' : 'spots'} to deal from
         </summary>
       <p data-testid="situation-list" className="mt-1 text-[11px] leading-snug text-gray-500">
         {spots.map(s => `${s.title}${s.multiway ? ` · ${s.players.length} players` : ''} (${s.depths.filter(d => fitting.length ? depthOk(d, stack) : true).map(d => d.effBB).sort((x, y) => x - y).join('/')} BB)`).join(' · ')}

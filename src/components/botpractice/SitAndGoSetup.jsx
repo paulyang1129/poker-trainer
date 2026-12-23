@@ -10,7 +10,18 @@ import {
 const card = 'bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3';
 const label = 'text-[10px] uppercase tracking-widest text-gray-500';
 
-export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, onBotCount, speedId, onSpeed, results, onStart }) {
+// Hand history from the setup screen, as a link after the screen's intro line.
+export function SetupHistoryLink({ onClick }) {
+  if (!onClick) return null;
+  return (
+    <button type="button" data-testid="setup-history-btn" onClick={onClick}
+      className="whitespace-nowrap font-semibold text-gray-300 underline underline-offset-2 hover:text-white">
+      Hand history
+    </button>
+  );
+}
+
+export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, onBotCount, speedId, onSpeed, results, onStart, onHistory }) {
   const entry = sngEntry(levelId);
   const players = botCount + 1;
   const prizes = payouts(entry, players);
@@ -24,7 +35,7 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
         <h2 className="text-xl font-bold text-white">Sit & Go</h2>
         <p className="text-sm text-gray-400 mt-1">
           Everyone starts with {SNG_START_STACK.toLocaleString()} chips ({SNG_START_STACK / bb} big blinds at {sb}/{bb}).
-          The blinds keep rising and there are no rebuys: last one standing wins.
+          The blinds keep rising and there are no rebuys: last one standing wins. <SetupHistoryLink onClick={onHistory} />
         </p>
       </div>
 
