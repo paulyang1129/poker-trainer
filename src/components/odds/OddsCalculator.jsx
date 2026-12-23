@@ -1,6 +1,8 @@
-// The Odds tab: pick your hand, any opponents' hands you want to name and the
-// board, and see everyone's equity; enter the pot and the call to see the pot
-// odds and whether calling pays. The maths is in engine/oddsCalculator.js.
+// Odds (in the Review tab): pick your hand, any opponents' hands you want to
+// name and the board, and see everyone's equity; enter the pot and the call to
+// see the pot odds and whether calling pays. A decision from a hand you're
+// reviewing can open here (`incoming`) with its cards, board, pot and call
+// filled in. The maths is in engine/oddsCalculator.js.
 import { useEffect, useMemo, useState } from 'react';
 import CardSlot from '../evaluator/CardSlot';
 import CardPicker from '../evaluator/CardPicker';
@@ -41,7 +43,7 @@ function slotName(slot) {
   return `opponent ${slot.p}'s ${slot.i === 0 ? 'first' : 'second'} card`;
 }
 
-export default function OddsCalculator() {
+export default function OddsCalculator({ incoming = null, onBack = null }) {
   const [players, setPlayers] = useState(startPlayers);
   const [board, setBoard] = useState(startBoard);
   const [activeSlot, setActiveSlot] = useState({ kind: 'p', p: 0, i: 0 });
@@ -49,6 +51,16 @@ export default function OddsCalculator() {
   const [toCall, setToCall] = useState('');
   // The last answer, tagged with the inputs it was for (so a stale one shows dimmed).
   const [calc, setCalc] = useState({ key: '', result: null });
+
+  // A decision handed over from a hand review replaces what's here.
+  useEffect(() => {
+    if (!incoming) return;
+    setPlayers(incoming.players.map(h => [h[0] || null, h[1] || null]));
+    setBoard(incoming.board.map(c => c || null));
+    setPot(incoming.pot > 0 ? String(incoming.pot) : '');
+    setToCall(incoming.toCall > 0 ? String(incoming.toCall) : '');
+    setActiveSlot(null);
+  }, [incoming?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const usedCards = [...players.flat(), ...board].filter(Boolean);
   const key = JSON.stringify([players, board]);
@@ -118,6 +130,13 @@ export default function OddsCalculator() {
     <div className="space-y-3" data-testid="odds-calculator">
       {/* The title only on wider screens: on a phone the tab bar already says Odds,
           and the room keeps everyone's equity above the sticky card picker. */}
+      {onBack && (
+        <div data-testid="odds-from-review" className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-400/5 px-3 py-2">
+          <p className="text-[11px] text-sky-100 leading-snug">Your decision from the hand you're reviewing. Change any card to try other hands.</p>
+          <button type="button" data-testid="odds-back-to-review" onClick={onBack}
+            className="shrink-0 rounded-lg border border-white/15 px-2.5 py-1.5 text-[11px] font-semibold text-white">Back to the hand</button>
+        </div>
+      )}
       <div className="hidden sm:block text-center pt-1">
         <h1 className="text-lg font-extrabold tracking-wide">Odds calculator</h1>
         <p className="text-xs text-gray-400">Your equity against other hands, and what a call needs to pay.</p>

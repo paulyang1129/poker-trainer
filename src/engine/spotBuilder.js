@@ -9,7 +9,8 @@
 // a setup edited after the fact (fewer players, shorter stacks) keeps the
 // moves that still make sense and reports the first one that doesn't.
 //
-// All amounts are in big blinds (the small blind is 0.5). A move is
+// All amounts are in big blinds (the small blind is 0.5, or the ratio of the
+// blinds when the hand is counted in chips, e.g. 2/5 → 0.4). A move is
 //   { pos, act: 'fold'|'check'|'call'|'raise', to }
 // where `to` is the player's total bet on this street after a raise (or bet).
 // An all-in is a raise (or call) for the player's whole stack.
@@ -57,8 +58,9 @@ export function postflopOrder(n) {
   return ['SB', 'BB', ...seats.slice(3), 'BTN'];
 }
 
-// Round to a tenth of a big blind so sums like 0.1 + 0.2 stay clean.
-const r1 = x => Math.round(x * 100) / 100;
+// Round to a ten-thousandth of a big blind so sums like 0.1 + 0.2 stay clean
+// (fine enough that chip amounts at blinds like 1/3 convert back exactly).
+const r1 = x => Math.round(x * 10000) / 10000;
 
 export function defaultSetup(n = 6) {
   const players = clampPlayers(n);
@@ -116,7 +118,7 @@ export function buildSpot(setup) {
   // Antes are dead money (not part of anyone's street bet).
   if (ante > 0) for (const pos of positions) put(P[pos], ante);
   const sbPos = n === 2 ? 'BTN' : 'SB';
-  const sb = put(P[sbPos], 0.5); P[sbPos].streetBet = sb;
+  const sb = put(P[sbPos], sbSize(setup)); P[sbPos].streetBet = sb;
   const bb = put(P.BB, 1); P.BB.streetBet = bb;
 
   let street = 'preflop';
@@ -226,7 +228,7 @@ export function buildSpot(setup) {
     n, positions, players, street, pot, tableBet, toAct, done,
     winner: done === 'folded' ? live()[0] : null,
     options: toAct ? optionsFor(P[toAct], tableBet, lastRaise) : null,
-    log, streets, valid, error, ante,
+    log, streets, valid, error, ante, sb: sbSize(setup),
     order: street === 'preflop' ? preflopOrder(n) : postflopOrder(n),
   };
 }
@@ -254,16 +256,79 @@ export function boardNeeded(spot) {
 }
 
 // "UTG raises to 2.5 BB", "BB calls 1.5 BB", "BTN goes all in for 20 BB".
-export function describeMove(m) {
-  const bbs = x => `${fmtBB(x)} BB`;
+// With `money` (moneyOf) the amounts are written in the hand's own units.
+export function describeMove(m, money = null) {
+  const amt = x => (money ? money.text(x) : `${fmtBB(x)} BB`);
   if (m.act === 'fold') return `${m.pos} folds`;
   if (m.act === 'check') return `${m.pos} checks`;
-  if (m.act === 'call') return m.allIn ? `${m.pos} calls all in (${bbs(m.add)})` : `${m.pos} calls ${bbs(m.add)}`;
-  if (m.allIn) return `${m.pos} goes all in for ${bbs(m.to)}`;
-  return `${m.pos} ${m.label === 'bets' ? 'bets' : 'raises to'} ${bbs(m.to)}`;
+  if (m.act === 'call') return m.allIn ? `${m.pos} calls all in (${amt(m.add)})` : `${m.pos} calls ${amt(m.add)}`;
+  if (m.allIn) return `${m.pos} goes all in for ${amt(m.to)}`;
+  return `${m.pos} ${m.label === 'bets' ? 'bets' : 'raises to'} ${amt(m.to)}`;
 }
 
 export function fmtBB(x) {
   const v = Math.round(x * 10) / 10;
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+// ── Counting in chips ────────────────────────────────────────────────────────
+// A hand from a real game is easier to enter in that game's own amounts
+// ("blinds 1/2, I raised to 15"). setup.units 'chips' with setup.blinds
+// { sb, bb } (chip amounts) shows and takes every amount in chips; the replay
+// and the advice still work in big blinds, so nothing else changes.
+
+export const DEFAULT_BLINDS = { sb: 1, bb: 2 };
+
+export function blindsOf(setup) {
+  const b = setup?.blinds || {};
+  const bb = Number(b.bb) > 0 ? Number(b.bb) : DEFAULT_BLINDS.bb;
+  const sbRaw = Number(b.sb);
+  const sb = sbRaw > 0 && sbRaw <= bb ? sbRaw : bb / 2;
+  return { sb, bb };
+}
+
+// The small blind in big blinds: 0.5 unless the hand is counted in chips.
+export function sbSize(setup) {
+  if (setup?.units !== 'chips') return 0.5;
+  const { sb, bb } = blindsOf(setup);
+  return Math.round((sb / bb) * 10000) / 10000;
+}
+
+// 1234.5 -> "1,234.5"; 10 -> "10"; 9.99996 -> "10".
+export function fmtChips(x) {
+  const v = Math.round(x * 100) / 100;
+  return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+// How amounts read and are typed for this setup:
+//   fmt(bb)  -> the number alone ("7.5" in BB, "15" in chips)
+//   text(bb) -> with its unit when it needs one ("7.5 BB", "15")
+//   toBB(v) / fromBB(bb) convert a typed amount.
+export function moneyOf(setup) {
+  const chips = setup?.units === 'chips';
+  const { sb, bb } = blindsOf(setup);
+  const size = chips ? bb : 1;
+  const fmt = x => (chips ? fmtChips(x * size) : fmtBB(x));
+  return {
+    chips, blinds: { sb, bb }, unit: chips ? 'chips' : 'BB',
+    fmt,
+    text: x => (chips ? fmt(x) : `${fmtBB(x)} BB`),
+    toBB: v => (chips ? Math.round((Number(v) / size) * 10000) / 10000 : Number(v)),
+    fromBB: x => (chips ? Math.round(x * size * 100) / 100 : Math.round(x * 100) / 100),
+  };
+}
+
+// Change the blinds of a hand counted in chips. The chip amounts already typed
+// (stacks, the ante, every bet) stay the same, so their size in big blinds moves.
+export function setBlinds(setup, blinds) {
+  const old = blindsOf(setup);
+  const next = blindsOf({ blinds });
+  const f = old.bb / next.bb;
+  const scale = x => Math.round(Number(x) * f * 10000) / 10000;
+  if (setup.units !== 'chips' || f === 1) return { ...setup, blinds: next };
+  const stacks = Object.fromEntries(Object.entries(setup.stacks || {}).map(([k, v]) => [k, scale(v)]));
+  return {
+    ...setup, blinds: next, stackBB: scale(setup.stackBB), stacks, ante: scale(setup.ante || 0),
+    actions: (setup.actions || []).map(m => (m.to != null ? { ...m, to: scale(m.to) } : m)),
+  };
 }

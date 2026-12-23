@@ -1,12 +1,19 @@
-// Table settings for the hand builder: how many players, which seat is yours,
-// everyone's stack (one number for all, or one per seat) and the ante.
-import { useState } from 'react';
-import { positionsFor, preflopOrder, stackOf, MIN_PLAYERS, MAX_PLAYERS, POSITION_NAME, fmtBB } from '../../../engine/spotBuilder.js';
+// Table settings for a hand you set up: how many players, which seat is yours,
+// whether amounts are in big blinds or in the game's own chips (with its
+// blinds, for a hand from a real game), everyone's stack (one number for all,
+// or one per seat) and the ante.
+import { useEffect, useState } from 'react';
+import {
+  positionsFor, preflopOrder, stackOf, MIN_PLAYERS, MAX_PLAYERS, POSITION_NAME, fmtBB, setBlinds, blindsOf,
+} from '../../../engine/spotBuilder.js';
+import AmountInput from './AmountInput';
 
 const STACK_PICKS = [10, 25, 50, 100, 200];
 const ANTE_PICKS = [0, 0.1, 0.2, 0.5];
+const label = 'text-[10px] uppercase tracking-widest text-gray-400 font-semibold';
+const chip = on => `rounded-md px-2 py-1 text-[11px] font-semibold border ${on ? 'border-emerald-400 text-emerald-300 bg-emerald-500/10' : 'border-white/15 text-gray-300'}`;
 
-export default function TableSetup({ setup, onChange }) {
+export default function TableSetup({ setup, onChange, money }) {
   const [perSeat, setPerSeat] = useState(() => Object.keys(setup.stacks || {}).length > 0);
   const seats = preflopOrder(setup.players);
   const set = (patch) => onChange(s => ({ ...s, ...patch }));
@@ -21,7 +28,7 @@ export default function TableSetup({ setup, onChange }) {
     if (n > 0) stacks[pos] = n; else delete stacks[pos];
     return { ...s, stacks };
   });
-  const label = 'text-[10px] uppercase tracking-widest text-gray-400 font-semibold';
+  const box = 'rounded-md bg-black/40 border border-white/15 px-2 py-1.5 text-white text-sm tabular-nums';
 
   return (
     <section data-testid="spot-setup" className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-3">
@@ -54,6 +61,8 @@ export default function TableSetup({ setup, onChange }) {
         </div>
       </div>
 
+      <Units setup={setup} onChange={onChange} />
+
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <p className={label}>Stacks</p>
@@ -67,16 +76,13 @@ export default function TableSetup({ setup, onChange }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <label className="flex items-center gap-1.5 text-xs text-gray-400">
             <span>{perSeat ? 'Others' : 'Everyone'}</span>
-            <input type="number" inputMode="decimal" min="1" step="1" data-testid="spot-stack-all"
-              value={setup.stackBB} onChange={e => set({ stackBB: e.target.value })}
-              onBlur={() => set({ stackBB: Math.max(1, Number(setup.stackBB) || 100) })}
-              className="w-20 rounded-md bg-black/40 border border-white/15 px-2 py-1.5 text-white text-sm tabular-nums" />
-            <span>BB</span>
+            <AmountInput money={money} testId="spot-stack-all" label={`Everyone's stack in ${money.unit}`} min="1" fallback={100}
+              value={setup.stackBB} onChange={v => set({ stackBB: v })} className={`w-20 ${box}`} />
+            <span>{money.chips ? 'chips' : 'BB'}</span>
           </label>
           {STACK_PICKS.map(v => (
-            <button key={v} type="button" onClick={() => set({ stackBB: v })}
-              className={`rounded-md px-2 py-1 text-[11px] font-semibold border ${Number(setup.stackBB) === v ? 'border-emerald-400 text-emerald-300 bg-emerald-500/10' : 'border-white/15 text-gray-300'}`}>
-              {v}
+            <button key={v} type="button" onClick={() => set({ stackBB: v })} className={chip(Number(setup.stackBB) === v)}>
+              {money.chips ? `${v} BB` : v}
             </button>
           ))}
         </div>
@@ -85,10 +91,9 @@ export default function TableSetup({ setup, onChange }) {
             {seats.map(pos => (
               <label key={pos} className="flex items-center gap-1 rounded-lg bg-black/25 px-2 py-1.5 text-[11px] text-gray-400">
                 <span className={`w-10 shrink-0 font-bold ${pos === setup.hero ? 'text-amber-300' : 'text-gray-300'}`}>{pos}</span>
-                <input type="number" inputMode="decimal" min="0.5" step="0.5" aria-label={`${pos} stack in big blinds`}
-                  data-testid={`spot-stack-${pos}`}
-                  placeholder={fmtBB(stackOf({ ...setup, stacks: {} }, pos))}
-                  value={setup.stacks?.[pos] ?? ''} onChange={e => setSeatStack(pos, e.target.value)}
+                <AmountInput money={money} testId={`spot-stack-${pos}`} label={`${pos} stack in ${money.unit}`}
+                  placeholder={money.fmt(stackOf({ ...setup, stacks: {} }, pos))}
+                  value={setup.stacks?.[pos] ?? ''} onChange={v => setSeatStack(pos, v)}
                   className="w-full min-w-0 rounded bg-black/40 border border-white/10 px-1.5 py-1 text-white text-xs tabular-nums" />
               </label>
             ))}
@@ -98,14 +103,63 @@ export default function TableSetup({ setup, onChange }) {
 
       <div className="flex flex-wrap items-center gap-1.5">
         <p className={`${label} mr-1`}>Ante</p>
-        {ANTE_PICKS.map(v => (
-          <button key={v} type="button" data-testid={`spot-ante-${v}`} onClick={() => set({ ante: v })}
-            className={`rounded-md px-2 py-1 text-[11px] font-semibold border ${Number(setup.ante || 0) === v ? 'border-emerald-400 text-emerald-300 bg-emerald-500/10' : 'border-white/15 text-gray-300'}`}>
+        {money.chips ? (
+          <>
+            <button type="button" data-testid="spot-ante-0" onClick={() => set({ ante: 0 })} className={chip(!(Number(setup.ante) > 0))}>None</button>
+            <AmountInput money={money} testId="spot-ante-chips" label="Ante in chips" placeholder="0"
+              value={Number(setup.ante) > 0 ? setup.ante : ''} onChange={v => set({ ante: Number(v) > 0 ? v : 0 })}
+              className="w-20 rounded-md bg-black/40 border border-white/15 px-2 py-1 text-white text-xs tabular-nums" />
+          </>
+        ) : ANTE_PICKS.map(v => (
+          <button key={v} type="button" data-testid={`spot-ante-${v}`} onClick={() => set({ ante: v })} className={chip(Number(setup.ante || 0) === v)}>
             {v === 0 ? 'None' : `${fmtBB(v)} BB`}
           </button>
         ))}
         <span className="text-[10px] text-gray-500">each player</span>
       </div>
     </section>
+  );
+}
+
+// Big blinds, or the chips of the game the hand came from (with its blinds).
+function Units({ setup, onChange }) {
+  const chips = setup.units === 'chips';
+  const b = blindsOf(setup);
+  const [sb, setSb] = useState(String(b.sb));
+  const [bb, setBb] = useState(String(b.bb));
+  useEffect(() => { setSb(String(b.sb)); setBb(String(b.bb)); }, [b.sb, b.bb]);
+  const commit = (nsb, nbb) => {
+    const s = Number(nsb), B = Number(nbb);
+    if (!(B > 0) || !(s > 0) || s > B) return;
+    onChange(st => setBlinds(st, { sb: s, bb: B }));
+  };
+  const setUnits = (u) => onChange(s => ({ ...s, units: u, blinds: blindsOf(s) }));
+  const box = 'w-14 rounded-md bg-black/40 border border-white/15 px-1.5 py-1 text-white text-xs tabular-nums';
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className={label}>Amounts in</p>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-black/30 p-0.5" role="radiogroup" aria-label="Amounts in">
+          {[['bb', 'Big blinds'], ['chips', 'Chips']].map(([id, word]) => (
+            <button key={id} type="button" role="radio" aria-checked={(id === 'chips') === chips} data-testid={`spot-units-${id}`}
+              onClick={() => setUnits(id)}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${(id === 'chips') === chips ? 'bg-white/15 text-white' : 'text-gray-400'}`}>
+              {word}
+            </button>
+          ))}
+        </div>
+      </div>
+      {chips && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-400" data-testid="spot-blinds">
+          <span>Blinds</span>
+          <input type="number" inputMode="decimal" min="0" step="any" aria-label="Small blind" data-testid="spot-blind-sb"
+            value={sb} onChange={e => { setSb(e.target.value); commit(e.target.value, bb); }} className={box} />
+          <span>/</span>
+          <input type="number" inputMode="decimal" min="0" step="any" aria-label="Big blind" data-testid="spot-blind-bb"
+            value={bb} onChange={e => { setBb(e.target.value); commit(sb, e.target.value); }} className={box} />
+          <span className="text-[10px] text-gray-500">Type stacks and bets as they were at the table.</span>
+        </div>
+      )}
+    </div>
   );
 }

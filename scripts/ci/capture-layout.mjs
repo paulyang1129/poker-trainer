@@ -338,7 +338,8 @@ async function oddsTab(vp) {
   const label = `${vp.name}-odds`;
   const { ctx, page } = await freshPage(vp, false);
   try {
-    await openTab(page, 'Odds');
+    await openTab(page, 'Review');
+    await page.getByTestId('evaluator-mode-odds').click();
     const screen = page.locator('[data-mode="odds"]');
     for (const card of ['Ah', 'Kh', 'Qh', 'Jh', '2c']) await screen.getByTestId(`pick-${card}`).click();
     await screen.getByTestId('odds-slot-p1-0').click();
@@ -348,7 +349,7 @@ async function oddsTab(vp) {
     await page.getByTestId('odds-verdict').waitFor({ timeout: 10_000 });
     const m = await page.evaluate(() => {
       const box = el => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; };
-      const tabs = [...document.querySelectorAll('header button[aria-current], header button')].filter(b => /^(Evaluator|Trainer|Bots|Friends|Odds)$/.test(b.textContent.trim()));
+      const tabs = [...document.querySelectorAll('header button[aria-current], header button')].filter(b => /^(Review|Trainer|Bots|Friends)$/.test(b.textContent.trim()));
       const balance = [...document.querySelectorAll('header span')].find(s => /^\$[\d,.KMBT]+$/.test(s.textContent.trim()) && s.getBoundingClientRect().width);
       return {
         wide: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -458,8 +459,8 @@ async function evaluatorSpots(vp) {
   const label = `${vp.name}-evaluator-spot`;
   const { ctx, page } = await freshPage(vp, false);
   try {
-    await openTab(page, 'Evaluator');
-    const ev = page.locator('[data-mode="evaluator"]');
+    await openTab(page, 'Review');
+    const ev = page.locator('[data-tool="spot"]');
     for (const c of ['As', 'Kd']) await ev.getByTestId(`pick-${c}`).click();
     await page.getByTestId('spot-move-amount').fill('2.5');
     await page.getByTestId('spot-move-raise').click();
@@ -483,6 +484,22 @@ async function evaluatorSpots(vp) {
     if (await wide()) problems.push(`${label}: the page scrolls sideways (flop)`);
     await page.getByTestId('spot-advice').scrollIntoViewIfNeeded();
     await shot(page, `${label}-flop.png`);
+    // The review of the hand: the preflop decision opened, with its odds.
+    await page.getByTestId('review-decision-1').waitFor({ timeout: 20_000 });
+    await page.locator('[data-testid="review-decision-1"]:not([data-tier=""])').waitFor({ timeout: 20_000 });
+    await page.getByTestId('review-decision-1').click();
+    await page.getByTestId('review-advice-1').scrollIntoViewIfNeeded();
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (review)`);
+    await shot(page, `${label}-review.png`);
+    await page.getByTestId('review-panel').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -80));
+    await shot(page, `${label}-review-list.png`);
+    // The same decision in Odds.
+    await page.getByTestId('review-advice-1').getByTestId('spot-open-odds').click();
+    await page.getByTestId('odds-verdict').waitFor({ timeout: 15_000 });
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (odds from review)`);
+    await shot(page, `${label}-odds-from-review.png`);
+    await page.getByTestId('evaluator-mode-spot').click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(200);
     await shot(page, `${label}-top.png`);

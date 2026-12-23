@@ -68,8 +68,8 @@ function situationFor(setup, spot, hole = setup.heroCards) {
   const hero = spot.players.find(p => p.pos === setup.hero);
   const need = BOARD_COUNT[spot.street];
   const history = [];
-  if (spot.n === 2) history.push({ street: 'preflop', id: 'BTN', action: 'post', total: 0.5 * BB });
-  else history.push({ street: 'preflop', id: 'SB', action: 'post', total: 0.5 * BB });
+  if (spot.n === 2) history.push({ street: 'preflop', id: 'BTN', action: 'post', total: Math.round(spot.sb * BB) });
+  else history.push({ street: 'preflop', id: 'SB', action: 'post', total: Math.round(spot.sb * BB) });
   history.push({ street: 'preflop', id: 'BB', action: 'post', total: BB });
   let top = 1;
   let street = 'preflop';
