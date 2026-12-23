@@ -9,7 +9,8 @@
  *        shows each street.
  * FP-03  While the hand plays out there are no action buttons, and clicks can't
  *        act for the player.
- * FP-04  Standing up during the play-out goes to the setup screen and stays there.
+ * FP-04  Standing up during the play-out goes to the setup screen and stays there,
+ *        and the folded hand is still saved to the history and the session summary.
  * FP-05  Many folded hands in a row keep every chip (bots bet, raise and fold).
  */
 import { test, expect } from '@playwright/test';
@@ -172,6 +173,14 @@ test('FP-04 · standing up during the play-out goes to setup and stays there', a
   expect((await gs(page)).phase).toBe('setup');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('poker-trainer-botpractice-chips')).player);
   expect(saved, 'the bank is what was left after the fold').toBe(5_000_000 - (before.handStartChips - before.playerChips));
+
+  // The folded hand is kept: in the hand history, and in the sitting's summary.
+  const history = await page.evaluate(() => JSON.parse(localStorage.getItem('__POKER_HAND_HISTORY__') || '[]'));
+  expect(history.length, 'the hand left during its play-out is in the history').toBe(1);
+  expect(history[0].result.won).toBe(false);
+  // (written this way round so a fold that cost nothing compares 0 with 0, not -0)
+  expect(history[0].result.playerNet).toBe(before.playerChips - before.handStartChips);
+  await expect(page.locator('[data-testid="session-summary"]')).toContainText('1hands');
 });
 
 test('FP-05 · many folded hands keep every chip', async ({ page }) => {

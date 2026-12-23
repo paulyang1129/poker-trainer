@@ -206,7 +206,7 @@ export const MULTIWAY_SITUATIONS = [
         why: 'An overpair is well ahead of a short stack that jams with tens, draws and smaller pairs. The price is good and the cutoff can only win 15.5 big blinds from you.',
         miss: { fold: 'An overpair is a clear call against a short stack’s jam.' } },
       { hero: 'K:? Q:?', board: ['T:x', '6:y', '2:z', '*:?', '*:?'], best: ['fold'],
-        why: 'Two overcards and a gutshot need about 40% to call, and they have less, with the big blind still to act behind you. Let this one go.',
+        why: 'Two overcards with no draw need about 40% to call, and they have less, with the big blind still to act behind you. Let this one go.',
         miss: { call: 'Calling an all-in with no pair needs better odds than this, and the big blind can still come in.', raise: 'Raising with nothing against an all-in has no fold equity on the short stack.' }, cost: 0.8 },
     ],
   },
