@@ -110,7 +110,7 @@ function DecisionOdds({ advice, setup, spot, money, onOpenOdds }) {
       </div>
       {odds && (
         <p data-testid="spot-price" className="text-xs text-gray-300 leading-snug">
-          Calling {money.text(advice.toCall)} to win a pot of {money.text(odds.winTotal)}: pot odds {ratioText(odds.ratio)}.
+          Calling {money.text(advice.toCall)} to win a pot of {money.text(odds.winTotal)}: pot odds <span className="whitespace-nowrap">{ratioText(odds.ratio)}</span>.
         </p>
       )}
       {verdict && (

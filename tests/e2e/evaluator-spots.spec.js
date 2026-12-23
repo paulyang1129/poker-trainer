@@ -236,9 +236,10 @@ test('ES-08 · a hand from another game, in chips', async ({ page }) => {
   await expect(page.getByTestId('spot-grade')).toHaveAttribute('data-tier', 'mistake', { timeout: 20_000 });
   await expect(page.getByTestId('spot-best')).toContainText('Raise to');
   await expect(page.getByTestId('spot-best')).not.toContainText('BB');
-  // Changing the blinds keeps what was typed in chips.
+  // Changing the blinds keeps what was typed in chips (2/6: the raise to 15 still fits).
   await page.getByTestId('spot-retry').click();
-  await page.getByTestId('spot-blind-bb').fill('10');
+  await page.getByTestId('spot-blind-bb').fill('6');
+  await expect(page.getByTestId('spot-pot')).toHaveText('Pot 23');           // 2 + 6 + 15
   await expect(page.getByTestId('spot-log')).toContainText('UTG raises to 15');
   await expect(page.getByTestId('spot-seatbox-BTN')).toContainText('500');
   // Back to big blinds: the same hand, read in big blinds.
