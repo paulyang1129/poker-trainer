@@ -1,7 +1,9 @@
 // Unified card component — renders either a face-up card or the premium navy/gold card back.
 // Pass faceDown={true} or omit card to show the back. Replaces PlayingCard + CardBack.
 import { RANK_LABEL } from '../../engine/handEvaluator';
+import { useSyncExternalStore } from 'react';
 import { CARD_DESIGNS } from './Cosmetics';
+import { getCardDesign, subscribeCardDesign } from '../../ui/cardDesign';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const IS_RED = { h: true, d: true, s: false, c: false };
@@ -62,15 +64,23 @@ const DIMS = {
   lg: { w: 64, h: 96, r: 9 },
 };
 
+// Face sizes: corner rank and suit, and the centre symbol, per card size.
+const FACE = {
+  sm: { pad: [3, 4], rank: 9, suit: 7.5, mid: 16 },
+  md: { pad: [3, 4], rank: 11, suit: 9, mid: 26 },
+  lg: { pad: [5, 6], rank: 14, suit: 11, mid: 34 },
+};
+
 // card: { rank, suit } object, or null
 // faceDown: show the card back even if card is provided
 // size: 'sm' | 'md' | 'lg'
 // animDelay (ms): deal slide-in animation; undefined = no deal animation
 // flipIn: face-up reveal flip animation (showdown / community card reveal)
 // disabled, active, onClick: picker/slot interaction states
-// design: a card design id from the item shop (your own cards), null = the standard deck
+// design: a card design id from the item shop; left out = the design you
+// picked (ui/cardDesign.js), null = the standard deck
 export default function Card({
-  design = null,
+  design,
   card,
   faceDown = false,
   size = 'lg',
@@ -80,8 +90,10 @@ export default function Card({
   animDelay,
   flipIn = false,
 }) {
+  const mine = useSyncExternalStore(subscribeCardDesign, getCardDesign, getCardDesign);
+  const designId = design === undefined ? mine : design;
   const isBack = faceDown || !card;
-  const look = design ? CARD_DESIGNS[design] : null;
+  const look = designId ? CARD_DESIGNS[designId] : null;
   const { w, h, r } = DIMS[size] || DIMS.lg;
 
   const animStyle = {};
@@ -112,7 +124,7 @@ export default function Card({
           boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.06), 0 2px 10px rgba(0,0,0,0.5)',
         }}
         onClick={!disabled ? onClick : undefined}
-        data-design={look?.back ? design : undefined}
+        data-design={look?.back ? designId : undefined}
       >
         <BackFace size={size} line={look?.back?.line} />
       </div>
@@ -125,6 +137,7 @@ export default function Card({
   const sym = SUIT_SYMBOL[suit];
   const face = look?.face;
   const ink = face?.ink?.[suit] || (red ? face?.red || '#b91c1c' : face?.black || '#0f0f0f');
+  const f = FACE[size] || FACE.lg;
 
   const shadow = disabled
     ? {}
@@ -136,57 +149,61 @@ export default function Card({
     ...baseLayout, ...shadow,
     background: face?.bg || 'linear-gradient(150deg, #fffef8 0%, #fdf8ec 100%)',
   };
+  // A design's lettering: its font, a glow for the neon deck, a little more
+  // weight where the face is dark so the rank stays easy to read.
+  const text = {
+    color: ink,
+    fontFamily: face?.font || undefined,
+    textShadow: face?.glow ? `0 0 ${size === 'sm' ? 3 : 5}px ${ink}` : undefined,
+  };
+  // A frame sits just inside the edge, and the corners move in past it so the
+  // rank never sits on its line.
+  const inset = face?.frame ? (size === 'sm' ? 1.5 : 2) : 0;
+  const push = face?.frame ? inset + (face.frameDouble ? 3 : 1.5) : 0;
+  const pad = [f.pad[0] + push * 0.6, f.pad[1] + push * 0.6];
+  const corner = (flip) => (
+    <div style={{
+      ...text, position: 'absolute', lineHeight: 1, textAlign: 'center',
+      ...(flip ? { bottom: pad[0], right: pad[1], transform: 'rotate(180deg)' } : { top: pad[0], left: pad[1] }),
+    }}>
+      <div style={{ fontSize: f.rank * (face?.rankScale || 1), fontWeight: 900, letterSpacing: face?.font ? '-0.02em' : undefined }}>{label}</div>
+      <div style={{ fontSize: f.suit, fontWeight: 700 }}>{sym}</div>
+    </div>
+  );
+  // The middle: the suit, alone (standard), in a ring, or in a filled disc.
+  const ringSize = Math.round(f.mid * 1.35);
+  const middle = face?.centre === 'ring' || face?.centre === 'disc' ? (
+    <div className="absolute inset-0 flex items-center justify-center">
+      <div style={{
+        ...text, width: ringSize, height: ringSize, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: f.mid * 0.78, fontWeight: 900, lineHeight: 1,
+        border: face.centre === 'ring' ? `${size === 'sm' ? 1 : 1.5}px solid ${face.frame || ink}` : 'none',
+        background: face.centre === 'disc' ? (face.disc || 'rgba(0,0,0,0.06)') : 'transparent',
+      }}>{sym}</div>
+    </div>
+  ) : face?.centre === 'rank' ? (
+    <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ ...text, lineHeight: 0.9 }}>
+      <div style={{ fontSize: f.mid * 0.72, fontWeight: 900 }}>{label}</div>
+      <div style={{ fontSize: f.mid * 0.5, fontWeight: 900 }}>{sym}</div>
+    </div>
+  ) : (
+    <div style={{ ...text, fontSize: f.mid, fontWeight: 900, lineHeight: 1 }}
+      className="absolute inset-0 flex items-center justify-center">{sym}</div>
+  );
 
-  if (size === 'sm') {
-    return (
-      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
-        <CardEdge />
-        <div style={{ color: ink, position: 'absolute', top: 3, left: 4, lineHeight: 1 }}>
-          <div style={{ fontSize: 9, fontWeight: 900 }}>{label}</div>
-          <div style={{ fontSize: 7.5, fontWeight: 700 }}>{sym}</div>
-        </div>
-        <div style={{ color: ink, fontSize: 16, fontWeight: 900, lineHeight: 1 }}
-          className="absolute inset-0 flex items-center justify-center">{sym}</div>
-        <div style={{ color: ink, position: 'absolute', bottom: 3, right: 4, lineHeight: 1, transform: 'rotate(180deg)' }}>
-          <div style={{ fontSize: 9, fontWeight: 900 }}>{label}</div>
-          <div style={{ fontSize: 7.5, fontWeight: 700 }}>{sym}</div>
-        </div>
-      </div>
-    );
-  }
-
-  if (size === 'md') {
-    return (
-      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
-        <CardEdge />
-        <div style={{ color: ink, position: 'absolute', top: 3, left: 4, lineHeight: 1 }}>
-          <div style={{ fontSize: 11, fontWeight: 900 }}>{label}</div>
-          <div style={{ fontSize: 9, fontWeight: 700 }}>{sym}</div>
-        </div>
-        <div style={{ color: ink, fontSize: 26, fontWeight: 900 }}
-          className="absolute inset-0 flex items-center justify-center">{sym}</div>
-        <div style={{ color: ink, position: 'absolute', bottom: 3, right: 4, lineHeight: 1, transform: 'rotate(180deg)' }}>
-          <div style={{ fontSize: 11, fontWeight: 900 }}>{label}</div>
-          <div style={{ fontSize: 9, fontWeight: 700 }}>{sym}</div>
-        </div>
-      </div>
-    );
-  }
-
-  // lg
   return (
-    <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
+    <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? designId : undefined}>
+      {face?.pattern && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, backgroundImage: face.pattern, pointerEvents: 'none' }} />}
+      {face?.frame && (
+        <div aria-hidden="true" style={{
+          position: 'absolute', inset, borderRadius: Math.max(2, r - inset),
+          border: `${face.frameDouble ? 3 : 1}px ${face.frameDouble ? 'double' : 'solid'} ${face.frame}`, pointerEvents: 'none',
+        }} />
+      )}
       <CardEdge />
-      <div style={{ color: ink, position: 'absolute', top: 5, left: 6, lineHeight: 1 }}>
-        <div style={{ fontSize: 14, fontWeight: 900 }}>{label}</div>
-        <div style={{ fontSize: 11, fontWeight: 700 }}>{sym}</div>
-      </div>
-      <div style={{ color: ink, fontSize: 34, fontWeight: 900 }}
-        className="absolute inset-0 flex items-center justify-center">{sym}</div>
-      <div style={{ color: ink, position: 'absolute', bottom: 5, right: 6, lineHeight: 1, transform: 'rotate(180deg)' }}>
-        <div style={{ fontSize: 14, fontWeight: 900 }}>{label}</div>
-        <div style={{ fontSize: 11, fontWeight: 700 }}>{sym}</div>
-      </div>
+      {corner(false)}
+      {middle}
+      {corner(true)}
     </div>
   );
 }

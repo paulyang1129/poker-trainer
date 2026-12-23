@@ -631,3 +631,21 @@ body {
 
   .action-bar > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 }
+
+/* Shop sheet (ChipShop.jsx): never taller than the part of the screen you can
+   see. 100dvh shrinks with a phone browser's address bar (90vh did not, so the
+   sheet's top with its Done button sat under the bar). Only its body scrolls. */
+.shop-overlay {
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.shop-sheet {
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.shop-sheet-body {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 639px) {
+  .shop-overlay { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+}
