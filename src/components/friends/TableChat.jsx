@@ -167,46 +167,15 @@ export function ChatBubble({ line, below = false }) {
 // cards and the action bar fully, chip counts a little.
 const HARD = '[data-card], [data-testid="action-bar"], [data-testid="friends-chat-panel"]';
 const SOFT = '[data-testid^="chip-bot-"], [data-testid="chip-player"], [data-testid="friends-pot"]';
-function SeatBubble({ seat, line, stamp }) {
-  const ref = useRef(null);
-  const [spot, setSpot] = useState(null);
-  useLayoutEffect(() => {
-    let frame = 0;
-    const place = () => {
-      const el = ref.current;
-      const anchor = document.querySelector(`[data-chat-anchor="${seat}"]`);
-      if (!el || !anchor) { setSpot(null); return; }
-      const rects = (sel) => [...document.querySelectorAll(sel)].map(n => n.getBoundingClientRect()).filter(r => r.width && r.height);
-      const others = [...document.querySelectorAll('[data-testid="friends-seat-bubble"]')]
-        .filter(n => n !== el && n.dataset.placed === 'true' && Number(n.dataset.seat) < seat)
-        .map(n => n.getBoundingClientRect());
-      const header = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
-      const seatEl = document.querySelector(`[data-testid="friends-seat-${seat}"]`);
-      // Measured as a plain bubble (a banner has its own fixed size).
-      if (el.dataset.side !== 'banner') { el.dataset.w = el.offsetWidth; el.dataset.h = el.offsetHeight; }
-      const next = placeBubble(anchor.getBoundingClientRect(), Number(el.dataset.w), Number(el.dataset.h), {
-        vw: window.innerWidth, vh: window.innerHeight, minTop: header, hard: [...rects(HARD), ...others], soft: rects(SOFT),
-        seat: seatEl ? seatEl.getBoundingClientRect() : null,
-      });
-      // Nowhere clear: no bubble (the message is still in the chat and on the Chat count).
-      setSpot(next && next.hardHit === 0 ? next : null);
-    };
-    place();
-    const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
-    window.addEventListener('resize', again);
-    window.addEventListener('scroll', again, true);
-    // The table moves under it (cards dealt, a seat filled): look again now and then.
-    const t = setInterval(again, 400);
-    return () => { cancelAnimationFrame(frame); clearInterval(t); window.removeEventListener('resize', again); window.removeEventListener('scroll', again, true); };
-  }, [seat, line.id, stamp]);
-
+// One bubble, drawn where SeatChatBubbles placed it (spot null: not placed, hidden).
+function SeatBubble({ seat, line, spot, setRef }) {
   const tailStyle = !spot ? {} : spot.side === 'top' ? { left: spot.tail - 5, bottom: -5 }
     : spot.side === 'bottom' ? { left: spot.tail - 5, top: -5 }
       : spot.side === 'right' ? { top: spot.tail - 5, left: -5 } : { top: spot.tail - 5, right: -5 };
   const banner = spot?.side === 'banner';
   const edge = line.quick ? 'rgba(240,165,0,0.6)' : 'rgba(255,255,255,0.22)';
   return (
-    <div ref={ref} data-testid="friends-seat-bubble" data-seat={seat} data-placed={spot ? 'true' : 'false'} data-side={spot?.side}
+    <div ref={setRef} data-testid="friends-seat-bubble" data-seat={seat} data-placed={spot ? 'true' : 'false'} data-side={spot?.side}
       role="status" className="fixed z-[45] rounded-2xl px-2.5 py-1 text-xs"
       style={{
         left: spot ? spot.left : -9999, top: spot ? spot.top : -9999, pointerEvents: 'none',
@@ -223,6 +192,47 @@ function SeatBubble({ seat, line, stamp }) {
 }
 
 // bubbles: { [seat]: line }, each shown until it's replaced or times out.
+// All the bubbles are placed together, in seat order, each clear of the ones
+// placed before it, so two never land on each other while the table moves.
 export function SeatChatBubbles({ bubbles, stamp }) {
-  return Object.entries(bubbles).map(([seat, line]) => <SeatBubble key={`${seat}-${line.id}`} seat={Number(seat)} line={line} stamp={stamp} />);
+  const els = useRef({});
+  const [spots, setSpots] = useState({});
+  const key = Object.entries(bubbles).map(([seat, l]) => `${seat}:${l.id}`).join(',');
+  useLayoutEffect(() => {
+    let frame = 0;
+    const place = () => {
+      const rects = (sel) => [...document.querySelectorAll(sel)].map(n => n.getBoundingClientRect()).filter(r => r.width && r.height);
+      const hard = rects(HARD), soft = rects(SOFT);
+      const header = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
+      const next = {};
+      for (const seat of Object.keys(bubbles).map(Number).sort((a, b) => a - b)) {
+        const el = els.current[seat];
+        const anchor = document.querySelector(`[data-chat-anchor="${seat}"]`);
+        if (!el || !anchor) continue;
+        // Measured as a plain bubble (a banner has its own fixed size).
+        if (el.dataset.side !== 'banner') { el.dataset.w = el.offsetWidth; el.dataset.h = el.offsetHeight; }
+        const seatEl = document.querySelector(`[data-testid="friends-seat-${seat}"]`);
+        const spot = placeBubble(anchor.getBoundingClientRect(), Number(el.dataset.w), Number(el.dataset.h), {
+          vw: window.innerWidth, vh: window.innerHeight, minTop: header, hard, soft,
+          seat: seatEl ? seatEl.getBoundingClientRect() : null,
+        });
+        // Nowhere clear: no bubble (the message is still in the chat and on the Chat count).
+        if (!spot || spot.hardHit > 0) continue;
+        next[seat] = spot;
+        hard.push({ left: spot.left, top: spot.top, right: spot.left + spot.w, bottom: spot.top + spot.h });
+      }
+      setSpots(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    place();
+    const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
+    window.addEventListener('resize', again);
+    window.addEventListener('scroll', again, true);
+    // The table moves under them (cards dealt, a seat filled, the chat closed): look again now and then.
+    const t = setInterval(again, 300);
+    return () => { cancelAnimationFrame(frame); clearInterval(t); window.removeEventListener('resize', again); window.removeEventListener('scroll', again, true); };
+  }, [key, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  return Object.entries(bubbles).map(([seat, line]) => (
+    <SeatBubble key={`${seat}-${line.id}`} seat={Number(seat)} line={line} spot={spots[seat] || null}
+      setRef={(n) => { if (n) els.current[seat] = n; else delete els.current[seat]; }} />
+  ));
 }
