@@ -232,7 +232,9 @@ export default function SpotBuilder({ onOpenOdds }) {
   const lastHero = reviews.at(-1);
 
   return (
-    <div className="space-y-3" data-testid="spot-builder">
+    // On a computer: the table set-up on the left, the action, the advice and the review beside it.
+    <div className="space-y-3 desk-cols" data-testid="spot-builder">
+      <div className="space-y-3">
       <p className="text-xs text-gray-400 leading-snug px-1">
         Type in a hand you played, here or in any other game: the table, your cards and what everyone did.
         At each of your decisions you'll see the odds and whether your move was right.
@@ -242,6 +244,9 @@ export default function SpotBuilder({ onOpenOdds }) {
       {note && <p data-testid="spot-note" className="text-[11px] text-amber-300 px-1">{note}</p>}
 
       <SpotTable setup={setup} spot={spot} slot={slot} onSlot={openSlot} money={money} />
+      </div>
+
+      <div className="space-y-3">
 
       {/* The action so far */}
       <section data-testid="spot-log" className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
@@ -366,6 +371,7 @@ export default function SpotBuilder({ onOpenOdds }) {
           <CardPicker usedCards={used} onCardSelect={pickCard} activeSlot={slot} prompt={`Pick ${slotWord}`} />
         </div>
       )}
+      </div>
     </div>
   );
 }

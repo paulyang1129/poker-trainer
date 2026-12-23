@@ -207,6 +207,11 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   buttons (index.css, max-height 780px); phones held sideways (landscape, max-height 500px) put
   your seat and the buttons beside the table (.table-screen-side). scripts/ci/capture-layout.mjs
   checks every table at phone sizes upright and sideways, tablet and desktop.
+- Computer screens (`DESK_QUERY` in useTableFit.js: at least 1024px wide and 600px tall, mirrored in index.css):
+  the page widens to up to 1600px, `.desk-cols` puts a screen's two parts side by side (Trainer start and review,
+  Bots setup, Friends lobby, Evaluator), `.desk-hand` puts the Trainer's situation story beside the table, the Bots
+  and Friends tables grow to `DESK_TABLE_MAX_W` x `DESK_TABLE_HS` (seatLayout.js) with md board cards from 280px tall
+  (feltSpots keeps board and pot centred), and the action buttons stay 760px wide. Phones never match it.
 - `index.css` for design tokens (CSS custom properties), keyframe animations, and custom scrollbar styles
 - Inline `style={{}}` only for dynamic values (e.g., percentage widths)
 - No CSS modules

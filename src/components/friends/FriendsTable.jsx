@@ -309,17 +309,20 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
         </p>
       )}
 
-      {invited && joinBlock}
+      {/* On a computer, hosting and joining sit side by side. */}
+      <div className="space-y-3 desk-cols">
+        {invited && joinBlock}
 
-      <section className="rounded-2xl p-4 space-y-3" style={panel}>
-        <h2 className="font-bold">Host a table</h2>
-        <StackField stackText={stackText} setStackText={setStackText} input={input} />
-        <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-lg py-3 font-bold" style={{ background: ready ? '#e03030' : '#2a2a33' }}>
-          Host a table
-        </button>
-      </section>
+        <section className="rounded-2xl p-4 space-y-3" style={panel}>
+          <h2 className="font-bold">Host a table</h2>
+          <StackField stackText={stackText} setStackText={setStackText} input={input} />
+          <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-lg py-3 font-bold" style={{ background: ready ? '#e03030' : '#2a2a33' }}>
+            Host a table
+          </button>
+        </section>
 
-      {!invited && joinBlock}
+        {!invited && joinBlock}
+      </div>
     </div>
   );
 }

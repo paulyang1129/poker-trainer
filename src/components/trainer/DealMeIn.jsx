@@ -45,11 +45,24 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
-import { useSideLayout } from '../shared/useTableFit';
+import { useDesktop, useSideLayout, useTallDesktop } from '../shared/useTableFit';
 
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
 const PLAYER_BET_X = -84;
+// The table on a computer screen: taller, with bigger board cards, so it fills
+// the column beside the situation's story. The layout zones (PokerTable.jsx) are
+// for 220px with md cards; a taller table moves the board and pot down to stay
+// centred, and bigger cards push them apart (half the extra height each way).
+const TRAINER_TABLE = {
+  phone: { height: 220, card: 'md', slot: { w: 46, h: 66 }, cardH: 70 },
+  desk:  { height: 260, card: 'md', slot: { w: 46, h: 66 }, cardH: 70 },
+  tall:  { height: 300, card: 'lg', slot: { w: 62, h: 92 }, cardH: 96 },
+};
+function trainerSpots(t) {
+  const shift = (t.height - 220) / 2, extra = (t.cardH - 70) / 2;
+  return { boardTop: 44 + shift - extra, potTop: 118 + shift + extra };
+}
 const withDx = (o, dx) => (o ? { ...o, dx } : o);
 
 // The avatars moved to shared/PlayerAvatars.jsx. Re-exported here until the
@@ -73,6 +86,11 @@ function toOppAct(a, checkAmount = 0) {
 function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
   const side = useSideLayout(); // phone held sideways: buttons beside the table
+  // Computer screens: the story beside the table, and a bigger table.
+  const desk = useDesktop() && !side;
+  const tall = useTallDesktop() && !side;
+  const tableLook = tall ? TRAINER_TABLE.tall : desk ? TRAINER_TABLE.desk : TRAINER_TABLE.phone;
+  const tableSpots = trainerSpots(tableLook);
   const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
   const [game, setGame]             = useState(null);
   const [decisions, setDecisions]   = useState([]);
@@ -873,7 +891,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   if (phase === 'idle') {
     return (
-      <div className="space-y-4">
+      // On a computer: the picker and Deal on the left, leaks and stats on the right.
+      <div className="space-y-4 desk-cols">
         {/* Deal first: the screen opens on the thing you came to do. */}
         <div className="text-center space-y-3 pt-2">
           <div>
@@ -904,9 +923,11 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           </button>
         </div>
 
-        {!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}
+        <div className="space-y-4">
+          {!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}
 
-        <StatsPanel stats={stats} onReset={setStats} />
+          <StatsPanel stats={stats} onReset={setStats} />
+        </div>
       </div>
     );
   }
@@ -917,7 +938,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     const gameOver    = !drill && (playerChips <= 0 || oppChips <= 0);
     if (gameOver) return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     return (
-      <div className="space-y-6">
+      // On a computer: the review on the left, your stats beside it.
+      <div className="space-y-6 desk-cols desk-wide-left">
         <Scorecard
           decisions={decisions}
           holeCards={game.holeCards}
@@ -1029,6 +1051,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
     <>
       {/* Oval poker table */}
       <PokerTable
+        height={tableLook.height}
+        potTop={tableSpots.potTop}
         // The pot empties as the winnings leave it: the pot-win chip carries it away.
         pot={potOnTable > 0 && !potWinAnim?.length ? potOnTable : 0}
         playerBetAnim={playerBetAnim}
@@ -1050,7 +1074,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         )}
 
         {/* Community cards */}
-        <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 44 }}>
+        <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: tableSpots.boardTop }}>
           {[0, 1, 2, 3, 4].map(i => {
             const isRevealed = i < visibleBoard.length;
             return (
@@ -1059,7 +1083,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
                   key={`${dealKey}-c${i}-${isRevealed}`}
                   card={game.board[i]}
                   faceDown={false}
-                  size="md"
+                  size={tableLook.card}
                   animDelay={communityDelay(i)}
                 />
               ) : (
@@ -1069,7 +1093,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
                   data-testid="board-slot-empty"
                   aria-hidden="true"
                   className="rounded-lg"
-                  style={{ width: 46, height: 66, border: '1.5px dashed rgba(255,255,255,0.14)' }}
+                  style={{ width: tableLook.slot.w, height: tableLook.slot.h, border: '1.5px dashed rgba(255,255,255,0.14)' }}
                 />
               )
             );
@@ -1190,15 +1214,30 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       </div>
     );
   }
-  return (
-    <div className="space-y-2">
-      {banner}
+  const tableColumn = (
+    <>
       {/* Up against the table's top rail, so the table and buttons fit short screens. */}
       <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
       {table}
       {heroSeat}
       {streetRow}
       {actionBar}
+    </>
+  );
+  // Computer screens: the situation's story and how the hand got here in a column
+  // on the left, the table and your buttons beside it.
+  if (desk && banner) {
+    return (
+      <div className="desk-hand">
+        <div className="desk-aside">{banner}</div>
+        <div className="space-y-2 desk-table">{tableColumn}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {banner}
+      {tableColumn}
     </div>
   );
 }

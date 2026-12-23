@@ -127,7 +127,9 @@ function HandEvaluator() {
     : ['the first flop card', 'the second flop card', 'the third flop card', 'the turn card', 'the river card'][slot.index];
 
   return (
-    <div className="space-y-3">
+    // On a computer: the table and result on the left, the card picker beside it.
+    <div className="space-y-3 desk-cols">
+      <div className="space-y-3">
       {/* Poker Table — your hand first (the picker fills it first), then the board */}
       <div
         className="relative rounded-[36px] overflow-hidden"
@@ -178,6 +180,7 @@ function HandEvaluator() {
           style={{ minHeight: 44 }}>
           Clear All
         </button>
+      </div>
       </div>
 
       <CardPicker usedCards={usedCards} onCardSelect={handleCardSelect} activeSlot={activeSlot}
