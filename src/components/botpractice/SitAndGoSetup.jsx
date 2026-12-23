@@ -28,6 +28,8 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
         </p>
       </div>
 
+      {/* On a computer the levels and the rest of the setup sit side by side (.desk-cols). */}
+      <div className="space-y-4 desk-cols">
       <LevelPicker
         levelId={levelId}
         bank={bank}
@@ -37,6 +39,7 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
         showBlinds={false}
       />
 
+      <div className="space-y-4">
       <div className={card}>
         <p className={`${label} text-center`}>Opponents</p>
         <div className="flex justify-center gap-3">
@@ -126,6 +129,8 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
       >
         ♠ Pay {shortChips(entry)} and start
       </button>
+      </div>
+      </div>
     </div>
   );
 }
