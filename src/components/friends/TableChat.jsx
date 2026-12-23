@@ -1,0 +1,157 @@
+// Chat at a friends table: the Chat button in the table bar (with a count of
+// new messages), the chat panel (the conversation, one-tap quick messages and a
+// box to type in) and the bubble that shows a new message for a few seconds
+// while the panel is closed.
+//
+// The panel drops down from the top of the screen (on a phone held sideways it
+// covers the table's half, on a computer it sits at the right under the table bar), so
+// your own cards and the action buttons at the bottom stay in view and usable.
+// The bubble sits where the table's other notes do, over the table bar, and
+// lets taps through. Rules and the quick messages: engine/tableChat.js.
+import { useEffect, useRef, useState } from 'react';
+import { QUICK_MESSAGES, CHAT_MAX_LEN, cleanChatText } from '../../engine/tableChat';
+import { loadPref, savePref } from '../../platform/storage';
+import { useDesktop, useSideLayout } from '../shared/useTableFit';
+
+export const CHAT_BUBBLE_MS = 4_000;
+const POPUPS_PREF = 'poker-trainer-chat-popups';
+export const chatPopupsOn = () => loadPref(POPUPS_PREF, 'on') !== 'off';
+
+const quiet = { color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' };
+
+// How many lines came from other people since you last had the panel open.
+export function unreadCount(lines, seenId, mySeat) {
+  const from = seenId ? lines.findIndex(l => l.id === seenId) + 1 : 0;
+  return lines.slice(from).filter(l => l.note || l.seat !== mySeat).length;
+}
+
+export function ChatButton({ unread, open, onClick, className, style }) {
+  return (
+    <button data-testid="friends-chat-open" onClick={onClick} className={className} aria-expanded={open}
+      aria-label={unread ? `Chat, ${unread} new` : 'Chat'} title="Table chat" style={{ ...style, position: 'relative' }}>
+      {/* A speech bubble: the bar has little room on a phone. */}
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z" />
+      </svg>
+      {unread > 0 && (
+        <span data-testid="friends-chat-unread" className="tabular-nums" style={{
+          position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999,
+          background: '#e03030', color: '#fff', fontSize: 10, fontWeight: 800, lineHeight: '18px', textAlign: 'center',
+        }}>{unread > 9 ? '9+' : unread}</span>
+      )}
+    </button>
+  );
+}
+
+function Line({ line, mySeat }) {
+  if (line.note) {
+    return <p data-testid="friends-chat-note" className="text-[11px] text-center italic" style={{ color: '#9ca3af' }}>{line.text}</p>;
+  }
+  const mine = line.seat === mySeat;
+  return (
+    <div data-testid="friends-chat-line" data-mine={mine ? 'true' : undefined} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+      <p className="rounded-2xl px-3 py-1.5 text-sm max-w-[85%]" style={{
+        background: mine ? 'rgba(224,48,48,0.22)' : 'rgba(255,255,255,0.07)',
+        border: `1px solid ${line.quick ? 'rgba(240,165,0,0.35)' : 'transparent'}`, color: '#f3f4f6', overflowWrap: 'anywhere',
+      }}>
+        {!mine && <span className="block text-[10px] font-bold" style={{ color: 'rgba(240,165,0,0.85)' }}>{line.name}</span>}
+        {line.text}
+      </p>
+    </div>
+  );
+}
+
+// canChat: you're seated. muted: the host muted you.
+export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
+  const side = useSideLayout();
+  const desk = useDesktop() && !side;
+  const [text, setText] = useState('');
+  const [popups, setPopups] = useState(chatPopupsOn);
+  const listRef = useRef(null);
+  const last = lines.at(-1)?.id;
+  useEffect(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, [last]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const clean = cleanChatText(text);
+  const left = CHAT_MAX_LEN - [...text].length;
+  const sendText = () => { if (!clean) return; send({ t: 'chat', text: clean }); setText(''); };
+  const togglePopups = () => { const on = !popups; setPopups(on); savePref(POPUPS_PREF, on ? 'on' : 'off'); };
+
+  const place = side
+    ? { left: 0, top: 0, bottom: 0, width: '52%', borderRadius: '0 16px 16px 0' }
+    : desk
+      ? { right: 16, top: 116, width: 360, maxHeight: 'min(560px, calc(100dvh - 140px))', borderRadius: 16 }
+      : { left: 0, right: 0, top: 0, maxHeight: '45dvh', borderRadius: '0 0 16px 16px', margin: '0 auto', maxWidth: 640 };
+
+  return (
+    <div data-testid="friends-chat-panel" role="dialog" aria-label="Table chat"
+      className="fixed z-[60] flex flex-col border shadow-2xl"
+      style={{ ...place, background: 'rgba(20,20,24,0.97)', borderColor: 'rgba(255,255,255,0.1)', backdropFilter: 'blur(6px)' }}>
+      <div className="flex items-center justify-between px-3 pt-3 pb-2">
+        <p className="text-sm font-bold text-white">Table chat</p>
+        <button data-testid="friends-chat-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Close</button>
+      </div>
+
+      <div ref={listRef} data-testid="friends-chat-log" className="flex-1 min-h-[72px] overflow-y-auto px-3 space-y-1.5" aria-live="polite">
+        {lines.length === 0
+          ? <p className="text-xs py-3 text-center" style={{ color: '#6b7280' }}>No messages yet. Say hi to the table.</p>
+          : lines.map(l => <Line key={l.id} line={l} mySeat={mySeat} />)}
+      </div>
+
+      <div className="px-3 pt-2 pb-3 space-y-2 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+        {!canChat ? (
+          <p data-testid="friends-chat-cant" className="text-xs" style={{ color: '#9ca3af' }}>Take a seat to chat.</p>
+        ) : muted ? (
+          <p data-testid="friends-chat-muted" className="text-xs" style={{ color: '#fca5a5' }}>The host muted you, so you can read the chat but not send messages.</p>
+        ) : (
+          <>
+            <div data-testid="friends-chat-quick" className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+              {QUICK_MESSAGES.map(q => (
+                <button key={q.id} data-testid={`friends-chat-quick-${q.id}`} onClick={() => send({ t: 'chat', quick: q.id })}
+                  className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold border whitespace-nowrap"
+                  style={{ color: '#fde68a', borderColor: 'rgba(240,165,0,0.4)', background: 'rgba(240,165,0,0.08)' }}>
+                  {q.text}
+                </button>
+              ))}
+            </div>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); sendText(); }}>
+              <input data-testid="friends-chat-input" aria-label="Message to the table" value={text} maxLength={CHAT_MAX_LEN}
+                onChange={e => setText(e.target.value)} placeholder="Type a message" enterKeyHint="send" autoComplete="off"
+                className="flex-1 min-w-0 rounded-lg px-3 py-2 text-base" style={{ background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' }} />
+              <button data-testid="friends-chat-send" type="submit" disabled={!clean}
+                className="px-4 rounded-lg text-sm font-bold disabled:opacity-40" style={{ background: '#e03030', color: '#fff' }}>
+                Send
+              </button>
+            </form>
+            {left <= 20 && <p data-testid="friends-chat-left" className="text-[10px] text-right" style={{ color: left <= 0 ? '#fca5a5' : '#9ca3af' }}>{Math.max(0, left)} characters left</p>}
+          </>
+        )}
+        <label className="flex items-center gap-2 text-[11px]" style={{ color: '#9ca3af' }}>
+          <input data-testid="friends-chat-popups" type="checkbox" checked={popups} onChange={togglePopups} />
+          Show new messages over the table
+        </label>
+      </div>
+    </div>
+  );
+}
+
+// A new message from someone else, for a few seconds. Taps go through it.
+export function ChatBubble({ line, below = false }) {
+  if (!line) return null;
+  return (
+    <div data-testid="friends-chat-bubble" role="status" aria-live="polite"
+      className="fixed left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-2xl text-sm"
+      style={{
+        top: below ? 112 : 64, maxWidth: 320, pointerEvents: 'none', background: 'rgba(17,17,22,0.94)',
+        border: `1px solid ${line.quick ? 'rgba(240,165,0,0.5)' : 'rgba(255,255,255,0.14)'}`, color: '#f3f4f6',
+        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere',
+      }}>
+      {line.note ? <span style={{ color: '#9ca3af' }}>{line.text}</span>
+        : <><span className="font-bold" style={{ color: 'rgba(240,165,0,0.9)' }}>{line.name}: </span>{line.text}</>}
+    </div>
+  );
+}

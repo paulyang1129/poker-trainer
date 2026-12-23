@@ -25,7 +25,7 @@ function Amount({ value, setValue, testid, label, placeholder }) {
 }
 
 // One player's controls.
-function PlayerControls({ seat, s, view, isMe, inHand, send }) {
+function PlayerControls({ seat, s, view, isMe, inHand, send, muted }) {
   const [text, setText] = useState('');
   const [confirmKick, setConfirmKick] = useState(false);
   const n = Number(digitsOf(text));
@@ -82,6 +82,12 @@ function PlayerControls({ seat, s, view, isMe, inHand, send }) {
           )}
         </div>
       )}
+      {!isMe && !s.bot && (
+        <button data-testid="friends-host-mute" onClick={() => send({ t: 'mute', seat, on: !muted })} className={`${btn} w-full`}
+          style={muted ? { color: '#bbf7d0', borderColor: '#166534', background: 'rgba(22,101,52,0.2)' } : quiet}>
+          {muted ? `Unmute ${s.name} in chat` : `Mute ${s.name} in chat`}
+        </button>
+      )}
       {confirmKick && !s.bot && (
         <p className="text-[11px]" style={{ color: '#9ca3af' }}>{s.name} leaves the table{inHand ? ' (folding this hand)' : ''} and can’t sit here again.</p>
       )}
@@ -127,7 +133,7 @@ function TableSettings({ view, liveHand, send }) {
   );
 }
 
-export default function HostPanel({ view, focusSeat, send, onClose }) {
+export default function HostPanel({ view, focusSeat, send, onClose, chatMuted = [] }) {
   const [open, setOpen] = useState(focusSeat ?? null);
   const h = view.hand;
   const liveHand = !!h && !h.result;
@@ -136,6 +142,7 @@ export default function HostPanel({ view, focusSeat, send, onClose }) {
     s.bot ? 'bot' : null,
     s.away ? 'away' : s.sittingOut ? 'sitting out' : null,
     s.chips === 0 ? 'out of chips' : null,
+    chatMuted[i] ? 'muted in chat' : null,
     liveHand && h.players[i] && !h.players[i].folded ? 'in hand' : null,
   ].filter(Boolean).join(' · ');
 
@@ -178,7 +185,7 @@ export default function HostPanel({ view, focusSeat, send, onClose }) {
                   </span>
                 </button>
                 {open === i && (
-                  <PlayerControls key={i} seat={i} s={s} view={view} isMe={isMe}
+                  <PlayerControls key={i} seat={i} s={s} view={view} isMe={isMe} muted={!!chatMuted[i]}
                     inHand={liveHand && !!h.players[i] && !h.players[i].folded} send={send} />
                 )}
               </div>
