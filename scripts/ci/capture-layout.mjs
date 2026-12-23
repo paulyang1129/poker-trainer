@@ -580,6 +580,9 @@ async function itemShop(vp) {
     if (!done || done.y < 0 || done.y + done.height > vp.height) problems.push(`${label}: the shop's Done button is off the screen`);
     await shot(page, `${label}-scrolled.png`);
     await page.getByTestId('chip-shop-close').click();
+    // The SE with both of Safari's bars is only here for the shop sheet: the
+    // tables are checked at the standard sizes above.
+    if (vp.name === 'phone-se-bars') { await ctx.close(); return; }
     await openTab(page, 'Bots');
     await page.locator('[data-mode="bots"] button').filter({ hasText: /^5$/ }).click();
     await page.locator('button', { hasText: 'Start Playing' }).click();
@@ -609,7 +612,11 @@ async function cardDesigns(vp) {
         localStorage.setItem('poker-trainer-items', JSON.stringify({ owned: [id], equipped: { cards: id } }));
       }, id);
       await page.goto(BASE, { waitUntil: 'networkidle' });
-      await page.locator('[data-design]').first().waitFor({ timeout: 10_000 });
+      // Hand strength: your two cards and a five-card board, every suit.
+      await page.getByTestId('evaluator-mode-strength').click();
+      const ev = page.locator('[data-mode="evaluator"]');
+      for (const c of ['As', 'Kh', 'Qd', 'Jc', 'Th', '9s', '2d']) await ev.locator(`[data-tool="strength"] [data-testid="pick-${c}"]`).click();
+      await page.locator('[data-face-up="true"]').nth(6).waitFor({ timeout: 10_000 });
       const plain = await page.locator('[data-mode="evaluator"]:not([hidden]) [data-face-up="true"]:not([data-design])').count();
       if (plain) problems.push(`${vp.name}-card-designs: ${plain} card(s) without the ${id} design`);
       await shot(page, `${vp.name}-card-design-${id.slice(6)}.png`);
