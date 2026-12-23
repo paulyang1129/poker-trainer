@@ -585,7 +585,7 @@ body {
    with DESK_TABLE_MAX_W / DESK_TABLE_HS); the action buttons keep a comfortable
    width under the table. */
 @media (min-width: 1024px) and (min-height: 600px) {
-  .app-header-inner,
+  header .app-header-inner,
   main.app-main { max-width: 1600px; padding-left: 24px; padding-right: 24px; }
 
   .desk-cols {
