@@ -21,7 +21,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 const SIDE_QUERY = '(orientation: landscape) and (max-height: 500px)';
 // Computer screens (and tablets held sideways): wide and tall enough for the
-// desktop layout, with the page up to 1280px wide, two-column screens and bigger
+// desktop layout, with the page up to 1600px wide, two-column screens and bigger
 // tables. Keep in step with the same media query in index.css (.desk-*).
 export const DESK_QUERY = '(min-width: 1024px) and (min-height: 600px)';
 

@@ -41,8 +41,9 @@ export const TABLE_MIN_W    = 232; // five board cards (204px) still clear the r
 export const TABLE_MAX_W    = 520;
 // Computer screens (useDesktop): the table may grow much wider and taller, so it
 // spreads across the page instead of sitting small in the middle of it.
-export const DESK_TABLE_MAX_W = 1000;
-export const DESK_TABLE_HS    = [400, 370, 340, 310, 280, 250, 220];
+export const DESK_TABLE_MAX_W = 1200;
+export const DESK_TABLE_HS    = [460, 430, 400, 370, 340, 310, 280, 250, 220];
+export const DESK_MIN_SHARE   = 0.6;
 export const SEAT_GAP       = 6;   // clear space between a seat and the rail
 export const EDGE_PAD       = 4;   // keep seats this far inside the container edges
 export const CHIP_RADIUS    = 0.72; // chip distance along the ray, as a share of the table's half-size
@@ -162,31 +163,45 @@ function heightOf(l, heroH, heroGap = HERO_GAP) {
 //   availH:    height the table area may take, the player's own seat included
 //   heroH:     height of the player's own seat under the table (0: it isn't there)
 //   heroHalfW: half its width (0: it isn't under the table)
+//   minShare:  a computer screen's wish for a big table: a layout whose table is
+//              narrower than this share of the widest allowed is kept only as a
+//              fallback while the shorter seat styles are tried for a wider one
+//              (eight seats in the tall style only fit round a narrow table)
 export function fitSeatLayout({
   containerW, botCount, tableH = TABLE_H, tableHs = null,
-  availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W,
+  availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W, minShare = 0,
 }) {
   const heights = tableHs ?? [tableH];
   const maxW = Math.min(maxTableW, Math.floor(containerW));
   const limit = containerW / 2 - EDGE_PAD;
-  let best = null; // most compact layout that fits the width, if nothing fits the height
+  const wideEnough = maxW * minShare;
+  // Wide tables step 8px at a time: as smooth to the eye, half the work.
+  const step = maxW > TABLE_MAX_W ? 8 : 4;
+  let best = null;  // most compact layout that fits the width, if nothing fits the height
+  let small = null; // the first layout that fits, when its table is narrower than wideEnough
   for (const scheme of SCHEMES) {
     for (const spread of SPREADS) {
       const variants = variantsFor(botCount, scheme, spread);
       for (const h of heights) {
-        for (let w = maxW; w >= TABLE_MIN_W; w -= 4) {
+        for (let w = maxW; w >= TABLE_MIN_W; w -= step) {
           const l = seatLayoutFor({ tableW: w, tableH: h, botCount, variants, heroHalfW, spread });
           if (l.overlaps || l.halfSpan > limit) continue;
           const total = heightOf(l, heroH);
-          if (total <= availH) return toPixels(l, total, true, HERO_GAP);
           const tucked = heightOf(l, heroH, HERO_TUCK);
-          if (tucked <= availH) return toPixels(l, tucked, true, HERO_TUCK);
+          const fit = total <= availH ? toPixels(l, total, true, HERO_GAP)
+            : tucked <= availH ? toPixels(l, tucked, true, HERO_TUCK) : null;
+          if (fit) {
+            if (w >= wideEnough) return fit;
+            if (!small) small = fit;
+            break;
+          }
           if (!best || tucked < best.total) best = { l, total: tucked };
           break; // a narrower table only pushes the seats further up and down
         }
       }
     }
   }
+  if (small) return small;
   if (best) return toPixels(best.l, best.total, false, HERO_TUCK);
   // Nothing fits the width either (very narrow screen): smallest table, narrow seats.
   const l = seatLayoutFor({ tableW: Math.min(TABLE_MIN_W, maxW), tableH: heights[heights.length - 1], botCount, variant: 'side', heroHalfW });

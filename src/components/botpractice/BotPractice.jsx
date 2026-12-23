@@ -31,7 +31,7 @@ import {
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
-import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS } from '../../ui/seatLayout';
+import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE } from '../../ui/seatLayout';
 import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
@@ -104,7 +104,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     () => fitSeatLayout({
       containerW: room.width, botCount: bots.length, availH: room.availH,
       heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
-      ...(desk && !side ? { maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS } : {}),
+      ...(desk && !side ? { maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE } : {}),
     }),
     [room, side, desk, bots.length],
   );

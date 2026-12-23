@@ -551,7 +551,7 @@ body {
 /* ── Computer screens (and tablets held sideways) ───────────────────────────
    Keep the query in step with DESK_QUERY in components/shared/useTableFit.js.
    Phones (narrow, or short when held sideways) never match it, so their layout
-   is unchanged. The page widens from the phone column (576px) to 1280px; a
+   is unchanged. The page widens from the phone column (576px) to up to 1600px; a
    screen with two parts puts them side by side (.desk-cols); the Trainer and
    multiway spots put the situation's story in a column beside the table
    (.desk-hand); the Bots and Friends tables grow with the room (fitSeatLayout
@@ -559,7 +559,7 @@ body {
    width under the table. */
 @media (min-width: 1024px) and (min-height: 600px) {
   .app-header-inner,
-  main.app-main { max-width: 1280px; padding-left: 24px; padding-right: 24px; }
+  main.app-main { max-width: 1600px; padding-left: 24px; padding-right: 24px; }
 
   .desk-cols {
     display: grid;
