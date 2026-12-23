@@ -1139,7 +1139,6 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       <PlayerSeat
         variant="hero"
         avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} look={playerLook} />}
-        cardDesign={playerLook?.cards}
         cards={game.holeCards}
         faceDown={false}
         dealKey={dealKey}

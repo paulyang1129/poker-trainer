@@ -1877,7 +1877,6 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <PlayerSeat
         variant="hero"
         avatarNode={playerAvatar ? <SeatAvatar avatarId={playerAvatar} size={HERO_AVATAR.size} look={playerLook} /> : null}
-        cardDesign={playerLook?.cards}
         avatarEmoji={HERO_AVATAR.emoji}
         avatarColor="#34d399"
         avatarBg={HERO_AVATAR.bg}

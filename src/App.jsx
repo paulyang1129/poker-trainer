@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import CardSlot from './components/evaluator/CardSlot';
 import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
@@ -17,6 +17,7 @@ import { claimPackage, settleClaims } from './engine/chipShop';
 import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
 import { TitleTag } from './components/shared/Cosmetics';
+import { setCardDesign } from './ui/cardDesign';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -205,6 +206,10 @@ export default function App() {
   // table so your seat shows your frame and table item.
   const [items, setItems] = useState(() => loadItems());
   const playerLook = useMemo(() => lookOf(items), [items]);
+  // Your card design is used for every card on your screen (Card.jsx): set
+  // before the first cards draw, then whenever it changes.
+  useState(() => setCardDesign(lookOf(loadItems()).cards));
+  useLayoutEffect(() => { setCardDesign(playerLook.cards); }, [playerLook.cards]);
   useEffect(() => {
     const handler = (e) => setItems(e.detail ?? loadItems());
     window.addEventListener('poker-items-changed', handler);

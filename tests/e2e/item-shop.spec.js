@@ -9,8 +9,10 @@
  * IS-03: at a Bots table only the chips off the table can be spent, the bought
  *        frame and card design show on your seat, and standing up banks the
  *        stack on top of what's left (no chips made or lost).
- * IS-04: at a Friends table the other player sees your frame, table item and
- *        card backs, taps your seat for your title, and sees a change at once.
+ * IS-04: at a Friends table the other player sees your frame and table item,
+ *        taps your seat for your title, and sees a change at once. Your card
+ *        design is used for every card on your screen (theirs and the board
+ *        too), not on theirs.
  * IS-05: on a short phone screen the shop's Done button stays on screen while
  *        the list scrolls, and closes the shop.
  */
@@ -182,10 +184,13 @@ test('IS-04 · at a Friends table the other player sees what you wear', async ({
   // Sam wears nothing.
   await expect(page.getByTestId('friends-seat-3').locator('[data-frame]')).toHaveCount(0);
 
-  // Paul's face-down cards show his neon backs on Sam's screen.
+  // Paul's neon design: every card on Paul's screen, Sam's backs included;
+  // none on Sam's screen, where the standard deck is Sam's choice.
   await page.getByTestId('friends-deal').click();
-  await expect(paulSeat.locator('[data-design="cards-neon"]').first()).toBeVisible();
-  await expect(sam.locator('[data-testid="friends-my-cards"] [data-design]')).toHaveCount(0);
+  await expect(page.getByTestId('friends-seat-3').locator('[data-design="cards-neon"]').first()).toBeVisible();
+  await expect(page.locator('[data-testid="friends-my-cards"] [data-design="cards-neon"]').first()).toBeVisible();
+  await expect(sam.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
+  await expect(sam.locator('[data-mode="friends"] [data-design]')).toHaveCount(0);
 
   // Sam taps Paul's seat: his card with the title.
   await paulSeat.click();
@@ -235,4 +240,31 @@ test('IS-05 · on a short phone screen Done stays on screen while the list scrol
   await done.click();
   await expect(page.getByTestId('chip-shop')).toHaveCount(0);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe('hidden');
+});
+
+test('IS-06 · your card design is used for the board and the bots\' cards too', async ({ page }) => {
+  await seed(page, {
+    bank: 1_000_000, tab: 'bots', overrides: { botCall: true, botActionDelay: 10 },
+    items: { owned: ['cards-gold'], equipped: { cards: 'cards-gold' } },
+  });
+  await page.goto('/');
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  const bots = page.locator('[data-mode="bots"]');
+  // The bot's face-down cards wear the gold backs.
+  await expect(bots.locator('[data-testid^="bot-seat-"] [data-design="cards-gold"]').first()).toBeVisible({ timeout: 10_000 });
+  // Call to the flop: the board cards wear it too.
+  const call = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Call|Check/ }).first();
+  await expect(call).toBeEnabled({ timeout: 15_000 });
+  await call.click();
+  // Your two cards plus the flop face up.
+  const faces = bots.locator('[data-face-up="true"]');
+  await expect.poll(() => faces.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(5);
+  expect(await bots.locator('[data-face-up="true"]:not([data-design="cards-gold"])').count()).toBe(0);
+  // Taking the design off puts every card back to the standard deck.
+  await openItems(page);
+  await page.getByTestId('item-kind-cards').click();
+  await page.getByTestId('item-cards-gold-off').click();
+  await page.getByTestId('chip-shop-close').click();
+  await expect(bots.locator('[data-design]')).toHaveCount(0);
 });

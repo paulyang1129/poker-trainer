@@ -128,38 +128,50 @@ export function TitleTag({ title, size = 10, testId }) {
   );
 }
 
-// Card designs (the Cards kind): how the back and the face of your own cards
-// look. back: fill, edge and the lattice/emblem color. face: fill and ink;
-// `ink` names a color per suit (the four-color deck), else red/black.
+// Card designs (the Cards kind): how every card you see looks, back and face.
+// back: fill, edge and the lattice/emblem color ('r,g,b').
+// face: bg (fill), red / black (ink) or ink per suit, font, frame (an inner
+// border, frameDouble for two lines), centre ('ring' | 'disc' | 'rank'; else
+// the big suit alone), disc (its fill), pattern (a faint background), glow
+// (the ink shines), rankScale. Every face keeps a big, high-contrast rank in
+// both corners so it reads at a glance on a phone.
+const SERIF = "Georgia, 'Times New Roman', serif";
+const CONDENSED = "'Barlow Condensed', 'Arial Narrow', sans-serif";
+const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace";
 export const CARD_DESIGNS = {
   'cards-crimson': {
     back: { bg: 'linear-gradient(145deg, #9f1239 0%, #4c0519 100%)', edge: 'rgba(255,255,255,0.55)', line: '255,255,255' },
+    face: { bg: 'linear-gradient(150deg, #fffaf2 0%, #f8ead8 100%)', red: '#b4122f', black: '#1c1917', font: SERIF, frame: 'rgba(180,18,47,0.45)', centre: 'ring' },
   },
   'cards-emerald': {
     back: { bg: 'linear-gradient(145deg, #065f46 0%, #022c22 100%)', edge: 'rgba(250,204,21,0.6)', line: '250,204,21' },
-    face: { bg: 'linear-gradient(150deg, #fffef5 0%, #f3f0dc 100%)' },
+    face: { bg: 'linear-gradient(150deg, #f4fbf6 0%, #dcefe3 100%)', red: '#be123c', black: '#064e3b', font: CONDENSED, rankScale: 1.15, frame: 'rgba(161,98,7,0.55)',
+      pattern: 'radial-gradient(circle at 50% 50%, rgba(6,95,70,0.08) 0, rgba(6,95,70,0.08) 30%, transparent 31%)' },
   },
   'cards-four-color': {
-    face: { ink: { s: '#0f0f0f', h: '#c81e1e', d: '#1d4ed8', c: '#15803d' } },
+    back: { bg: 'linear-gradient(145deg, #334155 0%, #0f172a 100%)', edge: 'rgba(255,255,255,0.5)', line: '148,163,184' },
+    face: { bg: '#ffffff', ink: { s: '#0f0f0f', h: '#d61f1f', d: '#1d4ed8', c: '#15803d' }, centre: 'disc', disc: 'rgba(15,23,42,0.06)', rankScale: 1.1 },
   },
   'cards-midnight': {
     back: { bg: 'linear-gradient(145deg, #1f2937 0%, #030712 100%)', edge: 'rgba(203,213,225,0.6)', line: '203,213,225' },
-    face: { bg: 'linear-gradient(150deg, #f8fafc 0%, #e2e8f0 100%)', red: '#dc2626', black: '#111827' },
+    face: { bg: 'linear-gradient(150deg, #273449 0%, #111827 100%)', red: '#fb7185', black: '#f1f5f9', frame: 'rgba(203,213,225,0.25)', centre: 'rank' },
   },
   'cards-royal': {
     back: { bg: 'linear-gradient(145deg, #6d28d9 0%, #2e1065 100%)', edge: 'rgba(252,211,77,0.7)', line: '252,211,77' },
-    face: { bg: 'linear-gradient(150deg, #fffdf3 0%, #f5ecd2 100%)', red: '#9d174d', black: '#2e1065' },
+    face: { bg: 'linear-gradient(150deg, #fffdf3 0%, #f3e8cf 100%)', red: '#9d174d', black: '#3b0764', font: SERIF, frame: '#b8860b', frameDouble: true, centre: 'ring' },
   },
   'cards-ocean': {
     back: { bg: 'linear-gradient(145deg, #0891b2 0%, #164e63 100%)', edge: 'rgba(165,243,252,0.7)', line: '207,250,254' },
-    face: { bg: 'linear-gradient(150deg, #f0fdff 0%, #dbf4f8 100%)', red: '#be123c', black: '#0c4a6e' },
+    face: { bg: 'linear-gradient(180deg, #f0fdff 0%, #e0f7fa 60%, #b9ecf4 100%)', red: '#e11d48', black: '#0c4a6e', font: CONDENSED, rankScale: 1.15, centre: 'disc', disc: 'rgba(8,145,178,0.12)',
+      pattern: 'repeating-radial-gradient(circle at 50% 130%, transparent 0, transparent 7px, rgba(8,145,178,0.10) 7px, rgba(8,145,178,0.10) 8px)' },
   },
   'cards-gold': {
     back: { bg: 'linear-gradient(145deg, #fbbf24 0%, #b45309 100%)', edge: 'rgba(69,26,3,0.6)', line: '69,26,3' },
-    face: { bg: 'linear-gradient(150deg, #fffbeb 0%, #fdeec4 100%)', red: '#b91c1c', black: '#451a03' },
+    face: { bg: 'linear-gradient(150deg, #fff8dc 0%, #f6dc8f 55%, #fbeec1 100%)', red: '#991b1b', black: '#3f1d06', font: SERIF, frame: '#a16207', frameDouble: true },
   },
   'cards-neon': {
     back: { bg: 'linear-gradient(145deg, #312e81 0%, #0b0b1a 100%)', edge: 'rgba(244,114,182,0.85)', line: '103,232,249' },
-    face: { bg: 'linear-gradient(150deg, #1e1b4b 0%, #0b0b1a 100%)', red: '#f472b6', black: '#67e8f9' },
+    face: { bg: 'linear-gradient(150deg, #1e1b4b 0%, #0b0b1a 100%)', red: '#f472b6', black: '#67e8f9', font: MONO, glow: true, frame: 'rgba(103,232,249,0.35)', centre: 'ring',
+      pattern: 'repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 4px)' },
   },
 };

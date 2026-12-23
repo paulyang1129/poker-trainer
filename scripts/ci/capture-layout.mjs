@@ -595,6 +595,35 @@ async function itemShop(vp) {
   }
   await ctx.close();
 }
+// Every card design on the Review tab (its card picker shows the whole deck,
+// your hand and a board), to check each design's faces read well.
+async function cardDesigns(vp) {
+  const designs = ['cards-crimson', 'cards-emerald', 'cards-four-color', 'cards-midnight', 'cards-royal', 'cards-ocean', 'cards-gold', 'cards-neon'];
+  const ctx = await newContext(vp);
+  const page = await ctx.newPage();
+  watchErrors(page, `${vp.name}-card-designs`);
+  try {
+    for (const id of designs) {
+      await page.addInitScript((id) => {
+        localStorage.setItem('poker-trainer-tab', 'evaluator');
+        localStorage.setItem('poker-trainer-items', JSON.stringify({ owned: [id], equipped: { cards: id } }));
+      }, id);
+      await page.goto(BASE, { waitUntil: 'networkidle' });
+      await page.locator('[data-design]').first().waitFor({ timeout: 10_000 });
+      const plain = await page.locator('[data-mode="evaluator"]:not([hidden]) [data-face-up="true"]:not([data-design])').count();
+      if (plain) problems.push(`${vp.name}-card-designs: ${plain} card(s) without the ${id} design`);
+      await shot(page, `${vp.name}-card-design-${id.slice(6)}.png`);
+    }
+  } catch (e) {
+    problems.push(`${vp.name}-card-designs: could not capture (${e.message.split('\n')[0]})`);
+  }
+  await ctx.close();
+}
+if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'desktop')]) {
+    if (!ONLY || ONLY.test(vp.name)) await cardDesigns(vp);
+  }
+}
 if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
   // phone-se-bars: an iPhone SE with Safari's address and tool bars both showing.
   for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-se'), { name: 'phone-se-bars', width: 375, height: 553, phone: true }, VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
