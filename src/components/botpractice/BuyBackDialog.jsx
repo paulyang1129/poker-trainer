@@ -2,18 +2,31 @@
 // (the bots keep theirs), or leave the table. The amount runs from the table
 // minimum (100 BB) to the table maximum (500 BB) or what the bank holds, if
 // that's less (engine/botLevels.js buyBackRange). When the bank can't cover the
-// minimum, the dialog offers free chips (the chip shop) or leaving; chips that
+// minimum, the dialog offers only the smallest free package (100K, claimable
+// once an hour; never the bigger ones or the whole shop) or leaving; chips that
 // arrive while it's open turn it back into a buy-in. Sit & Go has no rebuys and
 // never opens this.
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { fmtWait } from '../../engine/chipShop';
 import { buyBackRange, MIN_BUY_IN_BB } from '../../engine/botLevels.js';
 import { fmt } from '../../engine/constants';
 import { BUY_IN_PICKS } from './buyIn';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 15);
 
-export default function BuyBackDialog({ reserve, bigBlind, tableMax, want, onBuy, onLeave, onGetChips }) {
+export default function BuyBackDialog({ reserve, bigBlind, tableMax, want, onBuy, onLeave, freeChips, onClaimFreeChips }) {
   const range = buyBackRange(reserve, bigBlind, tableMax, want);
+  // While the free package is waiting, tick so its countdown stays current.
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = !range.canBuy && freeChips && freeChips.readyAt > now;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  const freeLabel = !freeChips ? 'Free chips' : waiting
+    ? `Free ${fmt(freeChips.amount)} in ${fmtWait(freeChips.readyAt - now)}`
+    : `Get ${fmt(freeChips.amount)} free`;
   const [text, setText] = useState(null); // null: follow range.start
   const digits = text == null ? String(range.start) : digitsOf(text);
   const n = Number(digits);
@@ -79,10 +92,11 @@ export default function BuyBackDialog({ reserve, bigBlind, tableMax, want, onBuy
               {ok ? `Buy in ${fmt(n)}` : 'Buy back in'}
             </button>
           ) : (
-            <button data-testid="buyback-get-chips" disabled={!onGetChips} onClick={onGetChips}
+            <button data-testid="buyback-get-chips" disabled={!onClaimFreeChips || !freeChips || waiting}
+              onClick={() => { setNow(Date.now()); onClaimFreeChips(); }}
               className="rounded-xl py-2.5 text-xs font-bold disabled:opacity-40"
               style={{ color: '#1a1300', background: '#f5c518' }}>
-              Get free chips
+              {freeLabel}
             </button>
           )}
         </div>
