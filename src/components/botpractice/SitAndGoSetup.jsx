@@ -120,6 +120,8 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
         )}
       </div>
 
+      {/* Pinned above the tab bar on phones (index.css .setup-start). */}
+      <div className="setup-start">
       <button
         data-testid="sng-start"
         disabled={!canPlay}
@@ -129,6 +131,7 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
       >
         ♠ Pay {shortChips(entry)} and start
       </button>
+      </div>
       </div>
       </div>
     </div>
