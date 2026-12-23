@@ -4,7 +4,7 @@
 // while the panel is closed.
 //
 // The panel drops down from the top of the screen (on a phone held sideways it
-// covers the table's half, on a computer it sits in the top-right corner), so
+// covers the table's half, on a computer it sits at the right under the table bar), so
 // your own cards and the action buttons at the bottom stay in view and usable.
 // The bubble sits where the table's other notes do, over the table bar, and
 // lets taps through. Rules and the quick messages: engine/tableChat.js.
@@ -84,7 +84,7 @@ export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
   const place = side
     ? { left: 0, top: 0, bottom: 0, width: '52%', borderRadius: '0 16px 16px 0' }
     : desk
-      ? { right: 16, top: 72, width: 360, maxHeight: 'min(560px, calc(100dvh - 96px))', borderRadius: 16 }
+      ? { right: 16, top: 116, width: 360, maxHeight: 'min(560px, calc(100dvh - 140px))', borderRadius: 16 }
       : { left: 0, right: 0, top: 0, maxHeight: '45dvh', borderRadius: '0 0 16px 16px', margin: '0 auto', maxWidth: 640 };
 
   return (
