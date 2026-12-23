@@ -631,6 +631,9 @@ async function cardDesigns(vp) {
   try {
     for (const id of designs) {
       await page.addInitScript((id) => {
+        window.__POKER_TEST_OVERRIDES__ = { botCall: true, botActionDelay: 50, nextHandDelay: 600000 };
+        localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 1_000_000 }));
+        localStorage.setItem('poker-trainer-botLevel', 'beginner');
         localStorage.setItem('poker-trainer-tab', 'evaluator');
         localStorage.setItem('poker-trainer-items', JSON.stringify({ owned: [id], equipped: { cards: id } }));
       }, id);
@@ -643,6 +646,20 @@ async function cardDesigns(vp) {
       const plain = await page.locator('[data-mode="evaluator"]:not([hidden]) [data-face-up="true"]:not([data-design])').count();
       if (plain) problems.push(`${vp.name}-card-designs: ${plain} card(s) without the ${id} design`);
       await shot(page, `${vp.name}-card-design-${id.slice(6)}.png`);
+      // Dealt at a 5-bot table: your cards, the bots' backs, then the flop.
+      await openTab(page, 'Bots');
+      await page.locator('[data-mode="bots"] button').filter({ hasText: /^5$/ }).click();
+      await page.locator('button', { hasText: 'Start Playing' }).click();
+      const call = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Call|Check/ }).first();
+      await call.waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+      await page.waitForTimeout(600);
+      await call.click();
+      await page.waitForFunction(() => window.__POKER_STATE__?.phase && !['preflop', 'setup'].includes(window.__POKER_STATE__.phase), null, { timeout: 20_000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const plainAtTable = await page.locator('[data-mode="bots"] [data-face-up="true"]:not([data-design])').count();
+      if (plainAtTable) problems.push(`${vp.name}-card-designs: ${plainAtTable} card(s) at the table without the ${id} design`);
+      await shot(page, `${vp.name}-card-design-${id.slice(6)}-table.png`);
     }
   } catch (e) {
     problems.push(`${vp.name}-card-designs: could not capture (${e.message.split('\n')[0]})`);
