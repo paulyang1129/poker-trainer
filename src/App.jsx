@@ -13,7 +13,7 @@ import ProfileStats from './components/profile/ProfileStats';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
 import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims, loadItems, saveItems } from './platform/storage';
-import { claimPackage, settleClaims } from './engine/chipShop';
+import { claimPackage, settleClaims, CHIP_PACKAGES, nextClaimAt } from './engine/chipShop';
 import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
 import { TitleTag } from './components/shared/Cosmetics';
@@ -323,6 +323,11 @@ export default function App() {
     setBank(done.bank);
   };
   const handleCodeGrant = (amount) => setBank(loadBotChips().player + amount);
+  // The Bots buy-back dialog offers only the smallest free package (100K), not
+  // the whole shop. freeChips says how much and when it can next be claimed.
+  const smallPackage = CHIP_PACKAGES[0];
+  const freeChips = { amount: smallPackage.chips, readyAt: nextClaimAt(smallPackage, shopClaims) };
+  const handleClaimSmallPackage = () => handleClaimPackage(smallPackage);
 
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
 
@@ -600,7 +605,7 @@ export default function App() {
         )}
         {visited.bots && (
           <div data-mode="bots" hidden={tab !== 'bots'} className="space-y-4">
-            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} onGetChips={handleAddChips} />
+            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} freeChips={freeChips} onClaimFreeChips={handleClaimSmallPackage} />
           </div>
         )}
         {visited.friends && (

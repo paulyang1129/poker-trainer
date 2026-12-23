@@ -7,9 +7,11 @@
  *        left in reserve.
  * BB-02: Leave table from the dialog goes to setup with the bank kept and the
  *        session summary shown.
- * BB-03: a bank that can't cover the 100,000 minimum gets "Get free chips";
- *        claiming the 100K package in the shop turns the dialog into a buy-in,
- *        and buying deals the next hand.
+ * BB-03: a bank that can't cover the 100,000 minimum is offered only the
+ *        100K free package (not the shop): claiming it turns the dialog into a
+ *        buy-in, and buying deals the next hand.
+ * BB-04: with the 100K package already claimed this hour, the offer waits
+ *        ("Free $100,000 in …") and nothing bigger is offered.
  *
  * Three bots with 10,000,000 each call every bet (botCall), so the player's
  * all-in busts them within a few hands and never clears the table.
@@ -18,11 +20,12 @@ import { test, expect } from '@playwright/test';
 
 const gs = (page) => page.evaluate(() => window.__POKER_STATE__);
 
-async function open(page, bank) {
-  await page.addInitScript(({ bank }) => {
+async function open(page, bank, claims = null) {
+  await page.addInitScript(({ bank, claims }) => {
     if (!sessionStorage.getItem('bb-seeded')) {
       localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: bank }));
       localStorage.removeItem('poker-trainer-chip-shop');
+      if (claims) localStorage.setItem('poker-trainer-chip-shop', JSON.stringify({ claims: claims === 'now' ? { beginner: Date.now() } : claims }));
       localStorage.removeItem('poker-trainer-botLevel');
       sessionStorage.setItem('bb-seeded', '1');
     }
@@ -33,7 +36,7 @@ async function open(page, bank) {
       botCall: true,
       nextHandDelay: 300,
     };
-  }, { bank });
+  }, { bank, claims });
   await page.goto('/');
   await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 10_000 });
   await page.locator('button').filter({ hasText: /^3$/ }).click();
@@ -112,14 +115,25 @@ test('BB-03 · short bank: free chips, then buy back in', async ({ page }) => {
   await bust(page);
   await expect(page.getByTestId('buyback-text')).toContainText('needs at least $100,000');
   await expect(page.getByTestId('buyback-buy')).toHaveCount(0);
+  await expect(page.getByTestId('buyback-get-chips')).toHaveText('Get $100,000 free');
   await page.getByTestId('buyback-get-chips').click();
-  await expect(page.getByTestId('chip-shop')).toBeVisible();
-  await page.getByTestId('chip-package-beginner-claim').click();
-  await page.getByTestId('chip-shop-close').click();
+  await expect(page.getByTestId('chip-shop'), 'the shop is not opened').toHaveCount(0);
   await expect(page.getByTestId('buyback-buy')).toHaveText('Buy in $100,000');
   await page.getByTestId('buyback-buy').click();
   await page.waitForFunction(() => window.__POKER_STATE__?.phase === 'preflop', null, { timeout: 10_000 });
   const s = await gs(page);
   expect(s.reserve).toBe(0);
   expect(s.playerChips + s.playerStreetBet).toBe(100_000);
+});
+
+test('BB-04 · free chips already claimed this hour: the offer waits', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 100_000, 'now');
+  await bust(page);
+  const btn = page.getByTestId('buyback-get-chips');
+  await expect(btn).toBeDisabled();
+  await expect(btn).toContainText(/Free \$100,000 in \d+m/);
+  await expect(page.getByTestId('buyback-dialog')).not.toContainText('500,000');
+  await page.getByTestId('buyback-leave').click();
+  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 5_000 });
 });

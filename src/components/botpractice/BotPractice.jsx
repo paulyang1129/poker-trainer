@@ -56,7 +56,7 @@ const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null, playerLook = null, onGetChips = null }) {
+export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null, playerLook = null, freeChips = null, onClaimFreeChips = null }) {
   const [phase, setPhase]                     = useState('setup');
   const [botCount, setBotCount]               = useState(() => Number(loadPref('poker-trainer-botCount', '5')) || 5);
   const [bots, setBots]                       = useState([]);
@@ -2046,7 +2046,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           want={sessionRef.current?.buyIn ?? TABLE_MIN}
           onBuy={buyBackIn}
           onLeave={handleLeave}
-          onGetChips={onGetChips}
+          freeChips={freeChips}
+          onClaimFreeChips={onClaimFreeChips}
         />
       )}
       {confirmLeave && (
