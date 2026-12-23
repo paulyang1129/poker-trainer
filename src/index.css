@@ -578,6 +578,14 @@ body {
   .table-side .hero-chips, .table-side .hero-label { align-self: start; }
   .table-side .hero-name, .table-side .hero-label  { justify-self: start; }
   .table-side .hero-name { flex-wrap: wrap; row-gap: 2px; }
+  /* Keep the hand name and each name tag to one line: wrapped, "Big blind" and
+     "Pair of nines" made this row ~90px tall and pushed the action buttons off a
+     phone held sideways (844x360). */
+  .table-side .hero-name * { white-space: nowrap; }
+  .table-side .hero-label {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 100%; min-width: 0; font-size: 10px; padding-left: 4px; padding-right: 4px;
+  }
   /* The street shows on the board; the column keeps the Sit out and Pause links. */
   .table-side [data-testid="friends-street"] { display: none; }
 }
