@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import CardSlot from './components/evaluator/CardSlot';
 import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
+import EvaluatorTab from './components/evaluator/EvaluatorTab';
 import DealMeIn from './components/trainer/DealMeIn';
 import { PLAYER_AVATARS, SeatAvatar } from './components/shared/PlayerAvatars';
 import BotPractice from './components/botpractice/BotPractice';
@@ -528,7 +529,7 @@ export default function App() {
       <main className="app-main max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">
         {visited.evaluator && (
           <div data-mode="evaluator" hidden={tab !== 'evaluator'} className="space-y-4">
-            <HandEvaluator />
+            <EvaluatorTab strength={<HandEvaluator />} />
           </div>
         )}
         {visited.trainer && (

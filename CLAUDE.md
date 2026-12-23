@@ -31,7 +31,8 @@
 ### Features
 | Feature | Status |
 |---------|--------|
-| Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
+| Hand Strength Evaluator | Done — the Evaluator tab has two tools (`EvaluatorTab.jsx`, last choice saved as pref `poker-trainer-evaluator-mode`): **Set up a hand** (default) and **Hand strength** (card picker, real-time hand ranking, strength meter) |
+| Set up a hand (Evaluator) | Build any spot and see the right move (`components/evaluator/spot/`): 2–9 players, your seat, one stack for everyone or one per seat (BB), an ante, your cards and the board, then everyone's moves in turn (only legal moves are offered: `engine/spotBuilder.js` replays them with blinds, minimum raises, short all-ins that don't reopen the betting, streets and heads-up order; moves that stop fitting after a table change are taken off). At your decision you pick what you'd do (graded best / close / mistake) or just ask; `engine/spotAdvisor.js` answers with the bots' solid regular (`gto` archetype) with the randomness taken out: before the flop its ranges (open, call, 3-bet, 4-bet, push/fold by seat, raise size and stack), pure pot odds when a call ends the betting, and a chart of the move with all 169 starting hands; after the flop every check, bet size, fold, call and raise is scored in big blinds from equity against each opponent's likely range (narrowed by their actions), fold equity and stack depth. Seeded, so a spot always gets the same answer. Optional: their real cards, for your equity against what they held. The setup is saved (pref `poker-trainer-evaluator-spot`) |
 | Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 heads-up set-up spots plus 8 multiway spots with three to six players at different stacks: Mix / Preflop / Flop / Turn / River, table size Any / Heads-up / Multiway), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done — its own Odds tab (`components/odds/`, maths in `engine/oddsCalculator.js`): pick your hand, the board (0–5 cards) and up to five opponents (empty slots = any hand) to see each player's equity, win and tie; exact when every deal can be counted quickly (known hands, or one random hand on the turn/river), otherwise 20,000 sampled deals. Enter the pot (including the bet you face) and your call to see the equity you need, the pot odds ratio and whether the call pays (EV of this call only). Pot odds also show inside Trainer feedback |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
@@ -139,6 +140,8 @@ src/
 │   ├── cloudSave.js        # Cloud save rules: synced keys, snapshots, which save wins when a device links
 │   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
 │   ├── leakFinder.js       # Leak finder: spot grades + drill stats + profile stats → ranked leaks and the spots that practise them
+│   ├── spotBuilder.js      # Evaluator hand builder: replays a hand set up by hand (players, stacks, ante, moves) with the betting rules
+│   ├── spotAdvisor.js      # Evaluator: the right move for that hand (the bots' solid regular, no randomness), option scores, grading
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
@@ -159,7 +162,8 @@ src/
 │                           # botSeats.js (Bots table seat/chip styles), chipFlight.js, winMoment.js, theme.js
 │
 └── components/
-    ├── evaluator/          # Card picker, slots, hand result, strength meter
+    ├── evaluator/          # EvaluatorTab (Set up a hand / Hand strength), card picker, slots, hand result, strength meter;
+    │                       # spot/: SpotBuilder (hand builder), TableSetup, SpotTable, MoveControls, SpotAdvice
     ├── trainer/            # DealMeIn.jsx (heads-up Trainer screen) + SituationPicker, TrainerBadges, Scorecard, StatsPanel, RangeGrid...
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), LevelPicker.jsx, HandHistoryPanel, HandReplayer,
     │                       # TableModeSwitch.jsx, SitAndGoSetup.jsx, SitAndGoResult.jsx (Sit & Go)
