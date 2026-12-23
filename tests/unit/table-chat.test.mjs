@@ -102,6 +102,11 @@ await test('a seat bubble goes above the avatar when that is clear, and moves of
   assert.equal(s5.hardHit, 0);
   assert.equal(s5.side, 'right');
   assert.equal(s5.left, 198);
+  // A chip count by the avatar: half hiding it for a moment beats moving away from the player.
+  const s6 = placeBubble(av, 100, 24, { ...screen, seat: R(100, 300, 200, 40), soft: [R(90, 270, 30, 12)], hard: [R(132, 300, 58, 30), R(60, 334, 140, 40)] });
+  assert.equal(s6.side, 'top');
+  assert.equal(s6.hardHit, 0);
+  assert.ok(s6.score > 0 && s6.score < 600);
 });
 
 // ── Through the host ─────────────────────────────────────────────────────────
