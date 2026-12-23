@@ -90,9 +90,12 @@
 - Chat (`components/friends/TableChat.jsx`, rules and quick messages in `engine/tableChat.js`): the speech-bubble button in
   the table bar (a red count of new messages) opens the chat: the conversation, one-tap quick messages (Nice hand, Good
   bluff, Well played…, sent by id) and a box to type up to 120 characters. The panel drops from the top (left half when the
-  phone is sideways, top-right corner on a computer) so your cards and the action buttons stay usable. While it's closed a
-  new message shows for 4s over the table bar (taps go through; "Show new messages over the table", pref
-  `poker-trainer-chat-popups`). Messages go through the host (`{ t: 'chat', text | quick }` → `{ t: 'chat', line }`; a
+  phone is sideways, at the right under the table bar on a computer) so your cards and the action buttons stay usable.
+  Every line says who sent it ("You" for yours). Each new message, yours too, pops up for 4s in a bubble from the sender's
+  avatar (`SeatChatBubbles`; avatars carry `data-chat-anchor`): `ui/chatBubble.js` `placeBubble` puts it above, beside or
+  below the avatar, wherever it covers no card (`data-card` on every Card), action bar, open chat or other bubble; the
+  table's notes (mutes) show over the table bar. Taps go through bubbles; "Show new messages over the table" (pref
+  `poker-trainer-chat-popups`) turns them off. Messages go through the host (`{ t: 'chat', text | quick }` → `{ t: 'chat', line }`; a
   joining player gets the last 50 as `chatLog`); only seated people send, at most 5 in 10s. The host mutes or unmutes a
   player from the host controls (`{ t: 'mute', seat, on }`, hostDo only; everyone gets a note line; `meta.chatMuted`), and
   mutes carry over when the table moves to a new host (hashed ids in the handoff pack). Nothing is saved. No chat at Bots

@@ -104,7 +104,7 @@ export default function Card({
   if (isBack) {
     return (
       <div
-        className={containerCls}
+        data-card="" className={containerCls}
         style={{
           ...baseLayout,
           background: look?.back?.bg || 'linear-gradient(145deg, #0d1f45 0%, #071228 100%)',
@@ -139,7 +139,7 @@ export default function Card({
 
   if (size === 'sm') {
     return (
-      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
+      <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
         <CardEdge />
         <div style={{ color: ink, position: 'absolute', top: 3, left: 4, lineHeight: 1 }}>
           <div style={{ fontSize: 9, fontWeight: 900 }}>{label}</div>
@@ -157,7 +157,7 @@ export default function Card({
 
   if (size === 'md') {
     return (
-      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
+      <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
         <CardEdge />
         <div style={{ color: ink, position: 'absolute', top: 3, left: 4, lineHeight: 1 }}>
           <div style={{ fontSize: 11, fontWeight: 900 }}>{label}</div>
@@ -175,7 +175,7 @@ export default function Card({
 
   // lg
   return (
-    <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
+    <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
       <CardEdge />
       <div style={{ color: ink, position: 'absolute', top: 5, left: 6, lineHeight: 1 }}>
         <div style={{ fontSize: 14, fontWeight: 900 }}>{label}</div>

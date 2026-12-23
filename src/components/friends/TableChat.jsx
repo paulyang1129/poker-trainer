@@ -3,15 +3,20 @@
 // box to type in) and the bubble that shows a new message for a few seconds
 // while the panel is closed.
 //
+// A message also pops up in a bubble from the sender's avatar at the table
+// (SeatChatBubbles): it goes on whichever side of the avatar covers no cards,
+// no action buttons and no other bubble.
+//
 // The panel drops down from the top of the screen (on a phone held sideways it
 // covers the table's half, on a computer it sits at the right under the table bar), so
 // your own cards and the action buttons at the bottom stay in view and usable.
 // The bubble sits where the table's other notes do, over the table bar, and
 // lets taps through. Rules and the quick messages: engine/tableChat.js.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QUICK_MESSAGES, CHAT_MAX_LEN, cleanChatText } from '../../engine/tableChat';
 import { loadPref, savePref } from '../../platform/storage';
 import { useDesktop, useSideLayout } from '../shared/useTableFit';
+import { placeBubble } from '../../ui/chatBubble';
 
 export const CHAT_BUBBLE_MS = 4_000;
 const POPUPS_PREF = 'poker-trainer-chat-popups';
@@ -54,7 +59,7 @@ function Line({ line, mySeat }) {
         background: mine ? 'rgba(224,48,48,0.22)' : 'rgba(255,255,255,0.07)',
         border: `1px solid ${line.quick ? 'rgba(240,165,0,0.35)' : 'transparent'}`, color: '#f3f4f6', overflowWrap: 'anywhere',
       }}>
-        {!mine && <span className="block text-[10px] font-bold" style={{ color: 'rgba(240,165,0,0.85)' }}>{line.name}</span>}
+        <span data-testid="friends-chat-from" className="block text-[10px] font-bold" style={{ color: mine ? '#fca5a5' : 'rgba(240,165,0,0.85)' }}>{mine ? 'You' : line.name}</span>
         {line.text}
       </p>
     </div>
@@ -154,4 +159,62 @@ export function ChatBubble({ line, below = false }) {
         : <><span className="font-bold" style={{ color: 'rgba(240,165,0,0.9)' }}>{line.name}: </span>{line.text}</>}
     </div>
   );
+}
+
+// ── Bubbles from the seats ───────────────────────────────────────────────────
+
+// What a bubble must not cover, and how much each counts against a spot:
+// cards and the action bar fully, chip counts a little.
+const HARD = '[data-card], [data-testid="action-bar"], [data-testid="friends-chat-panel"]';
+const SOFT = '[data-testid^="chip-bot-"], [data-testid="chip-player"], [data-testid="friends-pot"]';
+function SeatBubble({ seat, line, stamp }) {
+  const ref = useRef(null);
+  const [spot, setSpot] = useState(null);
+  useLayoutEffect(() => {
+    let frame = 0;
+    const place = () => {
+      const el = ref.current;
+      const anchor = document.querySelector(`[data-chat-anchor="${seat}"]`);
+      if (!el || !anchor) { setSpot(null); return; }
+      const rects = (sel) => [...document.querySelectorAll(sel)].map(n => n.getBoundingClientRect()).filter(r => r.width && r.height);
+      const others = [...document.querySelectorAll('[data-testid="friends-seat-bubble"]')]
+        .filter(n => n !== el && n.dataset.placed === 'true' && Number(n.dataset.seat) < seat)
+        .map(n => n.getBoundingClientRect());
+      const header = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
+      setSpot(placeBubble(anchor.getBoundingClientRect(), el.offsetWidth, el.offsetHeight, {
+        vw: window.innerWidth, vh: window.innerHeight, minTop: header, hard: [...rects(HARD), ...others], soft: rects(SOFT),
+      }));
+    };
+    place();
+    const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
+    window.addEventListener('resize', again);
+    window.addEventListener('scroll', again, true);
+    // The table moves under it (cards dealt, a seat filled): look again now and then.
+    const t = setInterval(again, 400);
+    return () => { cancelAnimationFrame(frame); clearInterval(t); window.removeEventListener('resize', again); window.removeEventListener('scroll', again, true); };
+  }, [seat, line.id, stamp]);
+
+  const tailStyle = !spot ? {} : spot.side === 'top' ? { left: spot.tail - 5, bottom: -5 }
+    : spot.side === 'bottom' ? { left: spot.tail - 5, top: -5 }
+      : spot.side === 'right' ? { top: spot.tail - 5, left: -5 } : { top: spot.tail - 5, right: -5 };
+  const edge = line.quick ? 'rgba(240,165,0,0.6)' : 'rgba(255,255,255,0.22)';
+  return (
+    <div ref={ref} data-testid="friends-seat-bubble" data-seat={seat} data-placed={spot ? 'true' : 'false'} data-side={spot?.side}
+      role="status" className="fixed z-[45] rounded-2xl px-2.5 py-1 text-xs"
+      style={{
+        left: spot ? spot.left : -9999, top: spot ? spot.top : -9999, maxWidth: 150, width: 'max-content', pointerEvents: 'none',
+        background: 'rgba(250,250,250,0.97)', color: '#111827', border: `1px solid ${edge}`, boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
+        visibility: spot ? 'visible' : 'hidden', animation: spot ? 'chat-pop 180ms ease-out both' : 'none',
+      }}>
+      <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere', lineHeight: '16px' }}>
+        {line.text}
+      </span>
+      <span aria-hidden="true" style={{ position: 'absolute', width: 10, height: 10, transform: 'rotate(45deg)', background: 'rgba(250,250,250,0.97)', ...tailStyle }} />
+    </div>
+  );
+}
+
+// bubbles: { [seat]: line }, each shown until it's replaced or times out.
+export function SeatChatBubbles({ bubbles, stamp }) {
+  return Object.entries(bubbles).map(([seat, line]) => <SeatBubble key={`${seat}-${line.id}`} seat={Number(seat)} line={line} stamp={stamp} />);
 }

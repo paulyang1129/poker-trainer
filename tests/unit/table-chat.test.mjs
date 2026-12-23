@@ -13,6 +13,7 @@ import {
   QUICK_MESSAGES, CHAT_MAX_LEN, CHAT_LOG_MAX, CHAT_BURST, CHAT_WINDOW_MS, ChatError, MUTED_MSG, SEAT_TO_CHAT_MSG, SLOW_DOWN_MSG,
 } from '../../src/engine/tableChat.js';
 import { HostSession, GuestSession } from '../../src/components/friends/friendSession.js';
+import { placeBubble } from '../../src/ui/chatBubble.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -70,6 +71,29 @@ await test('the log keeps the newest lines; a screen merges lines without repeat
   // A quick line shows the app's own words, whatever text came with it.
   assert.equal(cleanChatLine({ id: 'q', seat: 1, name: 'B', quick: 'bluff', text: 'something else' }).text, 'Good bluff');
   assert.equal(cleanChatLine({ id: 'n', note: true, text: 'The host muted B.' }).note, true);
+});
+
+await test('a seat bubble goes above the avatar when that is clear, and moves off cards and buttons when not', () => {
+  const R = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h });
+  const screen = { vw: 375, vh: 667, minTop: 50 };
+  const av = R(100, 300, 30, 30);
+  // Nothing in the way: straight above, the pointer under the avatar's middle.
+  const up = placeBubble(av, 100, 24, screen);
+  assert.equal(up.side, 'top');
+  assert.equal(up.top + 24, 300 - 8);
+  assert.equal(up.left + up.tail, 115);
+  // Cards above it: it goes beside or below, never over them.
+  const cards = [R(60, 240, 120, 55)];
+  const s2 = placeBubble(av, 100, 24, { ...screen, hard: cards });
+  const box = { left: s2.left, top: s2.top, right: s2.left + 100, bottom: s2.top + 24 };
+  assert.notEqual(s2.side, 'top');
+  assert.equal(Math.max(0, Math.min(box.bottom, 295) - Math.max(box.top, 240)) * Math.max(0, Math.min(box.right, 180) - Math.max(box.left, 60)), 0);
+  // Near the top under the header and at the screen edge it stays on screen.
+  const s3 = placeBubble(R(2, 52, 24, 24), 140, 36, screen);
+  assert.ok(s3.top >= 54 && s3.left >= 4 && s3.left + 140 <= 371);
+  // Boxed in everywhere: the spot that covers the least.
+  const s4 = placeBubble(av, 100, 24, { ...screen, hard: [R(0, 0, 375, 299), R(0, 331, 375, 336), R(0, 299, 99, 32), R(131, 299, 244, 32)] });
+  assert.ok(s4);
 });
 
 // ── Through the host ─────────────────────────────────────────────────────────
