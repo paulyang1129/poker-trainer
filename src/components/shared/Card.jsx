@@ -1,6 +1,7 @@
 // Unified card component — renders either a face-up card or the premium navy/gold card back.
 // Pass faceDown={true} or omit card to show the back. Replaces PlayingCard + CardBack.
 import { RANK_LABEL } from '../../engine/handEvaluator';
+import { CARD_DESIGNS } from './Cosmetics';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const IS_RED = { h: true, d: true, s: false, c: false };
@@ -18,29 +19,31 @@ function CardEdge() {
 }
 
 // Deep navy / gold-diamond card back — Bot Practice visual standard.
-function BackFace({ size }) {
+// line: the pattern's color as 'r,g,b' (a card design from the item shop), gold by default.
+function BackFace({ size, line = '198,161,40' }) {
   const r = size === 'md' ? 7 : 6;
+  const c = (a) => `rgba(${line},${a})`;
   return (
     <>
       <div style={{
         position: 'absolute', inset: 0,
         backgroundImage: [
-          'repeating-linear-gradient(45deg,  rgba(198,161,40,0.16) 0,rgba(198,161,40,0.16) 0.75px,transparent 0.75px,transparent 7px)',
-          'repeating-linear-gradient(-45deg, rgba(198,161,40,0.16) 0,rgba(198,161,40,0.16) 0.75px,transparent 0.75px,transparent 7px)',
+          `repeating-linear-gradient(45deg,  ${c(0.16)} 0,${c(0.16)} 0.75px,transparent 0.75px,transparent 7px)`,
+          `repeating-linear-gradient(-45deg, ${c(0.16)} 0,${c(0.16)} 0.75px,transparent 0.75px,transparent 7px)`,
         ].join(','),
       }} />
       <div style={{
         position: 'absolute',
         inset: size === 'md' ? 4 : 3,
         borderRadius: r - 2,
-        border: '1px solid rgba(198,161,40,0.35)',
+        border: `1px solid ${c(0.35)}`,
         pointerEvents: 'none',
       }} />
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <svg width={size === 'md' ? 22 : 16} height={size === 'md' ? 22 : 16} viewBox="0 0 22 22">
-          <path d="M11 1 L21 11 L11 21 L1 11 Z" fill="none" stroke="rgba(198,161,40,0.65)" strokeWidth="1.25" />
-          <path d="M11 5 L17 11 L11 17 L5 11 Z" fill="rgba(198,161,40,0.12)" stroke="rgba(198,161,40,0.45)" strokeWidth="0.75" />
-          <circle cx="11" cy="11" r="1.5" fill="rgba(198,161,40,0.6)" />
+          <path d="M11 1 L21 11 L11 21 L1 11 Z" fill="none" stroke={c(0.65)} strokeWidth="1.25" />
+          <path d="M11 5 L17 11 L11 17 L5 11 Z" fill={c(0.12)} stroke={c(0.45)} strokeWidth="0.75" />
+          <circle cx="11" cy="11" r="1.5" fill={c(0.6)} />
         </svg>
       </div>
       <div style={{
@@ -65,7 +68,9 @@ const DIMS = {
 // animDelay (ms): deal slide-in animation; undefined = no deal animation
 // flipIn: face-up reveal flip animation (showdown / community card reveal)
 // disabled, active, onClick: picker/slot interaction states
+// design: a card design id from the item shop (your own cards), null = the standard deck
 export default function Card({
+  design = null,
   card,
   faceDown = false,
   size = 'lg',
@@ -76,6 +81,7 @@ export default function Card({
   flipIn = false,
 }) {
   const isBack = faceDown || !card;
+  const look = design ? CARD_DESIGNS[design] : null;
   const { w, h, r } = DIMS[size] || DIMS.lg;
 
   const animStyle = {};
@@ -101,13 +107,14 @@ export default function Card({
         className={containerCls}
         style={{
           ...baseLayout,
-          background: 'linear-gradient(145deg, #0d1f45 0%, #071228 100%)',
-          border: '1.5px solid rgba(198,161,40,0.5)',
+          background: look?.back?.bg || 'linear-gradient(145deg, #0d1f45 0%, #071228 100%)',
+          border: `1.5px solid ${look?.back?.edge || 'rgba(198,161,40,0.5)'}`,
           boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.06), 0 2px 10px rgba(0,0,0,0.5)',
         }}
         onClick={!disabled ? onClick : undefined}
+        data-design={look?.back ? design : undefined}
       >
-        <BackFace size={size} />
+        <BackFace size={size} line={look?.back?.line} />
       </div>
     );
   }
@@ -116,7 +123,8 @@ export default function Card({
   const red = IS_RED[suit];
   const label = RANK_LABEL[rank];
   const sym = SUIT_SYMBOL[suit];
-  const ink = red ? '#b91c1c' : '#0f0f0f';
+  const face = look?.face;
+  const ink = face?.ink?.[suit] || (red ? face?.red || '#b91c1c' : face?.black || '#0f0f0f');
 
   const shadow = disabled
     ? {}
@@ -126,12 +134,12 @@ export default function Card({
 
   const faceStyle = {
     ...baseLayout, ...shadow,
-    background: 'linear-gradient(150deg, #fffef8 0%, #fdf8ec 100%)',
+    background: face?.bg || 'linear-gradient(150deg, #fffef8 0%, #fdf8ec 100%)',
   };
 
   if (size === 'sm') {
     return (
-      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true">
+      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
         <CardEdge />
         <div style={{ color: ink, position: 'absolute', top: 3, left: 4, lineHeight: 1 }}>
           <div style={{ fontSize: 9, fontWeight: 900 }}>{label}</div>
@@ -149,7 +157,7 @@ export default function Card({
 
   if (size === 'md') {
     return (
-      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true">
+      <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
         <CardEdge />
         <div style={{ color: ink, position: 'absolute', top: 3, left: 4, lineHeight: 1 }}>
           <div style={{ fontSize: 11, fontWeight: 900 }}>{label}</div>
@@ -167,7 +175,7 @@ export default function Card({
 
   // lg
   return (
-    <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true">
+    <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? design : undefined}>
       <CardEdge />
       <div style={{ color: ink, position: 'absolute', top: 5, left: 6, lineHeight: 1 }}>
         <div style={{ fontSize: 14, fontWeight: 900 }}>{label}</div>

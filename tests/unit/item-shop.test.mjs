@@ -1,0 +1,198 @@
+/**
+ * item-shop.test.mjs — the item shop (src/engine/cosmetics.js): buying with
+ * play chips, what you wear, saved data that is old or damaged, what a Friends
+ * table keeps of a look (friendTable.js), how a look travels from a guest to
+ * everyone at the table (friendSession.js), and that the shop only spends chips
+ * that aren't at a Bots table (platform/tableChips.js).
+ *
+ * Run: node tests/unit/item-shop.test.mjs
+ */
+import assert from 'node:assert/strict';
+import {
+  SHOP_ITEMS, ITEM_KINDS, itemById, itemsOfKind, buyItem, equipItem, lookOf, cleanLook, normalizeCollection,
+  emptyCollection, titleOf, sameLook,
+} from '../../src/engine/cosmetics.js';
+import { createFriendTable, sitDown, setLook, viewFor, cleanHandoffTable, tableForHandoff, addBot } from '../../src/engine/friendTable.js';
+import { HostSession, GuestSession } from '../../src/components/friends/friendSession.js';
+import { setReserveReader, spendableChips } from '../../src/platform/tableChips.js';
+import { SYNCED_KEYS } from '../../src/engine/cloudSave.js';
+import { readFileSync } from 'node:fs';
+
+let passed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log(`  ✓ ${name}`); }
+  catch (e) { console.error(`  ✗ ${name}\n${e.stack}`); process.exit(1); }
+}
+
+await test('catalog: unique ids, every kind stocked, whole-chip prices, cheapest first', () => {
+  assert.equal(new Set(SHOP_ITEMS.map(i => i.id)).size, SHOP_ITEMS.length);
+  for (const k of ITEM_KINDS) {
+    const list = itemsOfKind(k.id);
+    assert.ok(list.length >= 5, `${k.id} has items`);
+    assert.ok(list.every(i => i.id.startsWith(`${k.id}-`)), 'ids start with their kind');
+    assert.deepEqual(list.map(i => i.price), [...list.map(i => i.price)].sort((a, b) => a - b), 'sorted by price');
+  }
+  assert.ok(SHOP_ITEMS.every(i => Number.isInteger(i.price) && i.price > 0 && i.name));
+  // Something for a fresh 1M bank, and something to aim for past the top level buy-in.
+  assert.ok(SHOP_ITEMS.some(i => i.price <= 150_000));
+  assert.ok(SHOP_ITEMS.some(i => i.price >= 40_000_000));
+});
+
+await test('every item has art (frames, table items, card designs) in Cosmetics.jsx', () => {
+  const src = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
+  for (const i of SHOP_ITEMS.filter(x => x.kind !== 'title')) assert.ok(src.includes(`'${i.id}'`), `${i.id} drawn`);
+  assert.deepEqual(ITEM_KINDS.map(k => k.id), ['frame', 'title', 'table', 'cards']);
+});
+
+await test('a card design is worn like any item and travels in the look', () => {
+  let c = buyItem(2_000_000, 2_000_000, emptyCollection(), 'cards-four-color').collection;
+  assert.deepEqual(lookOf(c), { cards: 'cards-four-color' });
+  c = buyItem(1_000_000, 1_000_000, c, 'cards-crimson').collection;
+  assert.equal(lookOf(c).cards, 'cards-crimson', 'one design at a time: the new one goes on');
+  assert.deepEqual(cleanLook({ cards: 'cards-neon', frame: 'cards-neon' }), { cards: 'cards-neon' });
+});
+
+await test('buying takes the price from the bank and puts the item on', () => {
+  const r = buyItem(1_000_000, 1_000_000, emptyCollection(), 'frame-gold');
+  assert.equal(r.bank, 500_000);
+  assert.deepEqual(r.collection.owned, ['frame-gold']);
+  assert.equal(r.collection.equipped.frame, 'frame-gold');
+  const r2 = buyItem(r.bank, r.bank, r.collection, 'title-grinder');
+  assert.equal(r2.bank, 400_000);
+  assert.deepEqual(lookOf(r2.collection), { frame: 'frame-gold', title: 'title-grinder' });
+  assert.equal(titleOf(lookOf(r2.collection)), 'Grinder');
+});
+
+await test('no buying twice, nothing unknown, never past what you can spend', () => {
+  const have = buyItem(1_000_000, 1_000_000, emptyCollection(), 'frame-gold').collection;
+  assert.deepEqual(buyItem(5_000_000, 5_000_000, have, 'frame-gold'), { error: 'owned' });
+  assert.deepEqual(buyItem(5_000_000, 5_000_000, have, 'frame-made-up'), { error: 'unknown' });
+  assert.deepEqual(buyItem(499_999, 499_999, emptyCollection(), 'frame-gold'), { error: 'short' });
+  assert.equal(buyItem(500_000, 500_000, emptyCollection(), 'frame-gold').bank, 0, 'the exact price is enough');
+  // 3M in the bank but 2.5M of it on a Bots table: only 500K to spend.
+  assert.deepEqual(buyItem(3_000_000, 500_000, emptyCollection(), 'frame-ruby'), { error: 'short' });
+  assert.equal(buyItem(3_000_000, 500_000, emptyCollection(), 'frame-gold').bank, 2_500_000);
+  // Spendable can't be more than the bank, whatever it says.
+  assert.deepEqual(buyItem(100_000, 9e9, emptyCollection(), 'frame-gold'), { error: 'short' });
+  assert.deepEqual(buyItem(0, NaN, emptyCollection(), 'title-grinder'), { error: 'short' });
+});
+
+await test('wear and take off: only items you own, one of each kind', () => {
+  let c = buyItem(10_000_000, 10_000_000, emptyCollection(), 'table-coffee').collection;
+  c = buyItem(10_000_000, 10_000_000, c, 'table-coin').collection;
+  assert.equal(c.equipped.table, 'table-coin', 'the newest buy goes on');
+  c = equipItem(c, 'table', 'table-coffee');
+  assert.equal(c.equipped.table, 'table-coffee');
+  assert.equal(equipItem(c, 'table', 'table-crown').equipped.table, 'table-coffee', 'not owned: no change');
+  assert.equal(equipItem(c, 'frame', 'table-coin').equipped.frame, undefined, 'wrong kind: no change');
+  c = equipItem(c, 'table', null);
+  assert.equal(c.equipped.table, undefined);
+  assert.deepEqual(c.owned, ['table-coffee', 'table-coin'], 'taking off keeps it');
+  assert.deepEqual(lookOf(c), {});
+});
+
+await test('saved data that is old or damaged comes back clean', () => {
+  assert.deepEqual(normalizeCollection(null), emptyCollection());
+  assert.deepEqual(normalizeCollection('x'), emptyCollection());
+  assert.deepEqual(normalizeCollection({ owned: 'frame-gold' }), emptyCollection());
+  const c = normalizeCollection({
+    owned: ['frame-gold', 'frame-gold', 'gone-item', 42, 'title-shark'],
+    equipped: { frame: 'frame-gold', title: 'title-legend', table: 'frame-gold', hat: 'x' },
+  });
+  assert.deepEqual(c, { owned: ['frame-gold', 'title-shark'], equipped: { frame: 'frame-gold' } });
+});
+
+await test('a look from the network keeps only known items of the right kind', () => {
+  assert.deepEqual(cleanLook({ frame: 'frame-neon', title: 'frame-neon', table: '<script>', extra: 1 }), { frame: 'frame-neon' });
+  assert.deepEqual(cleanLook(null), {});
+  assert.deepEqual(cleanLook(['frame-neon']), {});
+  assert.ok(sameLook({}, { frame: undefined }));
+  assert.ok(!sameLook({ frame: 'frame-gold' }, {}));
+});
+
+await test('items are cloud-saved with the rest of your progress', () => {
+  assert.ok(SYNCED_KEYS.includes('poker-trainer-items'));
+});
+
+await test('Friends table: a seat keeps its look, everyone sees it, a handoff carries it', () => {
+  let t = createFriendTable({ bigBlind: 100, startingStack: 10_000 });
+  t = sitDown(t, 0, { playerId: 'H', name: 'Host', avatar: 'fox', look: { frame: 'frame-gold', table: 'table-crown', junk: 'x' } });
+  t = sitDown(t, 3, { playerId: 'A', name: 'Ann', avatar: 'owl' });
+  t = addBot(t, 5, { playerId: 'bot-1', name: 'Bot', avatar: 'robot' });
+  assert.deepEqual(t.seats[0].look, { frame: 'frame-gold', table: 'table-crown' });
+  assert.deepEqual(t.seats[3].look, {});
+  const v = viewFor(t, 'A');
+  assert.deepEqual(v.seats[0].look, { frame: 'frame-gold', table: 'table-crown' }, 'others see it');
+  t = setLook(t, 'A', { title: 'title-shark' });
+  assert.equal(titleOf(viewFor(t, 'H').seats[3].look), 'Shark');
+  assert.equal(setLook(t, 'A', { title: 'title-shark' }), t, 'same look: same state');
+  assert.equal(setLook(t, 'nobody', { title: 'title-shark' }), t, 'not seated: no change');
+  assert.equal(setLook(t, 'bot-1', { frame: 'frame-gold' }), t, 'bots wear nothing');
+  const back = cleanHandoffTable(JSON.parse(JSON.stringify(tableForHandoff(t, 'H'))));
+  assert.deepEqual(back.seats[0].look, { frame: 'frame-gold', table: 'table-crown' });
+  assert.deepEqual(back.seats[3].look, { title: 'title-shark' });
+  const forged = JSON.parse(JSON.stringify(tableForHandoff(t, 'H')));
+  forged.seats[3].look = { frame: 'frame-diamond', table: { evil: true } };
+  assert.deepEqual(cleanHandoffTable(forged).seats[3].look, { frame: 'frame-diamond' });
+});
+
+// A small in-memory network, as in friend-session.test.mjs.
+function memoryTransport() {
+  let hostLink = null;
+  let n = 0;
+  const pair = () => {
+    const a = { msg: [], close: [] }, b = { msg: [], close: [] };
+    const end = (mine, theirs, id) => ({
+      id, send: (m) => queueMicrotask(() => theirs.msg.forEach(f => f(JSON.parse(JSON.stringify(m))))),
+      onMessage: (f) => mine.msg.push(f), onClose: (f) => mine.close.push(f), close() {},
+    });
+    const id = `c${n++}`;
+    return [end(a, b, id), end(b, a, id)];
+  };
+  return {
+    async host() { hostLink = { cbs: [] }; return { onConnect: (f) => hostLink.cbs.push(f), close() {} }; },
+    async join() { const [h, g] = pair(); hostLink.cbs.forEach(f => f(h)); return g; },
+  };
+}
+const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
+
+await test('Friends session: looks travel with hello and sit, and a change mid-table reaches everyone', async () => {
+  const net = memoryTransport();
+  const views = { host: null, a: null };
+  const host = new HostSession({
+    transport: net, me: { playerId: 'H', name: 'Host', avatar: 'fox', look: { frame: 'frame-ruby' } },
+    settings: { bigBlind: 100, startingStack: 10_000 }, onView: (v) => { views.host = v; },
+  });
+  const code = await host.start();
+  host.hostDo({ t: 'sit', seat: 0 });
+  const a = new GuestSession({ transport: net, code, me: { playerId: 'A', name: 'Ann', avatar: 'owl', look: { table: 'table-coffee', bogus: 1 } }, onView: (v) => { views.a = v; } });
+  await a.start(); await tick();
+  a.send({ t: 'sit', seat: 2 }); await tick();
+  assert.deepEqual(views.a.seats[0].look, { frame: 'frame-ruby' }, 'the guest sees the host\'s frame');
+  assert.deepEqual(views.host.seats[2].look, { table: 'table-coffee' }, 'the host sees the guest\'s coffee');
+  a.send({ t: 'look', look: { table: 'table-trophy', title: 'title-captain' } }); await tick();
+  assert.deepEqual(views.host.seats[2].look, { table: 'table-trophy', title: 'title-captain' });
+  host.hostDo({ t: 'look', look: {} }); await tick();
+  assert.deepEqual(views.a.seats[0].look, {}, 'the host took the frame off');
+  host.stop();
+});
+
+await test('the shop spends only chips not on a Bots table', () => {
+  assert.equal(spendableChips(2_000_000), 2_000_000, 'no table open: the whole bank');
+  let reserve = 300_000;
+  setReserveReader(() => reserve);
+  assert.equal(spendableChips(2_000_000), 300_000, 'seated: the reserve only');
+  reserve = 5_000_000;
+  assert.equal(spendableChips(2_000_000), 2_000_000, 'never more than the bank');
+  setReserveReader(() => null);
+  assert.equal(spendableChips(2_000_000), 2_000_000, 'back at the setup screen');
+  setReserveReader(null);
+  assert.equal(spendableChips(1), 1);
+});
+
+await test('itemById', () => {
+  assert.equal(itemById('title-legend').name, 'Felt Legend');
+  assert.equal(itemById('nope'), null);
+});
+
+console.log(`\nitem-shop: ${passed} passed`);

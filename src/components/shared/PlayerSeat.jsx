@@ -106,6 +106,7 @@ export default function PlayerSeat({
   acting = false,    // this seat is deciding right now: gold ring on the avatar
   lastAction = null, // what this seat did last on this street, e.g. "Call 2,000"
   showCards = true,  // false: a seat that isn't in this hand (Friends), no card backs
+  cardDesign = null, // the seat's card design from the item shop (engine/cosmetics.js)
 }) {
   const avatarSizes = { hero: HERO_AVATAR.size, opp: 46, top: 32, side: 28, row: 28, mini: 24 };
   const avSize = avatarSizes[variant] ?? HERO_AVATAR.size;
@@ -151,7 +152,7 @@ export default function PlayerSeat({
                 className={folded ? 'card-toss-front' : undefined}
                 style={folded ? { animationDelay: `${i * 50}ms` } : undefined}
               >
-                <Card
+                <Card design={cardDesign}
                   card={cards[i] ?? null}
                   faceDown={faceDown || !cards[i]}
                   size="md"
@@ -163,7 +164,7 @@ export default function PlayerSeat({
                   className="card-toss-back"
                   style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', animationDelay: `${i * 50}ms` }}
                 >
-                  <Card card={null} faceDown size="md" />
+                  <Card design={cardDesign} card={null} faceDown size="md" />
                 </div>
               )}
             </div>
@@ -199,7 +200,7 @@ export default function PlayerSeat({
           {avatar}
           <div className="flex gap-1">
             {[0, 1].map(i => (
-              <Card
+              <Card design={cardDesign}
                 key={`${dealKey}-${seatId}-${i}-${faceDown}`}
                 card={faceDown ? null : cards[i] ?? null}
                 faceDown={faceDown || !cards[i]}
@@ -231,7 +232,7 @@ export default function PlayerSeat({
         {showCards ? (
           <div className="flex gap-0.5">
             {[0, 1].map(i => (
-              <Card
+              <Card design={cardDesign}
                 key={`${dealKey}-${seatId}-${i}-${faceDown}`}
                 card={faceDown ? null : cards[i] ?? null}
                 faceDown={faceDown || !cards[i]}
@@ -271,7 +272,7 @@ export default function PlayerSeat({
           <div style={{ position: 'relative', width: 49, height: 52, flexShrink: 0 }}>
             {[0, 1].map(i => (
               <div key={i} style={{ position: 'absolute', left: i * 13, top: 0 }}>
-                <Card
+                <Card design={cardDesign}
                   card={faceDown ? null : cards[i] ?? null}
                   faceDown={faceDown || !cards[i]}
                   size="sm"
@@ -311,7 +312,7 @@ export default function PlayerSeat({
           </span>
           <span data-testid={`chip-bot-${seatId}`} style={{ ...CHIP_TEXT.sm, lineHeight: '12px', whiteSpace: 'nowrap' }}>{fmt(chips)}</span>
         </div>
-        <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale: 1, offset: 9, actionAtTop: true }} />
+        <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, cardDesign, scale: 1, offset: 9, actionAtTop: true }} />
       </div>
     );
   }
@@ -326,7 +327,7 @@ export default function PlayerSeat({
       >
         <div className="flex items-center gap-0.5">
           <ActingRing acting={acting}>{avatar}</ActingRing>
-          <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale: 0.7, offset: 13 }} />
+          <SeatCards {...{ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, cardDesign, scale: 0.7, offset: 13 }} />
         </div>
         <span className="flex items-center gap-0.5 max-w-full" style={{ height: 14 }}>
           {name && <span className="truncate" style={{ fontSize: 8, lineHeight: '11px', color: '#9ca3af', fontWeight: 600, maxWidth: position ? 40 : 60 }}>{name}</span>}
@@ -343,7 +344,7 @@ export default function PlayerSeat({
 // Two overlapped sm cards (scaled down for 'mini'), with the seat's last action or
 // FOLD on their bottom edge (the action on the top edge with actionAtTop). A seat
 // that isn't in the hand shows no cards.
-function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale, offset, actionAtTop = false }) {
+function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAction, scale, offset, actionAtTop = false, cardDesign = null }) {
   const w = Math.round((36 + offset) * scale), h = Math.round(52 * scale);
   return (
     <div style={{ position: 'relative', width: w, height: h + 4, flexShrink: 0 }}>
@@ -351,7 +352,7 @@ function SeatCards({ cards, faceDown, showCards, dealKey, seatId, folded, lastAc
         <div style={{ position: 'absolute', left: 0, top: 0, width: 36 + offset, height: 52, transform: scale !== 1 ? `scale(${scale})` : undefined, transformOrigin: 'top left' }}>
           {[0, 1].map(i => (
             <div key={i} style={{ position: 'absolute', left: i * offset, top: 0 }}>
-              <Card
+              <Card design={cardDesign}
                 key={`${dealKey}-${seatId}-${i}-${faceDown}`}
                 card={faceDown ? null : cards[i] ?? null}
                 faceDown={faceDown || !cards[i]}

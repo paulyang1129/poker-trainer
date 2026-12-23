@@ -32,7 +32,8 @@
  * that comes back finds a host with a later epoch and sits back down as a guest.
  *
  * Messages (all plain JSON):
- *   guest → host  { t: 'hello', playerId, name, avatar }
+ *   guest → host  { t: 'hello', playerId, name, avatar, look }
+ *                 { t: 'look', look } (put on or took off an item-shop item)
  *                 { t: 'sit', seat, buyIn? } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
  *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed', msg? }
  *                 | { t: 'succ', pack } | { t: 'hostLeaving' }  (carry on without me, now)
@@ -43,8 +44,9 @@ import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout,
-  adjustChips, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG,
+  adjustChips, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook,
 } from '../../engine/friendTable.js';
+import { cleanLook } from '../../engine/cosmetics.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
 import { newTableCode, NetError } from '../../platform/friendNet.js';
@@ -258,7 +260,7 @@ export class HostSession {
   }
 
   addConn(conn) {
-    const entry = { conn, playerId: null, name: 'Player', avatar: 'fox' };
+    const entry = { conn, playerId: null, name: 'Player', avatar: 'fox', look: {} };
     this.conns.set(conn.id, entry);
     // One message at a time per player: working out an id can take a moment.
     let queue = Promise.resolve();
@@ -280,12 +282,13 @@ export class HostSession {
         if (this.stopped) return;
         entry.name = String(m.name || 'Player').slice(0, 16);
         entry.avatar = String(m.avatar || 'fox').slice(0, 24);
+        entry.look = cleanLook(m.look);
         if (entry.playerId === this.me.playerId) entry.playerId = `${entry.playerId}-guest`;
         // Only the host makes bots: a guest can't take a bot's id and play its hand.
         if (entry.playerId.startsWith(BOT_ID_PREFIX)) entry.playerId = `p-${entry.playerId}`;
         // Someone the host removed can't come back to this table.
         if (isBanned(this.state, entry.playerId)) { this.dropConn(entry, REMOVED_MSG); return; }
-        if (seatOf(this.state, entry.playerId) >= 0) this.update(setAway(this.state, entry.playerId, false));
+        if (seatOf(this.state, entry.playerId) >= 0) this.update(setLook(setAway(this.state, entry.playerId, false), entry.playerId, entry.look));
         else this.sendView(entry);
         if (this.pack) entry.conn.send({ t: 'succ', pack: this.pack });
         return;
@@ -300,7 +303,13 @@ export class HostSession {
 
   // An action from any player, the host included.
   perform(playerId, m, who = this.me) {
-    if (m.t === 'sit') this.update(sitDown(this.state, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, buyIn: m.buyIn }));
+    if (m.t === 'sit') this.update(sitDown(this.state, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, look: who.look, buyIn: m.buyIn }));
+    else if (m.t === 'look') {
+      // Kept for the next time they sit down, and shown now if they're seated.
+      who.look = cleanLook(m.look);
+      const next = setLook(this.state, playerId, who.look);
+      if (next !== this.state) this.update(next);
+    }
     else if (m.t === 'act') this.update(act(this.state, playerId, m.action || {}));
     else if (m.t === 'leave') this.update(standUp(this.state, playerId));
     else if (m.t === 'back') this.update(comeBack(this.state, playerId));

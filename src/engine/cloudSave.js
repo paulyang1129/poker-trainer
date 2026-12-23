@@ -14,6 +14,7 @@ export const SNAPSHOT_VERSION = 1;
 export const SYNCED_KEYS = [
   'poker-trainer-botpractice-chips',   // chip bank
   'poker-trainer-chip-shop',           // when each free package was claimed
+  'poker-trainer-items',               // item shop: what you bought and what you wear
   'poker-trainer-player-stats',        // lifetime profile stats
   'poker-trainer-v1-stats',            // Trainer session stats
   'poker-trainer-situations',          // Trainer spot results

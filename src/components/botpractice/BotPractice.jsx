@@ -19,6 +19,7 @@ import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
+import { setReserveReader } from '../../platform/tableChips';
 import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult } from '../../platform/storage';
 import { botsHandSummary } from '../../engine/playerStats.js';
 import { isAutomatedBrowser } from '../../ui/automation';
@@ -54,7 +55,7 @@ const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null }) {
+export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null, playerLook = null }) {
   const [phase, setPhase]                     = useState('setup');
   const [botCount, setBotCount]               = useState(() => Number(loadPref('poker-trainer-botCount', '5')) || 5);
   const [bots, setBots]                       = useState([]);
@@ -346,6 +347,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
+  }, []);
+
+  // The item shop may spend only the reserve while you sit at a table: the
+  // stack is in play (platform/tableChips.js). At the setup screen it's all yours.
+  useEffect(() => {
+    setReserveReader(() => (phaseRef.current === 'setup' ? null : reserveChipsRef.current));
+    return () => setReserveReader(null);
   }, []);
 
 
@@ -1868,7 +1876,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const heroSeat = (
       <PlayerSeat
         variant="hero"
-        avatarNode={playerAvatar ? <SeatAvatar avatarId={playerAvatar} size={HERO_AVATAR.size} /> : null}
+        avatarNode={playerAvatar ? <SeatAvatar avatarId={playerAvatar} size={HERO_AVATAR.size} look={playerLook} /> : null}
+        cardDesign={playerLook?.cards}
         avatarEmoji={HERO_AVATAR.emoji}
         avatarColor="#34d399"
         avatarBg={HERO_AVATAR.bg}

@@ -1,0 +1,206 @@
+/**
+ * Item shop (profile → Shop, or + Chips → Items): frames, titles, table items
+ * and card designs bought with play chips (rules in engine/cosmetics.js).
+ *
+ * IS-01: buying takes the price off the bank, puts the item on, and the
+ *        profile, header and a reload all keep it; Wear / Take off.
+ * IS-02: an item you can't afford says how much more you need; + Chips opens
+ *        Free chips and the Items tab is one tap away.
+ * IS-03: at a Bots table only the chips off the table can be spent, the bought
+ *        frame and card design show on your seat, and standing up banks the
+ *        stack on top of what's left (no chips made or lost).
+ * IS-04: at a Friends table the other player sees your frame, table item and
+ *        card backs, taps your seat for your title, and sees a change at once.
+ */
+import { test, expect } from '@playwright/test';
+
+const ITEMS_KEY = 'poker-trainer-items';
+
+async function seed(page, { bank, items = null, tab = 'trainer', overrides = {} }) {
+  await page.addInitScript(({ bank, items, tab, overrides, key }) => {
+    if (!sessionStorage.getItem('is-seeded')) {
+      localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: bank }));
+      if (items) localStorage.setItem(key, JSON.stringify(items)); else localStorage.removeItem(key);
+      localStorage.removeItem('poker-trainer-botLevel');
+      sessionStorage.setItem('is-seeded', '1');
+    }
+    localStorage.setItem('poker-trainer-tab', tab);
+    window.__POKER_TEST_OVERRIDES__ = { defaultBuyInBB: 100, ...overrides };
+  }, { bank, items, tab, overrides, key: ITEMS_KEY });
+}
+
+async function openItems(page) {
+  await page.getByRole('button', { name: 'Profile' }).click();
+  await page.getByTestId('open-item-shop').click();
+  await expect(page.getByTestId('item-shop')).toBeVisible();
+}
+
+async function buy(page, id) {
+  await page.getByTestId(`item-${id}-buy`).click();
+  await expect(page.getByTestId(`item-${id}`)).toContainText('Spend');
+  await page.getByTestId(`item-${id}-confirm`).click();
+  await expect(page.getByTestId(`item-${id}`)).toHaveAttribute('data-worn', 'true');
+}
+
+test('IS-01 · buying takes the chips, puts the item on, and it stays after a reload', async ({ page }) => {
+  await seed(page, { bank: 1_000_000 });
+  await page.goto('/');
+  await openItems(page);
+  await expect(page.getByTestId('shop-spendable')).toHaveText('1,000,000');
+  await expect(page.getByTestId('shop-held')).toHaveCount(0);
+
+  // Buy asks once more before it spends.
+  await page.getByTestId('item-frame-gold-buy').click();
+  await page.getByTestId('item-frame-gold-cancel').click();
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('1,000,000');
+  await buy(page, 'frame-gold');
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('500,000');
+  await expect(page.getByTestId('shop-preview').locator('[data-frame="frame-gold"]')).toBeVisible();
+
+  await page.getByTestId('item-kind-title').click();
+  await buy(page, 'title-grinder');
+  await expect(page.getByTestId('shop-preview-title')).toHaveText('Grinder');
+  await page.getByTestId('item-kind-table').click();
+  await buy(page, 'table-coffee');
+  await expect(page.getByTestId('shop-preview').getByTestId('seat-table-item')).toHaveAttribute('data-item', 'table-coffee');
+  await page.getByTestId('item-kind-cards').click();
+  await buy(page, 'cards-crimson');
+  await expect(page.getByTestId('shop-preview').locator('[data-design="cards-crimson"]').first()).toBeVisible();
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('0');
+  await page.getByTestId('chip-shop-close').click();
+
+  // The header avatar wears the frame; the profile shows the title.
+  await expect(page.locator('header [data-frame="frame-gold"]')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Profile' }).click();
+  await expect(page.getByTestId('profile-title')).toHaveText('Grinder');
+  await expect(page.getByTestId('open-item-shop')).toContainText('4 owned');
+
+  // Take off and wear again: owned items cost nothing.
+  await page.getByTestId('open-item-shop').click();
+  await page.getByTestId('item-frame-gold-off').click();
+  await expect(page.getByTestId('item-frame-gold')).not.toHaveAttribute('data-worn', 'true');
+  await expect(page.locator('header [data-frame]')).toHaveCount(0);
+  await page.getByTestId('item-frame-gold-wear').click();
+  await expect(page.locator('header [data-frame="frame-gold"]')).toBeVisible();
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('0');
+});
+
+test('IS-02 · too dear says how much more; + Chips opens Free chips beside Items', async ({ page }) => {
+  await seed(page, { bank: 300_000 });
+  await page.goto('/');
+  await page.getByTestId('add-chips').click();
+  await expect(page.getByTestId('chip-package-beginner')).toBeVisible();
+  await expect(page.getByTestId('shop-tab-chips')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('shop-tab-items').click();
+  await expect(page.getByTestId('item-frame-gold-buy')).toBeDisabled();
+  await expect(page.getByTestId('item-frame-gold-buy')).toHaveText('Need 200K');
+  await expect(page.getByTestId('item-frame-silver-buy')).toBeEnabled();
+  // A free package makes it affordable.
+  await page.getByTestId('shop-tab-chips').click();
+  await page.getByTestId('chip-package-casual-claim').click();
+  await page.getByTestId('shop-tab-items').click();
+  await expect(page.getByTestId('item-frame-gold-buy')).toBeEnabled();
+});
+
+test('IS-03 · at a Bots table only chips off the table can be spent', async ({ page }) => {
+  await seed(page, { bank: 1_000_000, tab: 'bots', overrides: { botFold: true, botActionDelay: 10 } });
+  await page.goto('/');
+  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 8_000 });
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await page.waitForFunction(() => window.__POKER_STATE__?.phase && window.__POKER_STATE__.phase !== 'setup', null, { timeout: 10_000 });
+
+  await openItems(page);
+  // 100,000 bought in at Beginner: 900,000 left to spend.
+  await expect(page.getByTestId('shop-spendable')).toHaveText('900,000');
+  await expect(page.getByTestId('shop-held')).toBeVisible();
+  await buy(page, 'frame-silver');
+  await expect(page.getByTestId('shop-spendable')).toHaveText('750,000');
+  // The ruby frame (1M) is within the bank but not within what's off the table.
+  await expect(page.getByTestId('item-frame-ruby-buy')).toBeDisabled();
+  await page.getByTestId('item-kind-cards').click();
+  await expect(page.getByTestId('item-cards-midnight-buy')).toBeDisabled();
+  await buy(page, 'cards-emerald');
+  await expect(page.getByTestId('shop-spendable')).toHaveText('150,000');
+  await page.getByTestId('chip-shop-close').click();
+
+  // Your seat wears it: the frame, and the emerald design on your cards.
+  const seat = page.locator('[data-mode="bots"] [data-testid="hero-seat"]');
+  await expect(seat.locator('[data-frame="frame-silver"]')).toBeVisible();
+  await expect(seat.locator('[data-design="cards-emerald"]').first()).toBeAttached({ timeout: 10_000 });
+
+  // Stand up: the stack (about 100,000, the bots fold) goes back on top of the 150,000 left.
+  await page.getByTestId('stand-up-btn').click();
+  const yes = page.getByTestId('leave-confirm-yes');
+  if (await yes.isVisible().catch(() => false)) await yes.click();
+  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 10_000 });
+  const bank = await page.evaluate(() => JSON.parse(localStorage.getItem('poker-trainer-botpractice-chips')).player);
+  expect(bank).toBeGreaterThan(150_000 + 90_000);
+  expect(bank).toBeLessThan(150_000 + 200_000);
+  // The shop sees the whole bank again.
+  await openItems(page);
+  await expect(page.getByTestId('shop-spendable')).toHaveText(bank.toLocaleString('en-US'));
+});
+
+async function hostTable(page, name) {
+  await page.goto('/?net=local');
+  await page.getByRole('button', { name: 'Friends', exact: true }).click();
+  await page.getByTestId('friends-name').fill(name);
+  await page.getByTestId('friends-host-btn').click();
+  return (await page.getByTestId('friends-table-code').textContent()).trim();
+}
+
+test('IS-04 · at a Friends table the other player sees what you wear', async ({ page }) => {
+  // The host wears a frame, a crown, neon cards and a title. Both tabs share
+  // storage, so the guest's tab clears the items before it loads.
+  await seed(page, {
+    bank: 1_000_000, tab: 'friends',
+    items: { owned: ['frame-gold', 'table-crown', 'cards-neon', 'title-shark'], equipped: { frame: 'frame-gold', table: 'table-crown', cards: 'cards-neon', title: 'title-shark' } },
+  });
+  const code = await hostTable(page, 'Paul');
+  const mine = page.locator('[data-mode="friends"] [data-testid="friends-my-cards"]');
+  await expect(mine.locator('[data-frame="frame-gold"]')).toBeVisible();
+
+  const sam = await page.context().newPage();
+  await sam.addInitScript((key) => { localStorage.removeItem(key); }, ITEMS_KEY);
+  await sam.goto(`/?net=local&table=${code}`);
+  await sam.getByTestId('friends-name').fill('Sam');
+  await sam.getByTestId('friends-join-btn').click();
+  await expect(sam.getByTestId('friends-table-code')).toHaveText(code);
+  await sam.getByTestId('friends-sit-3').click();
+  const dialog = sam.getByTestId('friends-buyin-dialog');
+  await expect(sam.getByTestId('friends-seat-3').or(dialog).first()).toBeVisible();
+  if (await dialog.isVisible()) await sam.getByTestId('friends-buyin').click();
+  await expect(sam.getByTestId('friends-seat-3')).toContainText('Sam (you)');
+
+  const paulSeat = sam.getByTestId('friends-seat-0');
+  await expect(paulSeat.locator('[data-frame="frame-gold"]')).toBeVisible();
+  await expect(paulSeat.getByTestId('seat-table-item')).toHaveAttribute('data-item', 'table-crown');
+  // Sam wears nothing.
+  await expect(page.getByTestId('friends-seat-3').locator('[data-frame]')).toHaveCount(0);
+
+  // Paul's face-down cards show his neon backs on Sam's screen.
+  await page.getByTestId('friends-deal').click();
+  await expect(paulSeat.locator('[data-design="cards-neon"]').first()).toBeVisible();
+  await expect(sam.locator('[data-testid="friends-my-cards"] [data-design]')).toHaveCount(0);
+
+  // Sam taps Paul's seat: his card with the title.
+  await paulSeat.click();
+  await expect(sam.getByTestId('friends-player-card')).toContainText('Paul');
+  await expect(sam.getByTestId('friends-player-title')).toHaveText('Shark');
+  await sam.keyboard.press('Escape');
+  await expect(sam.getByTestId('friends-player-card')).toHaveCount(0);
+
+  // Paul takes the frame off mid-table: Sam sees it go. (Sam's tab cleared the
+  // shared storage before it loaded, so Paul's items go back first.)
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({
+    owned: ['frame-gold', 'table-crown', 'cards-neon', 'title-shark'],
+    equipped: { frame: 'frame-gold', table: 'table-crown', cards: 'cards-neon', title: 'title-shark' },
+  })), ITEMS_KEY);
+  await openItems(page);
+  await page.getByTestId('item-frame-gold-off').click();
+  await page.getByTestId('chip-shop-close').click();
+  await expect(paulSeat.locator('[data-frame]')).toHaveCount(0);
+  await expect(paulSeat.getByTestId('seat-table-item')).toHaveAttribute('data-item', 'table-crown');
+});
