@@ -506,7 +506,7 @@ export default function App() {
                         background: 'rgba(224,48,48,0.12)', border: '1px solid rgba(224,48,48,0.45)', borderRadius: 10,
                         padding: '8px 12px', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
                       }}>
-                      <span>Shop: frames, titles, table items</span>
+                      <span>Shop: frames, titles, cards and more</span>
                       <span style={{ color: '#fca5a5' }}>{items.owned.length ? `${items.owned.length} owned ›` : '›'}</span>
                     </button>
                   </div>
