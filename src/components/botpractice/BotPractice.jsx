@@ -12,7 +12,7 @@ import {
   getOppRaiseResponse, compareHands, seatPosition, isInPositionRange,
   fmt, BOT_STYLES,
 } from '../../engine/constants';
-import { levelById, playableLevelId } from '../../engine/botLevels.js';
+import { levelById, playableLevelId, buyBackRange } from '../../engine/botLevels.js';
 import LevelPicker from './LevelPicker';
 import { createReads } from '../../engine/botBrain/index.js';
 import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
@@ -41,6 +41,7 @@ import { tableMin, tableMax, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from '
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 import TableModeSwitch from './TableModeSwitch';
+import BuyBackDialog from './BuyBackDialog';
 import SitAndGoSetup from './SitAndGoSetup';
 import SitAndGoResult from './SitAndGoResult';
 import {
@@ -55,7 +56,7 @@ const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null, playerLook = null }) {
+export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null, playerLook = null, onGetChips = null }) {
   const [phase, setPhase]                     = useState('setup');
   const [botCount, setBotCount]               = useState(() => Number(loadPref('poker-trainer-botCount', '5')) || 5);
   const [bots, setBots]                       = useState([]);
@@ -156,6 +157,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const currentDealerIdxRef  = useRef(0);     // dealer seat index for the current hand
   const playerPositionRef    = useRef(null);  // player's position name for the current hand
   const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
+  // Bumped when the bank changes at the table, so the buy-back dialog shows the new reserve.
+  const [, setBankTick]    = useState(0);
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
   // Seat ids of the last hand dealt and its dealer seat, so the button moves to the
   // next seat still at the table when a bot busts (nextDealerSeat).
@@ -263,7 +266,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   };
 
   const visibleBoard = phase !== 'setup' && phase !== 'gameover'
-    ? getBoardAtStreet(fullBoard, phase === 'result' ? resultBoardStreet : phase)
+    ? getBoardAtStreet(fullBoard, phase === 'result' || phase === 'busted' ? resultBoardStreet : phase)
     : [];
   const toCall = Math.max(0, tableBet - playerStreetBet);
   const activeBots    = bots.filter(b => !b.folded);
@@ -344,6 +347,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       }
       // At a Sit & Go the whole bank is in reserve (the stack is tournament chips).
       reserveChipsRef.current = sngRef.current ? newTotal : Math.max(0, newTotal - playerChipsRef.current);
+      setBankTick(t => t + 1);
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
@@ -373,8 +377,25 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       else dealHand(alive, playerChips, blindsAt(t.handsPlayed, t.speedId));
       return;
     }
-    if (playerChips <= 0 || alive.length === 0) setPhase('gameover');
+    // Busted at a cash table: the table stays and the buy-back dialog opens
+    // (buy back in, or leave). Only clearing every bot ends the table.
+    if (playerChips <= 0 && alive.length > 0) setPhase('busted');
+    else if (alive.length === 0) setPhase('gameover');
     else dealHand(alive, playerChips);
+  };
+
+  // Buy back in after busting: the chips come out of the reserve, the bots keep
+  // their stacks and seats, and the next hand deals at once. The sitting's
+  // summary counts the new chips as brought in, so its net stays right.
+  const buyBackIn = (amount) => {
+    if (phaseRef.current !== 'busted' || sngRef.current) return;
+    const range = buyBackRange(reserveChipsRef.current, bigBlind, TABLE_MAX, amount);
+    if (!range.canBuy) return;
+    const n = range.start;
+    reserveChipsRef.current -= n;
+    const sess = sessionRef.current;
+    if (sess) { sess.startStack += n; sess.buyBacks = (sess.buyBacks || 0) + 1; }
+    dealHand(bots.filter(b => b.chips > 0), n);
   };
   const humanViewer = !isAutomatedBrowser();
   useEffect(() => {
@@ -1111,7 +1132,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   const handleAction = (action) => {
     // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
-    if (phase === 'result' || botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
+    if (phase === 'result' || phase === 'busted' || botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
     // A queued "check/call" with nothing to call is a check (it was recorded as nothing).
     if (action === 'call' && toCall === 0) action = 'check';
     const streetIdx = STREETS.indexOf(phase);
@@ -1345,6 +1366,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (!import.meta.env.DEV) return;
     const snap = {
       phase, playerChips, pot, streetPot, tableBet, playerStreetBet,
+      reserve: reserveChipsRef.current,
       toCall: Math.max(0, tableBet - playerStreetBet),
       revealed, result, botActing, preAction,
       streetRaiseCount, isRaiseLocked,
@@ -1632,7 +1654,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             onClick={() => {
               const amount = Math.max(TABLE_MIN, Math.min(buyIn, Math.min(savedChips, TABLE_MAX)));
               reserveChipsRef.current = savedChips - amount;
-              sessionRef.current = { startStack: amount, hands: 0, biggestWin: 0, mistakes: 0 };
+              sessionRef.current = { startStack: amount, buyIn: amount, hands: 0, biggestWin: 0, mistakes: 0 };
               setLastSession(null);
               const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));
               readsRef.current = createReads(); // a new table hasn't seen anyone play yet
@@ -1699,7 +1721,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   // ── Render: Active Hand ───────────────────────────────────────────────────────
 
-  const isResult = phase === 'result';
+  const isResult = phase === 'result' || phase === 'busted';
   const collectedPot = streetPot;
   // While bets fly in, the pot still shows what it held before them.
   const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
@@ -2016,6 +2038,17 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         </div>
       )}
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
+      {phase === 'busted' && !sng && (
+        <BuyBackDialog
+          reserve={reserveChipsRef.current}
+          bigBlind={bigBlind}
+          tableMax={TABLE_MAX}
+          want={sessionRef.current?.buyIn ?? TABLE_MIN}
+          onBuy={buyBackIn}
+          onLeave={handleLeave}
+          onGetChips={onGetChips}
+        />
+      )}
       {confirmLeave && (
         <LeaveConfirm
           title={sng ? 'Leave the Sit & Go?' : 'Stand up mid-hand?'}

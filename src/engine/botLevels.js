@@ -109,6 +109,24 @@ export function playableLevelId(wantedId, bank) {
   return (open[open.length - 1] || BOT_LEVELS[0]).id;
 }
 
+// Buying back in after you bust at a cash table (you keep your seat and the
+// bots keep theirs). The amount comes from the bank's reserve, between the
+// table minimum (100 BB) and the table maximum (500 BB, or the reserve when
+// that's less). `want` is the amount to start on (your first buy-in): it is
+// clamped into that range. canBuy is false when the reserve can't cover the
+// minimum; then top is the reserve and the player can only leave or get chips.
+//   reserve  chips in the bank that aren't at the table
+//   bigBlind the table's big blind
+//   tableMax the most anyone may sit with (Infinity for no cap)
+export function buyBackRange(reserve, bigBlind, tableMax = MAX_BUY_IN_BB * bigBlind, want = MIN_BUY_IN_BB * bigBlind) {
+  const bank = Math.max(0, Math.floor(Number(reserve) || 0));
+  const min = MIN_BUY_IN_BB * bigBlind;
+  const top = Math.min(bank, tableMax);
+  const canBuy = top >= min;
+  const start = canBuy ? Math.max(min, Math.min(Math.floor(Number(want) || min), top)) : 0;
+  return { min, top, canBuy, start, short: canBuy ? 0 : min - bank };
+}
+
 // Apply a level's shift to one trait value.
 export function shiftTrait(value, rule) {
   if (rule == null) return value;

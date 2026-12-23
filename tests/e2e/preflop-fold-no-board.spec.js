@@ -106,7 +106,7 @@ async function actAndWaitForResult(page, action) {
   await waitFor(page, () => {
     const s = window.__POKER_STATE__;
     const log = window.__PHASE_LOG__;
-    return s?.phase === 'result' || s?.phase === 'gameover' ||
+    return s?.phase === 'result' || ['gameover', 'busted'].includes(s?.phase) ||
       (Array.isArray(log) && log.includes('result'));
   }, MAX_WAIT);
   return stopPhaseLogger(page);
@@ -174,7 +174,7 @@ test('S1 · all-in shove preflop — all bots fold — no board deals (20 iterat
   let passCount = 0;
   for (let i = 0; i < ITERATIONS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await waitForMyTurn(page);
 
@@ -201,7 +201,7 @@ test('S1 · all-in shove preflop — all bots fold — no board deals (20 iterat
     // Wait for next hand to start
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 10_000).catch(() => {});
 
     passCount++;
@@ -230,7 +230,7 @@ test('S2 · min raise preflop — all bots fold — no board deals (20 iteration
   let passCount = 0;
   for (let i = 0; i < ITERATIONS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await waitForMyTurn(page);
 
@@ -244,7 +244,7 @@ test('S2 · min raise preflop — all bots fold — no board deals (20 iteration
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 10_000).catch(() => {});
 
     passCount++;
@@ -276,7 +276,7 @@ test('S3 · walk (all bots fold to BB) — no board deals (10 walks)', async ({ 
 
   for (let i = 0; i < 20; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await injectPhaseLogger(page);
 
@@ -302,7 +302,7 @@ test('S3 · walk (all bots fold to BB) — no board deals (10 walks)', async ({ 
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 10_000).catch(() => {});
   }
 
@@ -331,7 +331,7 @@ test('S4 · player folds preflop — board stays hidden (20 iterations)', async 
   let passCount = 0;
   for (let i = 0; i < ITERATIONS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await waitForMyTurn(page);
 
@@ -350,7 +350,7 @@ test('S4 · player folds preflop — board stays hidden (20 iterations)', async 
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 10_000).catch(() => {});
 
     passCount++;
@@ -379,7 +379,7 @@ test('S5 · HU all-in shove — bot folds — no board deals (20 iterations)', a
   let passCount = 0;
   for (let i = 0; i < ITERATIONS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await waitForMyTurn(page);
 
@@ -393,7 +393,7 @@ test('S5 · HU all-in shove — bot folds — no board deals (20 iterations)', a
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 10_000).catch(() => {});
 
     passCount++;
@@ -422,7 +422,7 @@ test('S6 · 5-bot table, raise — all bots fold — no board deals (20 iteratio
   let passCount = 0;
   for (let i = 0; i < ITERATIONS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await waitForMyTurn(page);
 
@@ -438,7 +438,7 @@ test('S6 · 5-bot table, raise — all bots fold — no board deals (20 iteratio
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 15_000).catch(() => {});
 
     passCount++;
@@ -470,7 +470,7 @@ test('S7 · chip conservation after preflop fold (20 iterations)', async ({ page
 
   for (let i = 0; i < ITERATIONS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     await waitForMyTurn(page);
     await doAllIn(page);
@@ -498,7 +498,7 @@ test('S7 · chip conservation after preflop fold (20 iterations)', async ({ page
 
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 10_000).catch(() => {});
   }
 
@@ -539,7 +539,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
 
   for (let i = 0; i < ITERS; i++) {
     const snap = await gs(page);
-    if (snap?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(snap?.phase)) break;
 
     // A walk (bots folded before player acts) produces result immediately.
     const turnOrResult = await Promise.race([
@@ -555,7 +555,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
       checked++;
       await waitFor(page, () => {
         const s = window.__POKER_STATE__;
-        return s?.phase === 'preflop' || s?.phase === 'gameover';
+        return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
       }, 10_000).catch(() => {});
       continue;
     }
@@ -617,7 +617,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
         // Wait for flop or result (bots may fold before showing flop)
         await waitFor(page, () => {
           const s = window.__POKER_STATE__;
-          return s?.phase === 'result' || s?.phase === 'gameover' || s?.phase === 'flop';
+          return s?.phase === 'result' || ['gameover', 'busted'].includes(s?.phase) || s?.phase === 'flop';
         }, MAX_WAIT).catch(() => {});
 
         const afterCall = await gs(page);
@@ -628,7 +628,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
           await doFold(page);
           await waitFor(page, () => {
             const s = window.__POKER_STATE__;
-            return s?.phase === 'result' || s?.phase === 'gameover';
+            return s?.phase === 'result' || ['gameover', 'busted'].includes(s?.phase);
           }, MAX_WAIT);
           stats.callFlop++;
         } else {
@@ -665,7 +665,7 @@ test('S8 · mixed 20-iteration stress — board shows only cards actually dealt'
     checked++;
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 15_000).catch(() => {});
   }
 

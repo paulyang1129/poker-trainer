@@ -170,7 +170,7 @@ async function probeBots(browser, { label, vp, bots, hands, foldRate }) {
   const deadline = Date.now() + 200_000;
   while (played < hands && Date.now() < deadline) {
     const s = await page.evaluate(() => window.__POKER_STATE__);
-    if (s?.phase === 'gameover') { await page.locator('button', { hasText: /Play Again/ }).first().click().catch(() => {}); continue; }
+    if (['gameover', 'busted'].includes(s?.phase)) { await (s.phase === 'busted' ? page.locator('[data-testid="buyback-leave"]') : page.locator('button', { hasText: /Play Again/ }).first()).click().catch(() => {}); continue; }
     if (s?.phase === 'result' && lastPhase !== 'result') played++;
     lastPhase = s?.phase;
     const main = page.locator('[data-testid="main-action-buttons"]');
