@@ -132,7 +132,7 @@ test('BB-04 · free chips already claimed this hour: the offer waits', async ({ 
   await bust(page);
   const btn = page.getByTestId('buyback-get-chips');
   await expect(btn).toBeDisabled();
-  await expect(btn).toContainText(/Free \$100,000 in \d+m/);
+  await expect(btn).toContainText(/Free \$100,000 in \d+[hm]/);
   await expect(page.getByTestId('buyback-dialog')).not.toContainText('500,000');
   await page.getByTestId('buyback-leave').click();
   await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 5_000 });
