@@ -484,7 +484,7 @@ export default function App() {
               labels with the phone bar's icons; icons from lg up, where there's room. */}
           {!isPhone && <nav aria-label="Modes" className="flex flex-1 justify-center min-w-0">
             <div
-              className="flex gap-1 p-1 rounded-full"
+              className="header-tabs flex gap-1 p-0.5 rounded-full"
               style={{ background: '#141416', border: '1px solid #1e1e24' }}
             >
               {TABS.map(({ id, label }) => (

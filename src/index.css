@@ -367,14 +367,19 @@ body {
 
 /* Header tabs (tablets and computers; phones use the bottom bar). */
 .header-tab {
-  font-size: 12px; padding: 6px 12px; color: #9ca3af; letter-spacing: 0.01em;
+  font-size: 12px; padding: 5px 12px; color: #9ca3af; letter-spacing: 0.01em;
 }
 .header-tab:hover { color: #fff; background: rgba(255,255,255,0.06); }
 .header-tab.is-on, .header-tab.is-on:hover {
   color: #fff; background: #e03030; box-shadow: 0 2px 8px rgba(224,48,48,0.4);
 }
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (min-height: 600px) {
+  .header-tabs { padding: 4px; }
   .header-tab { font-size: 14px; padding: 7px 16px; }
+}
+/* Phones held sideways: every pixel of height goes to the table. */
+@media (max-height: 500px) {
+  .header-tab { font-size: 11px; line-height: 16px; padding: 4px 10px; }
 }
 
 /* Phone tab bar (below the sm breakpoint). The page and the sticky action bar
