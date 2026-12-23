@@ -13,7 +13,7 @@ const bb = chips => Math.round((chips / BIG_BLIND) * 10) / 10;
 const near = (a, b) => Math.abs(a - b) < 0.051;
 const CARDS_BY_STREET = { flop: [0, 3], turn: [3, 4], river: [4, 5] };
 
-for (const tpl of SITUATIONS) {
+for (const tpl of SITUATIONS.filter(s => !s.multiway)) {
   tpl.variants.forEach((v, vi) => {
     for (const seed of [1, 7]) {
       const d = dealSituation(tpl, { variantIndex: vi, rng: seededRng(seed + vi) });

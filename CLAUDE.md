@@ -32,7 +32,7 @@
 | Feature | Status |
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
-| Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 set-up spots: Mix / Preflop / Flop / Turn / River), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 heads-up set-up spots plus 8 multiway spots with three to six players at different stacks: Mix / Preflop / Flop / Turn / River, table size Any / Heads-up / Multiway), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
 | Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Buy-in 100 to 500 BB of the level (min 100K, 500K, 2M, 10M, 50M; max 500K, 2.5M, 10M, 50M, 250M; quick picks 100/200/300 BB and Max; no max in automated browsers unless the `buyInCap` test override is set); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
@@ -134,6 +134,7 @@ src/
 │   ├── sitAndGo.js         # Sit & Go rules: blind schedule, entries, prizes, finishing places
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
+│   ├── situationsMultiway.js # Multiway spot templates (3–6 players, different stacks); multiwaySpots.js plays them on a friends table
 │   ├── spotHistory.js      # A dealt situation's action so far, street by street (for "How the hand got here")
 │   ├── cloudSave.js        # Cloud save rules: synced keys, snapshots, which save wins when a device links
 │   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
@@ -237,3 +238,15 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Customize situations" (back to the picker).
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).
+- Multiway spots (`engine/situationsMultiway.js`, ids `mw-*`): three to six players, each with their own stack (`players:
+  [{ pos, stackBB | [lo, hi], hero? }]`, ranges dealt in steps of 5 BB), a script by position with every fold
+  (`[street, 'UTG', 'raise', 2.5]`, act `allin` too) and a range per live opponent. `engine/multiwaySpots.js` deals them onto
+  a friends-table state (`friendTable.js` rules: turns, side pots, showdown) and plays the script there; `dealSpot` deals
+  either kind. The depth is the effective stack (yours against the biggest live stack). The key decision is graded against
+  the written answer with the multiway price added ("Pot odds: call 3 BB to win 14 BB, so you need 18% to call.");
+  later ones by `evaluateDecision`. `MultiwaySpot.jsx` draws it with FriendsFelt (`mode="trainer"`), the bots are
+  friends-table bots, and once it's over every card turns face up; the review lists everyone's hands (`others`) and the
+  banner/review show every stack (`SpotStacks.jsx`). The picker has a table-size filter (Any table / Heads-up / Multiway,
+  pref `poker-trainer-situation-players`); automated browsers start on Heads-up unless the `trainerPlayers` override or a
+  saved choice says otherwise. e2e overrides: `fastMultiway` (quick bots and hold), `multiwayBotsCall` (bots only check/call).
+  `tests/unit/multiway-spots.test.mjs` replays every script on a real table and plays every spot out with bots.

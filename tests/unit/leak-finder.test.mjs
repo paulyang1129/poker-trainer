@@ -6,7 +6,8 @@
 import {
   spotGradeEntry, findLeaks, spotsForKind, spotCatalog, pickLeakSpot, MISTAKE_KINDS, LEAK_READY_SPOTS,
 } from '../../src/engine/leakFinder.js';
-import { SITUATION_BY_ID, dealSituation } from '../../src/engine/situations.js';
+import { SITUATION_BY_ID } from '../../src/engine/situations.js';
+import { dealSpot } from '../../src/engine/multiwaySpots.js';
 import { emptyPlayerStats, addHand, summarizeHand } from '../../src/engine/playerStats.js';
 
 let pass = 0, fail = 0;
@@ -15,7 +16,7 @@ const ok = (cond, name) => { if (cond) { pass++; console.log(`  ok   ${name}`); 
 // A seeded rng so the deals repeat.
 function rng(seed = 7) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 
-const deal = (id, vi) => dealSituation(SITUATION_BY_ID[id], { variantIndex: vi, rng: rng(vi + 3) });
+const deal = (id, vi) => dealSpot(SITUATION_BY_ID[id], { variantIndex: vi, rng: rng(vi + 3) });
 // What the Trainer saves for a spot, from the spot's own grade of `action`.
 const entry = (id, vi, action) => {
   const d = deal(id, vi);
@@ -228,7 +229,7 @@ const find = (leaks, id) => leaks.find(l => l.id === id);
   ok(back > 70 && back < 140, `missed spots come back about half the time (${back} of 200)`);
   ok(pickLeakSpot({ spots: [] }) === null && pickLeakSpot(null) === null, 'no spots: nothing to deal');
   // Every leak spot deals.
-  ok(spotsForKind('too-aggressive').every(s => dealSituation(SITUATION_BY_ID[s.id], { variantIndex: s.vi, rng: rng(5) })), 'every practice spot deals');
+  ok(spotsForKind('too-aggressive').every(s => dealSpot(SITUATION_BY_ID[s.id], { variantIndex: s.vi, rng: rng(5) })), 'every practice spot deals');
 }
 
 console.log(`\nleak-finder: ${pass} passed, ${fail} failed`);

@@ -17,6 +17,8 @@
 // Pure JS: no React, window or localStorage.
 
 import { SITUATIONS, SITUATION_GROUPS, SITUATION_BY_ID, spotOf, buildState } from './situations.js';
+import { dealMultiway } from './multiwaySpots.js';
+import { seededRng } from './botBrain/rng.js';
 import { modeTotals, statLines } from './playerStats.js';
 
 // How much evidence a leak needs before it's named. Few hands say little.
@@ -113,10 +115,11 @@ export function spotCatalog() {
   for (const sit of SITUATIONS) {
     sit.variants.forEach((v, vi) => {
       const spot = spotOf(sit, v);
-      const st = buildState(spot);
+      // A multiway spot's bet to face comes from playing its set-up on a table.
+      const st = sit.multiway ? dealMultiway(sit, { rng: seededRng(vi + 1), variantIndex: vi }) : buildState(spot);
       const facing = st.oppStreetBet > st.playerStreetBet;
       catalog.push({
-        id: sit.id, vi, group: sit.group, bb: st.effBB, facing,
+        id: sit.id, vi, group: sit.group, bb: sit.multiway ? spot.effBB : st.effBB, facing,
         best: uniq(v.best.map(a => norm(a, facing))),
         ok: uniq((v.ok ?? []).map(a => norm(a, facing))),
       });
