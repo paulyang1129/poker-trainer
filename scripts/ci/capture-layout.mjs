@@ -128,8 +128,13 @@ async function check(page, label, mode, seatSel, chipSel) {
     const hero = root.querySelector('[data-testid="hero-seat"]');
     const fit = root.querySelector('[data-fit]')?.dataset.fit ?? '';
     const standUp = root.querySelector('[data-testid="stand-up-btn"]');
-    // The felt: the table box less its 20px rail.
-    const felt = table && (() => { const t = r(table); return { x: t.x + 20, y: t.y + 20, width: t.width - 40, height: t.height - 40 }; })();
+    // The felt: the table box less its 20px rail, with the table's own corner
+    // radius less the rail (100 on phones; a computer screen's oval has round ends).
+    const felt = table && (() => {
+      const t = r(table);
+      const radius = Math.min(parseFloat(getComputedStyle(table).borderTopLeftRadius) || 100, t.height / 2, t.width / 2);
+      return { x: t.x + 20, y: t.y + 20, width: t.width - 40, height: t.height - 40, radius: radius - 20 };
+    })();
     return {
       vw: innerWidth, vh: innerHeight,
       docW: document.documentElement.scrollWidth, docH: document.documentElement.scrollHeight,
@@ -148,7 +153,7 @@ async function check(page, label, mode, seatSel, chipSel) {
   if (m.standUpH > 44) p.push('the Stand Up button wraps onto two lines');
   const offScreen = (b) => b.y < -1 || b.y + b.height > bottomLimit + 1;
   for (const s of m.seats) {
-    if (m.felt && hitsRoundedRect(s, m.felt, 80)) p.push(`${s.id} overlaps the felt`);
+    if (m.felt && hitsRoundedRect(s, m.felt, m.felt.radius)) p.push(`${s.id} overlaps the felt`);
     if (m.topRow && overlap(s, m.topRow, 1)) p.push(`${s.id} overlaps the row above the table`);
     if (m.actions && overlap(s, m.actions, 1)) p.push(`${s.id} overlaps the action buttons`);
     if (m.bar && overlap(s, m.bar, 1)) p.push(`${s.id} is under the action bar`);
