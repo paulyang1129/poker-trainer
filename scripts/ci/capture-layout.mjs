@@ -203,8 +203,9 @@ async function bots(vp, n, withRaise) {
 }
 
 // The longest mid-hand spot (a river spot with action on every street): its
-// "How the hand got here" box must leave the table and buttons on screen. Short
-// screens fold the box behind its header; a second shot shows it opened.
+// "How the hand got here" box must leave the table and buttons on screen: phones
+// start with its short version (the last street and your decision); a second
+// shot shows every street after a tap on the pill.
 async function trainerHistory(vp) {
   const label = `${vp.name}-trainer-history`;
   const { ctx, page } = await freshPage(vp);
@@ -220,7 +221,7 @@ async function trainerHistory(vp) {
     if (await toggle.isVisible()) {
       await toggle.click();
       await page.waitForTimeout(200);
-      await shot(page, `${label}-open.png`);
+      await shot(page, `${label}-full.png`);
     }
     // The review after a fold: the opponent's cards and the whole history.
     await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' }).click();

@@ -227,8 +227,13 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - A mid-hand spot (anything after the blinds in its `script`) shows "How the hand got here" (`SpotHistory.jsx`, built by
   `engine/spotHistory.js` from the same script as the table): one row per street with the board cards that came, the pot at
   the street's start and every action with positions and sizes in big blinds ("Big blind 3-bets to 9 BB", "Button bets
-  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (below 860px tall it stays folded away
-  and a "How it got here" pill beside the stack badge opens it, so it takes no line) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
+  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner with every street on tall screens;
+  below 860px tall it starts with a short version, the last street on one line plus "Your decision", so your cards stay
+  above the buttons, and a "How it got here" pill beside the stack badge (or a tap on the box) shows every street. In a
+  computer's column beside the table (`.desk-aside`) it shows every street again (index.css). In full in the review.
+  While you play, the banner shows the spot's street but not its name (the name, like "Value bet or check back?", hints at
+  the answer; the review shows it), and a mid-hand spot drops its written story since the history covers it. A spot with no
+  action yet (first to act preflop) keeps its one-line story. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
   their hand ("Opponent's hand · after your fold").
