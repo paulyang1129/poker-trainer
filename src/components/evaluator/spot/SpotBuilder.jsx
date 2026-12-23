@@ -17,6 +17,7 @@ import {
 import { adviseSpot, adviceBlocker, gradeMove } from '../../../engine/spotAdvisor.js';
 import { heroDecisions, decisionKey, reviewDecision, reviewSummary, handTitle } from '../../../engine/handReview.js';
 import { loadPref, savePref } from '../../../platform/storage';
+import { REVIEW_EVENT, takeReview } from '../../../ui/reviewHandoff';
 import CardPicker from '../CardPicker';
 import TableSetup from './TableSetup';
 import SpotTable from './SpotTable';
@@ -161,6 +162,22 @@ export default function SpotBuilder({ onOpenOdds }) {
     setGuess(null); setNote(null); setSlot(null);
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
   };
+  // A hand sent from a table: keep the one on screen in your reviewed hands, then open it.
+  const takeSent = useRef(null);
+  takeSent.current = () => {
+    const sent = takeReview();
+    if (!sent) return;
+    storeSaved(keepHand());
+    setSetup({ ...defaultSetup(sent.setup.players), ...sent.setup });
+    setGuess(null); setNote(null); setSlot(null);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+  };
+  useEffect(() => {
+    takeSent.current();
+    const on = () => takeSent.current();
+    window.addEventListener(REVIEW_EVENT, on);
+    return () => window.removeEventListener(REVIEW_EVENT, on);
+  }, []);
   const deleteSaved = (id) => storeSaved(saved.filter(h => h.id !== id));
 
   // Quick entry: everyone before you folds (before the flop) or checks (after it).

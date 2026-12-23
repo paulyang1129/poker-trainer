@@ -7,7 +7,8 @@
 //   • Hand strength: the seven-card hand ranking.
 // The last choice is remembered. Review and Odds stay mounted once opened, so
 // switching between them keeps what's in each.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { REVIEW_EVENT } from '../../ui/reviewHandoff';
 import SpotBuilder from './spot/SpotBuilder';
 import OddsCalculator from '../odds/OddsCalculator';
 import { loadPref, savePref } from '../../platform/storage';
@@ -26,6 +27,12 @@ export default function EvaluatorTab({ strength }) {
   // A decision handed over from the review: { players, board, pot, toCall, nonce }.
   const [incoming, setIncoming] = useState(null);
   const pick = (id) => { setMode(id); setSeen(s => ({ ...s, [id]: true })); savePref(MODE_PREF, id); };
+  // A hand sent from a table opens in Review a hand.
+  useEffect(() => {
+    const on = () => pick('spot');
+    window.addEventListener(REVIEW_EVENT, on);
+    return () => window.removeEventListener(REVIEW_EVENT, on);
+  }, []);
   const openOdds = (h) => {
     setIncoming({ ...h, nonce: Date.now() });
     pick('odds');
