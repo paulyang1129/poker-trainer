@@ -13,8 +13,10 @@ export function cardStr(c) { return `${RL[c.rank]}${RSY[c.suit]}`; }
 export const BIG_BLIND   = 1000;
 export const SMALL_BLIND = 500;
 
+// Chips as money: $1,500. A loss reads −$500 (minus before the dollar sign), not $-500.
 export function fmt(n) {
-  return '$' + Math.round(n || 0).toLocaleString();
+  const v = Math.round(n || 0);
+  return (v < 0 ? '−' : '') + '$' + Math.abs(v).toLocaleString();
 }
 
 // ── Scripted test bots ────────────────────────────────────────────────────────
