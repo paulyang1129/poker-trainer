@@ -156,6 +156,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const lastSeatsRef       = useRef(null);
   const handNumRef         = useRef(0);  // monotonic hand counter (1-based)
   const handRecordRef      = useRef(null); // in-flight hand history record; null between hands
+  // Saves the ending hand to history and stats while its pot is still moving, so
+  // leaving the table then still keeps the hand (doEndHand sets it, commitResult clears it).
+  const pendingSaveRef     = useRef(null);
   const readsRef           = useRef(createReads()); // what the bots have seen of everyone this session
   const playerBetRef       = useRef(0);
   // The table's difficulty level (engine/botLevels.js): its blinds, minimum
@@ -629,6 +632,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     // Initialize hand history record for this hand (read-only capture; game always continues).
     try {
       handNumRef.current++;
+      pendingSaveRef.current = null;
       handRecordRef.current = initHandRecord({
         handNum:        handNumRef.current,
         timestamp:      Date.now(),
@@ -765,10 +769,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       const top = finalBots.find(b => String(b.id) === String(topId)) ?? activeBots[0];
       const handName = botShowdown ? (evaluateBestHand([...top.holeCards, ...board])?.name || '') : '';
       message = handName ? `${top.name} wins with ${handName}` : `${top.name} wins the pot`;
-      sub = `You folded. −${fmt(lost)}`; won = false;
+      sub = lost > 0 ? `You folded. −${fmt(lost)}` : 'You folded.'; won = false;
     } else if (playerFolded) {
       const lost = startChips - newPlayerChips;
-      message = `You folded. −${fmt(lost)}`; sub = ''; won = false;
+      message = lost > 0 ? `You folded. −${fmt(lost)}` : 'You folded.'; sub = ''; won = false;
     } else if (activeBots.length === 0) {
       const gain = newPlayerChips - startChips;
       message = `All folded! +${fmt(gain)}`; sub = ''; won = true;
@@ -858,6 +862,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setResult({ message, sub, won });
       setChipFlash(won === true ? 'win' : won === false ? 'lose' : null);
       setPhase('result');
+      pendingSaveRef.current = null;
+      saveRecord();
+    };
+
+    // The hand's history record and profile stats (also run by Stand Up when the
+    // player leaves before the pot has moved).
+    function saveRecord() {
       try {
         const hRec = handRecordRef.current;
         if (hRec) {
@@ -879,7 +890,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           handRecordRef.current = null;
         }
       } catch {}
-    };
+    }
+    pendingSaveRef.current = saveRecord;
 
     const _commitMs = testOverrides().commitResultDelay;
     if (_commitMs != null) {
@@ -1017,7 +1029,46 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setPhase('setup');
   };
 
+  // Leaving the table while a hand is still on: the player's part of it is
+  // over when they have folded or the hand is ending, so keep it in the history,
+  // the profile stats and this sitting's count (it used to vanish).
+  const saveHandOnLeave = () => {
+    const sess = sessionRef.current;
+    const countHand = (net) => {
+      if (!sess) return;
+      sess.hands += 1;
+      if (net > sess.biggestWin) sess.biggestWin = net;
+    };
+    if (handEnding && pendingSaveRef.current) {
+      const save = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      save();
+      if (endingChipsRef.current != null) countHand(endingChipsRef.current - (handStartChipsRef.current ?? endingChipsRef.current));
+      return;
+    }
+    const hRec = handRecordRef.current;
+    if (!hRec || !heroFoldedRef.current) return;
+    try {
+      const net = playerChips - (handStartChipsRef.current ?? playerChips);
+      finalizeHandRecord(hRec, {
+        pot, won: false,
+        message: 'You folded and left before the hand finished.',
+        playerNet: net, handName: null, revealedBots: [],
+        board: getBoardAtStreet(fullBoard, phase),
+        endStacks: { player: playerChips, bots: [] },
+      });
+      // Bots still in when the player left have no final stack yet: show only the
+      // seats whose part of the hand is settled.
+      hRec.players = (hRec.players || []).filter(p => p.id === 'player' || p.foldedOn);
+      saveHandToHistory(hRec);
+      recordPlayerHand('bots', botsHandSummary(hRec));
+      handRecordRef.current = null;
+      countHand(net);
+    } catch {}
+  };
+
   const handleLeave = () => {
+    saveHandOnLeave();
     if (sngRef.current) {
       // Leaving a Sit & Go: a hand still settling counts first; then you finish
       // in the worst place still open (and collect it if it pays).

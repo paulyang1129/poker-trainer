@@ -668,7 +668,10 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         <LeaveConfirm
           title="Close this table?"
           body={h && !h.result
-            ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing and this hand is called off with every bet given back.'
+            ? (othersSeated
+              ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing and this hand is called off with every bet given back.'
+              // No other person seated: there is no "leave" button, so don't offer it.
+              : 'A hand is being played. Closing the table ends it and the table is gone.')
             : othersSeated
               ? 'Everyone at the table goes back to the lobby and the table is gone. If you leave instead, the others keep playing and your chips wait for you.'
               : 'Everyone at the table goes back to the lobby and the table is gone.'}
