@@ -6,6 +6,7 @@ import DealMeIn from './components/trainer/DealMeIn';
 import { PLAYER_AVATARS, SeatAvatar } from './components/shared/PlayerAvatars';
 import BotPractice from './components/botpractice/BotPractice';
 import FriendsTable from './components/friends/FriendsTable';
+import OddsCalculator from './components/odds/OddsCalculator';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
@@ -40,6 +41,7 @@ const TABS = [
   { id: 'trainer',   label: 'Trainer' },
   { id: 'bots',      label: 'Bots' },
   { id: 'friends',   label: 'Friends' },
+  { id: 'odds',      label: 'Odds' },
 ];
 
 // An invite link (?table=CODE) opens straight onto the Friends tab.
@@ -294,7 +296,7 @@ export default function App() {
           backdropFilter: 'blur(12px)',
         }}
       >
-        <div className="app-header-inner max-w-xl mx-auto px-3 py-2 flex items-center gap-2">
+        <div className="app-header-inner max-w-xl lg:max-w-2xl mx-auto px-3 py-2 flex items-center gap-2">
 
           {/* Left: logo mark */}
           <div
@@ -302,10 +304,10 @@ export default function App() {
             style={{ fontFamily: "'Barlow Condensed', 'Impact', sans-serif" }}
           >
             <span style={{ color: '#e03030', fontSize: 20, lineHeight: 1, fontWeight: 900 }}>♠</span>
-            {/* Wordmark only from sm (640px) up: at 480-640px it pushed the tabs
-                under the chip balance and got cut off ("POKER TRAINI"). */}
+            {/* Wordmark only from lg (1024px) up, where the header is wider: with
+                five tabs it pushed them into the chip balance below that. */}
             <span
-              className="hidden sm:inline"
+              className="hidden lg:inline"
               style={{
                 fontWeight: 800,
                 fontSize: 13,
@@ -333,7 +335,7 @@ export default function App() {
                   className="relative rounded-full font-semibold transition-all duration-150 active:scale-95"
                   style={{
                     fontSize: 11,
-                    padding: '5px clamp(6px, 1.6vw, 8px)', // four tabs: tighter so the wordmark still fits
+                    padding: '5px clamp(6px, 1.6vw, 8px)', // five tabs: tight so the chip balance keeps its room
                     background: tab === id ? '#e03030' : 'transparent',
                     color: tab === id ? '#fff' : '#555',
                     letterSpacing: '0.02em',
@@ -536,6 +538,11 @@ export default function App() {
             <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} />
           </div>
         )}
+        {visited.odds && (
+          <div data-mode="odds" hidden={tab !== 'odds'} className="space-y-4">
+            <OddsCalculator />
+          </div>
+        )}
         {visited.friends && (
           <div data-mode="friends" hidden={tab !== 'friends'} className="space-y-4">
             <FriendsTable playerName={playerName} playerAvatar={playerAvatar} onHandActiveChange={setLiveFriends} />
@@ -547,7 +554,7 @@ export default function App() {
       {isPhone && <nav
         data-testid="bottom-tabs"
         aria-label="Modes"
-        className="bottom-tabs fixed bottom-0 inset-x-0 z-40 grid grid-cols-4"
+        className="bottom-tabs fixed bottom-0 inset-x-0 z-40 grid grid-cols-5"
       >
         {TABS.map(({ id, label }) => (
           <button
@@ -570,7 +577,7 @@ export default function App() {
   );
 }
 
-// Bottom-tab icons: a magnifier over a card (Evaluator), a target (Trainer), a table (Bots), two people (Friends).
+// Bottom-tab icons: a magnifier over a card (Evaluator), a target (Trainer), a table (Bots), two people (Friends), a percent sign (Odds).
 function TabIcon({ id, active }) {
   const c = active ? '#e03030' : 'currentColor';
   const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
@@ -579,6 +586,9 @@ function TabIcon({ id, active }) {
   );
   if (id === 'friends') return (
     <svg {...common}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><circle cx="17" cy="9" r="2.5" /><path d="M17 14c2.7 0 4.5 1.9 4.5 4.5" /></svg>
+  );
+  if (id === 'odds') return (
+    <svg {...common}><path d="M19 5L5 19" /><circle cx="7" cy="7" r="2.5" /><circle cx="17" cy="17" r="2.5" /></svg>
   );
   if (id === 'trainer') return (
     <svg {...common}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="0.5" fill={c} /></svg>

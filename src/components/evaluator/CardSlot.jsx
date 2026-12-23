@@ -3,10 +3,10 @@
 // one the picker fills next. Slots are buttons so they work by keyboard too.
 import Card from '../shared/Card';
 
-export default function CardSlot({ card, isActive, onClick, label }) {
+export default function CardSlot({ card, isActive, onClick, label, testId }) {
   if (card) {
     return (
-      <button type="button" className="relative group cursor-pointer rounded-lg" onClick={onClick} aria-label={`${label}: remove card`}>
+      <button type="button" data-testid={testId} className="relative group cursor-pointer rounded-lg" onClick={onClick} aria-label={`${label}: remove card`}>
         <Card card={card} size="md" />
         {/* Hover overlay to signal "click to remove" */}
         <div className="absolute inset-0 rounded-lg bg-red-600/70 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
@@ -19,6 +19,7 @@ export default function CardSlot({ card, isActive, onClick, label }) {
   return (
     <button
       type="button"
+      data-testid={testId}
       onClick={onClick}
       aria-label={`${label}: ${isActive ? 'picking now' : 'empty, tap to pick'}`}
       aria-pressed={isActive}

@@ -25,7 +25,7 @@ import path from 'node:path';
 const BASE = process.env.BASE_URL || 'http://localhost:5173';
 const OUT  = process.argv[2] || 'layout-shots';
 const ONLY = process.argv[3] ? new RegExp(process.argv[3]) : null;
-const MODES = (process.env.LAYOUT_MODES || 'trainer,bots,friends').split(',');
+const MODES = (process.env.LAYOUT_MODES || 'trainer,bots,friends,odds').split(',');
 fs.mkdirSync(OUT, { recursive: true });
 
 // Phone sizes are the part of the screen a web page gets: iPhone SE, iPhone 15
@@ -329,8 +329,54 @@ async function friends(vp) {
   await ctx.close();
 }
 
+// Odds tab: your hand, a flop and an opponent's hand picked, a pot and a call
+// typed in. Checks the page doesn't scroll sideways, the header's tabs clear the
+// chip balance, and every player's box is on the screen; saves the screen at
+// the pot odds and at the top of the page.
+async function oddsTab(vp) {
+  const label = `${vp.name}-odds`;
+  const { ctx, page } = await freshPage(vp, false);
+  try {
+    await openTab(page, 'Odds');
+    const screen = page.locator('[data-mode="odds"]');
+    for (const card of ['Ah', 'Kh', 'Qh', 'Jh', '2c']) await screen.getByTestId(`pick-${card}`).click();
+    await screen.getByTestId('odds-slot-p1-0').click();
+    for (const card of ['9c', '9d']) await screen.getByTestId(`pick-${card}`).click();
+    await page.getByTestId('odds-pot').fill('150');
+    await page.getByTestId('odds-call').fill('50');
+    await page.getByTestId('odds-verdict').waitFor({ timeout: 10_000 });
+    const m = await page.evaluate(() => {
+      const box = el => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; };
+      const tabs = [...document.querySelectorAll('header button[aria-current], header button')].filter(b => /^(Evaluator|Trainer|Bots|Friends|Odds)$/.test(b.textContent.trim()));
+      const balance = [...document.querySelectorAll('header span')].find(s => /^\$[\d,.KMBT]+$/.test(s.textContent.trim()) && s.getBoundingClientRect().width);
+      return {
+        wide: document.documentElement.scrollWidth > window.innerWidth + 1,
+        lastTab: box(tabs[tabs.length - 1]),
+        balance: box(balance),
+        players: [...document.querySelectorAll('[data-testid^="odds-player-"]')].map(box),
+        width: window.innerWidth,
+      };
+    });
+    if (m.wide) problems.push(`${label}: the page scrolls sideways`);
+    if (m.lastTab && m.balance && m.lastTab.x + m.lastTab.w > m.balance.x) problems.push(`${label}: the header tabs run into the chip balance`);
+    for (const [i, b] of m.players.entries()) {
+      if (!b) problems.push(`${label}: player ${i} has no box`);
+      else if (b.x < 0 || b.x + b.w > m.width) problems.push(`${label}: player ${i} runs off the screen`);
+    }
+    await shot(page, `${label}.png`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(200);
+    await shot(page, `${label}-top.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+
 for (const vp of VIEWPORTS) {
   if (ONLY && !ONLY.test(vp.name)) continue;
+  if (MODES.includes('odds')) await oddsTab(vp);
   if (MODES.includes('trainer')) await trainer(vp);
   if (MODES.includes('trainer')) await trainerHistory(vp);
   if (MODES.includes('trainer')) await trainerMultiway(vp);

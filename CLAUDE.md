@@ -33,7 +33,7 @@
 |---------|--------|
 | Hand Strength Evaluator | Done — card picker, real-time hand ranking, strength meter |
 | Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 heads-up set-up spots plus 8 multiway spots with three to six players at different stacks: Mix / Preflop / Flop / Turn / River, table size Any / Heads-up / Multiway), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
-| Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
+| Pot Odds & Equity Calculator | Done — its own Odds tab (`components/odds/`, maths in `engine/oddsCalculator.js`): pick your hand, the board (0–5 cards) and up to five opponents (empty slots = any hand) to see each player's equity, win and tie; exact when every deal can be counted quickly (known hands, or one random hand on the turn/river), otherwise 20,000 sampled deals. Enter the pot (including the bet you face) and your call to see the equity you need, the pot odds ratio and whether the call pays (EV of this call only). Pot odds also show inside Trainer feedback |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Buy-in 100 to 500 BB of the level (min 100K, 500K, 2M, 10M, 50M; max 500K, 2.5M, 10M, 50M, 250M; quick picks 100/200/300 BB and Max; no max in automated browsers unless the `buyInCap` test override is set); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
 | Chip shop | Header + Chips opens the chip shop (`components/shop/ChipShop.jsx`, rules in `engine/chipShop.js`): free play-money packages, one per lower level's buy-in (100K every hour, 500K every 4 hours, 2M every day; claim times saved by `platform/storage.js`) and a chip-code box. No free refill, and the profile has no Reset progress: a busted bank waits for the next package. A valid code opens an amount box that adds any amount up to 1T. The code is checked against a salted PBKDF2 hash in `platform/chipCode.js` (the code itself is not in the repo); tests swap in their own with the `chipCode` test override. No real payments anywhere |
@@ -87,7 +87,6 @@
 - Limits: free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
-- No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
 - No undo/rewind during a hand — each decision is final until the hand ends
 
 ### Test Suite Reliability (2026-08-06)
@@ -127,6 +126,7 @@ src/
 ├── engine/                 # Game rules and bots. Pure JS: no React, window or localStorage,
 │   │                       # so it runs in Node tests and can be reused by a native app.
 │   ├── handEvaluator.js    # Best-5-of-N hand ranking
+│   ├── oddsCalculator.js   # Odds tab: equity (exact or sampled) for 2-6 hands, pot odds, call EV
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
 │   ├── botTable.js         # Bots table seats (makeBot) and each bot's decider for the betting loop
@@ -164,6 +164,7 @@ src/
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), LevelPicker.jsx, HandHistoryPanel, HandReplayer,
     │                       # TableModeSwitch.jsx, SitAndGoSetup.jsx, SitAndGoResult.jsx (Sit & Go)
     ├── profile/            # ProfileStats.jsx (lifetime stats in the profile menu)
+    ├── odds/               # OddsCalculator.jsx (Odds tab), PlayerHand.jsx (a hand + its equity), PotOddsPanel.jsx
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
                             # useTableFit.js: the room a table has on screen (useTableRoom) and phones held
