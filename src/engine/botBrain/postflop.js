@@ -29,7 +29,7 @@ export function decidePostflop(sit, ctx, traits, rng, opts = {}) {
   const { equity, buckets } = estimateEquityDetailed({
     hole, board,
     opponents: opps.map(o => ({ width: o.width, line: o.line })),
-    iterations: opts.iterations ?? 220, rng,
+    iterations: opts.iterations ?? 220, rng: opts.equityRng ?? rng,
   });
 
   const maxOpp = Math.max(0, ...opps.map(o => (o.stack || 0) + (o.streetBet || 0))) - streetBet;
@@ -79,7 +79,7 @@ export function decidePostflop(sit, ctx, traits, rng, opts = {}) {
     // ── Check or bet ───────────────────────────────────────────────────────
     let checkU = (equity * pot * realize) / pot;
     if (!ctx.wasAggressor && sit.street !== 'flop' && hr.bucket === 'medium') checkU += 0.03; // pot control
-    options.push({ kind: 'check', u: checkU + jitter() });
+    options.push({ kind: 'check', ev: equity * pot * realize, u: checkU + jitter() });
 
     for (const frac of betOptions(sit.street, spr)) {
       const b = frac === 'allin' ? eff : Math.min(eff, frac * pot);
@@ -95,7 +95,7 @@ export function decidePostflop(sit, ctx, traits, rng, opts = {}) {
       if (ctx.wasAggressor && sit.street === 'flop') u += 0.04;              // c-bet habit
       if (hr.bucket === 'draw' && !river) u += 0.05 * traits.aggression;      // semi-bluff
       u += sizeBias(frac, traits, hr.strength);
-      options.push({ kind: 'bet', frac, target: streetBet + b, u: u + jitter() });
+      options.push({ kind: 'bet', frac, target: streetBet + b, ev, fe, u: u + jitter() });
     }
   } else {
     // ── Facing a bet: fold, call or raise ───────────────────────────────────
@@ -105,8 +105,8 @@ export function decidePostflop(sit, ctx, traits, rng, opts = {}) {
     if (!river && !allInCall && hr.outs >= 8) implied = (hr.outs / 46) * Math.min(eff - callAmt, pot) * 0.35;
     const callEv = equity * (pot + callAmt) * (allInCall || river ? 1 : realize) - callAmt + implied;
     const pressure = callAmt / pot;
-    options.push({ kind: 'fold', u: (0.5 - traits.sticky) * 0.4 * Math.min(1.5, 0.4 + pressure) + jitter() });
-    options.push({ kind: 'call', u: callEv / pot + jitter() });
+    options.push({ kind: 'fold', ev: 0, u: (0.5 - traits.sticky) * 0.4 * Math.min(1.5, 0.4 + pressure) + jitter() });
+    options.push({ kind: 'call', ev: callEv, u: callEv / pot + jitter() });
 
     if (!allInCall && (sit.raiseCount ?? 1) < 4) {
       const prevTop = sit.tableBet;
@@ -128,7 +128,7 @@ export function decidePostflop(sit, ctx, traits, rng, opts = {}) {
         if (hr.bucket === 'air' && !river && !hr.backdoorFlush && !hr.overcards && !hr.gutshot) u -= 0.12;
         if ((sit.raiseCount ?? 1) >= 2 && equity < 0.75) u -= 0.15;            // re-re-raising light is rare
         if (mult === 'allin' && spr > 3) u -= 0.12;                             // big overshoves are rare
-        options.push({ kind: 'raise', target, u: u + jitter() });
+        options.push({ kind: 'raise', target, ev, fe, u: u + jitter() });
       }
     }
   }
@@ -138,7 +138,7 @@ export function decidePostflop(sit, ctx, traits, rng, opts = {}) {
   const weights = options.map(o => Math.exp((o.u - maxU) / T));
   const choice = options[weightedPick(rng, weights)];
   const why = describe(choice, hr, equity, ctx);
-  if (opts.debug) opts.debug({ equity, bucket: hr.bucket, options: options.map(o => ({ ...o, u: +o.u.toFixed(3) })) });
+  if (opts.debug) opts.debug({ equity, bucket: hr.bucket, hand: hr, buckets, pot, realize, spr, options: options.map(o => ({ ...o, u: +o.u.toFixed(3) })) });
 
   if (choice.kind === 'check') return { action: 'check', equity, why };
   if (choice.kind === 'fold') return { action: 'fold', equity, why };

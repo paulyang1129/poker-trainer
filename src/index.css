@@ -391,6 +391,13 @@ body {
 /* ...and once no slot is waiting for a card, so the results and pot odds show. */
 .card-picker.picker-rest { position: static; }
 
+/* The hand builder's picker: its wrapper (with a Close tab) is what sticks. */
+.spot-picker { bottom: 0; }
+.spot-picker .card-picker { position: static; }
+@media (max-width: 639px) {
+  .spot-picker { bottom: calc(56px + env(safe-area-inset-bottom)); }
+}
+
 /* Respect the phone's Reduce Motion setting: animations and transitions
    finish at once (their end events still fire, so game flow is unchanged). */
 @media (prefers-reduced-motion: reduce) {
