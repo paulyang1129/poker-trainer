@@ -29,6 +29,8 @@ import {
   gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack,
 } from '../../engine/situations.js';
 import StackBadge from './StackBadge';
+import SpotHistory, { SpotHistoryToggle } from './SpotHistory';
+import { spotActionLog } from '../../engine/spotHistory.js';
 import { testOverrides } from '../../engine/testOverrides.js';
 import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
@@ -78,6 +80,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   // spot has its own stacks and its own opponent, and the starting stacks wait in
   // savedChipsRef and come back when you finish practising.
   const [drill, setDrill]           = useState(null);
+  // The action that led to the dealt spot (preflop and earlier streets), for the banner and review.
+  const spotLog = useMemo(() => (drill ? spotActionLog(drill) : null), [drill]);
+  const [historyOpen, setHistoryOpen] = useState(false); // short screens: the history box opened
+  useEffect(() => { setHistoryOpen(false); }, [drill]);
   const drillRef                    = useRef(null);
   const drillOppRef                 = useRef(null);
   const savedChipsRef               = useRef(null);
@@ -857,7 +863,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           decisions={decisions}
           holeCards={game.holeCards}
           fullBoard={handEndPhase ? getBoardAtStreet(game.board, handEndPhase) : game.board}
-          oppHoleCards={handOutcome === 'win' || handOutcome === 'lose' || handOutcome === 'split' ? game.oppHoleCards : null}
+          oppHoleCards={handOutcome ? game.oppHoleCards : null}
           handOutcome={handOutcome}
           chipDelta={chipDelta}
           onDealAgain={drill ? dealSituationHand : handleDealAgain}
@@ -865,6 +871,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
             title: drill.situation.title,
             group: SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label,
             story: drill.situation.story,
+            history: spotLog,
             depth: depthInfo(drill),
             result: bbText(chipDelta),
             leak: drill.leakId && leakFocus?.id === drill.leakId ? { title: drill.leakTitle, ...focusScore } : null,
@@ -899,6 +906,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
           {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
         </p>
         <StackBadge depth={depthInfo(drill)} />
+        <SpotHistoryToggle log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} />
       </div>
       {drill.leakTitle && (
         <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>
@@ -906,6 +914,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       {/* On short screens the story keeps to one line (index.css); a tap shows it all. */}
       <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
         className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
+      {/* Mid-hand spots: every action so far, street by street, with the board as it came. */}
+      <SpotHistory log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} className="mt-1.5" />
     </div>
   ) : null;
 
@@ -917,7 +927,10 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
         variant="opp"
         avatarEmoji={OPP_AVATAR.emoji}
         avatarColor={OPP_AVATAR.color}
-        faceDown={true}
+        // Once the hand is over (a fold or a showdown) their cards turn face up,
+        // so you see what you were up against.
+        cards={game?.oppHoleCards ?? []}
+        faceDown={!(handOutcome || showingOutcome)}
         dealKey={dealKey}
         seatId="opp"
         chips={oppChips}
