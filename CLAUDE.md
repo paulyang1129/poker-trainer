@@ -85,6 +85,16 @@
   "Leave, keep it going". Close table itself still ends the table for everyone. With no other person seated, the table ends.
 - Channel safety: anyone with the code can post on the channel, so goodbyes travel encrypted, a joining guest refuses when
   two different host keys answer, and an id that looks hashed can't claim a seat (tests/unit/friend-handoff.test.mjs).
+- Chat (`components/friends/TableChat.jsx`, rules and quick messages in `engine/tableChat.js`): the speech-bubble button in
+  the table bar (a red count of new messages) opens the chat: the conversation, one-tap quick messages (Nice hand, Good
+  bluff, Well played…, sent by id) and a box to type up to 120 characters. The panel drops from the top (left half when the
+  phone is sideways, top-right corner on a computer) so your cards and the action buttons stay usable. While it's closed a
+  new message shows for 4s over the table bar (taps go through; "Show new messages over the table", pref
+  `poker-trainer-chat-popups`). Messages go through the host (`{ t: 'chat', text | quick }` → `{ t: 'chat', line }`; a
+  joining player gets the last 50 as `chatLog`); only seated people send, at most 5 in 10s. The host mutes or unmutes a
+  player from the host controls (`{ t: 'mute', seat, on }`, hostDo only; everyone gets a note line; `meta.chatMuted`), and
+  mutes carry over when the table moves to a new host (hashed ids in the handoff pack). Nothing is saved. No chat at Bots
+  tables (nobody to talk to). Tests: tests/unit/table-chat.test.mjs, tests/e2e/friends-chat.spec.js.
 - Limits: free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
@@ -144,6 +154,7 @@ src/
 │   ├── spotAdvisor.js      # Evaluator: the right move for that hand (the bots' solid regular, no randomness), option scores, grading
 │   ├── handReview.js       # Review a hand: every one of your moves graded, equity vs the cards shown by street, the Odds hand-off
 │   ├── friendTable.js      # Play with friends: table state machine (seats, turns, raises, showdown, per-player views)
+│   ├── tableChat.js        # Friends table chat: quick messages, cleaning typed text, flood guard, the kept log
 │   ├── botBrain/           # How bots decide: blended traits, mood/tilt, reads on players, equity, sizing (see docs/bot-brain.md)
 │   ├── gtoLogic.js         # Preflop ranges, deck, positions, fmt; scripted test bots (only for e2e bot hooks)
 │   ├── decisionAnalyzer.js # Decision grading, EV delta, feedback text
@@ -170,7 +181,7 @@ src/
     │                       # TableModeSwitch.jsx, SitAndGoSetup.jsx, SitAndGoResult.jsx (Sit & Go)
     ├── profile/            # ProfileStats.jsx (lifetime stats in the profile menu)
     ├── odds/               # OddsCalculator.jsx (Odds tool in Review; takes a decision handed over from a review), PlayerHand.jsx (a hand + its equity), PotOddsPanel.jsx
-    ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
+    ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots), TableChat.jsx (chat) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
                             # useTableFit.js: the room a table has on screen (useTableRoom) and phones held
                             # sideways (useSideLayout: the table on the left, your seat and buttons in a column)

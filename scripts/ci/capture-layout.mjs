@@ -325,6 +325,29 @@ async function friends(vp) {
     await host.waitForTimeout(900);
     await check(host, label, 'friends', '[data-testid="poker-table"] [data-testid^="friends-seat-"]', '[data-testid^="friends-bet-"]');
     await shot(host, `${label}.png`);
+    // The chat: a quick message and a long typed one from friends, then the
+    // host's chat open. It must leave the host's cards and action bar clear.
+    await guests[0].getByTestId('friends-chat-open').click();
+    await guests[0].getByTestId('friends-chat-quick-nh').click();
+    await guests[1].getByTestId('friends-chat-open').click();
+    await guests[1].getByTestId('friends-chat-input').fill('That river was brutal, I really thought my flush was good there. Next one is mine though!');
+    await guests[1].getByTestId('friends-chat-send').click();
+    await host.bringToFront();
+    await host.getByTestId('friends-chat-bubble').waitFor({ timeout: 5_000 }).catch(() => {});
+    await shot(host, `${label}-chat-bubble.png`);
+    await host.getByTestId('friends-chat-open').click();
+    await host.getByTestId('friends-chat-panel').waitFor();
+    const box = (sel) => host.locator(sel).first().boundingBox();
+    const panel = await box('[data-testid="friends-chat-panel"]');
+    const vpH = host.viewportSize().height, vpW = host.viewportSize().width;
+    for (const [what, sel] of [['your cards', '[data-testid="friends-my-cards"]'], ['the action bar', '[data-testid="action-bar"]']]) {
+      const b = await box(sel);
+      if (b && panel && panel.x < b.x + b.width && b.x < panel.x + panel.width && panel.y < b.y + b.height && b.y < panel.y + panel.height) {
+        problems.push(`${label}: the open chat covers ${what}`);
+      }
+    }
+    if (panel && (panel.y + panel.height > vpH + 1 || panel.x + panel.width > vpW + 1)) problems.push(`${label}: the open chat runs off the screen`);
+    await shot(host, `${label}-chat.png`);
   } catch (e) {
     problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
     await shot(host, `${label}-error.png`).catch(() => {});
