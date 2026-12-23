@@ -15,6 +15,14 @@
  * player's connection gets { t: 'closed', msg } and they can't sit at this
  * table again) and { t: 'settings', bigBlind?, startingStack? }.
  *
+ * Chat (rules in engine/tableChat.js): any seated person sends { t: 'chat', text }
+ * or { t: 'chat', quick: id }; the host checks it, adds the sender's seat and
+ * name, keeps the last lines and sends each new line to everyone ({ t: 'chat',
+ * line }), and a joining player gets the recent ones ({ t: 'chatLog', lines }).
+ * The host mutes and unmutes a seated player with { t: 'mute', seat, on }
+ * (hostDo only); a muted player's messages go nowhere. Chat lines reach the
+ * screen through onChat(lines).
+ *
  * GuestSession lives in a friend's browser. It sends "sit", "act", "leave" and
  * "rebuy" requests and shows whatever view the host sends back.
  *
@@ -35,9 +43,11 @@
  *   guest → host  { t: 'hello', playerId, name, avatar, look }
  *                 { t: 'look', look } (put on or took off an item-shop item)
  *                 { t: 'sit', seat, buyIn? } | { t: 'act', action } | { t: 'leave' } | { t: 'rebuy', amount? } | { t: 'sitOut' } | { t: 'back' }
+ *                 | { t: 'chat', text } | { t: 'chat', quick }
  *   host → guest  { t: 'state', view, meta } | { t: 'error', msg } | { t: 'closed', msg? }
  *                 | { t: 'succ', pack } | { t: 'hostLeaving' }  (carry on without me, now)
- * meta: { code, running, turnMsLeft, nextHandMsLeft, connected: [seat...] }
+ *                 | { t: 'chat', line } | { t: 'chatLog', lines }
+ * meta: { code, running, turnMsLeft, nextHandMsLeft, connected: [seat...], chatMuted: [seat...] }
  */
 
 import {
@@ -51,6 +61,7 @@ import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from '../../engine/botBrain/friendBots.js';
 import { newTableCode, NetError } from '../../platform/friendNet.js';
 import { tableForHandoff, cleanHandoffTable } from '../../engine/friendTable.js';
+import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG } from '../../engine/tableChat.js';
 
 // Time to act before the table checks or folds for you. Everyone gets the full
 // clock, someone who lost their connection too (nobody plays for them), and
@@ -91,13 +102,14 @@ function cleanPack(raw) {
   const table = cleanHandoffTable(raw.table);
   if (!table || !Array.isArray(raw.order)) return null;
   const epoch = Number.isInteger(raw.epoch) && raw.epoch >= 0 ? raw.epoch : 0;
-  return { epoch, running: !!raw.running, order: raw.order.slice(0, 9).map(x => String(x).slice(0, 64)), table };
+  const muted = Array.isArray(raw.muted) ? raw.muted.slice(0, 9).map(x => String(x).slice(0, 64)) : [];
+  return { epoch, running: !!raw.running, order: raw.order.slice(0, 9).map(x => String(x).slice(0, 64)), table, muted };
 }
 
 export class HostSession {
   constructor({
     transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, runoutDelay = RUNOUT_STREET_MS, rng = Math.random, turnMs = TURN_MS,
-    code = null, handoff = null, onNote, onSwitch, onClosed, hashRounds = HANDOFF_ID_ROUNDS, resumeHoldMs = RESUME_HOLD_MS,
+    code = null, handoff = null, onNote, onSwitch, onClosed, onChat, hashRounds = HANDOFF_ID_ROUNDS, resumeHoldMs = RESUME_HOLD_MS,
   }) {
     this.transport = transport;
     this.me = me;                    // { playerId, name, avatar }
@@ -112,7 +124,7 @@ export class HostSession {
     this.hashRounds = hashRounds;
     this.resumeHoldMs = resumeHoldMs;
     this.hashes = new Map();         // player id → handoffId (worked out once each)
-    this.hooks = { onView, onError, onNote, onSwitch, onClosed };
+    this.hooks = { onView, onError, onNote, onSwitch, onClosed, onChat };
     this.now = now;
     this.state = createFriendTable(settings);
     this.conns = new Map();          // conn.id → { conn, playerId, name, avatar }
@@ -126,6 +138,10 @@ export class HostSession {
     this.turnMs = turnMs;
     this.brains = {};                // bot playerId → its brain (personality + mood)
     this.reads = createReads();      // what the bots have seen of everyone at this table
+    this.chat = [];                  // the table's last chat lines (engine/tableChat.js)
+    this.chatSeq = 0;
+    this.chatTimes = new Map();      // player id → when their recent messages came (flood guard)
+    this.muted = new Set(handoff?.muted || []);   // player ids the host muted
   }
 
   async start() {
@@ -240,6 +256,7 @@ export class HostSession {
         const ids = new Set();
         state.seats.forEach(x => { if (x && !x.bot) ids.add(x.playerId); });
         [state.banked, state.banned, state.pendingChips].forEach(o => o && Object.keys(o).forEach(id => ids.add(id)));
+        this.muted.forEach(id => ids.add(id));
         const renamed = new Map();
         for (const id of ids) {
           if (!isHashedId(id) && !String(id).startsWith(BOT_ID_PREFIX)) renamed.set(id, await this.hashOf(id));
@@ -248,6 +265,8 @@ export class HostSession {
         const pack = {
           epoch: this.epoch, running: this.running, order: this.successors(),
           table: tableForHandoff(state, this.me.playerId, (id) => renamed.get(id) || id),
+          // Mutes carry on with the table (by the same hashed ids).
+          muted: [...this.muted].map(id => renamed.get(id) || id),
         };
         const json = JSON.stringify(pack);
         if (json !== this.packJson) {
@@ -291,12 +310,13 @@ export class HostSession {
         if (seatOf(this.state, entry.playerId) >= 0) this.update(setLook(setAway(this.state, entry.playerId, false), entry.playerId, entry.look));
         else this.sendView(entry);
         if (this.pack) entry.conn.send({ t: 'succ', pack: this.pack });
+        if (this.chat.length) entry.conn.send({ t: 'chatLog', lines: this.chat });
         return;
       }
       if (!entry.playerId) return;
       this.perform(entry.playerId, m, entry);
     } catch (e) {
-      if (e instanceof TableError) entry.conn.send({ t: 'error', msg: e.message });
+      if (e instanceof TableError || e instanceof ChatError) entry.conn.send({ t: 'error', msg: e.message });
       else { console.error(e); entry.conn.send({ t: 'error', msg: 'Something went wrong.' }); }
     }
   }
@@ -316,6 +336,36 @@ export class HostSession {
     // Sitting out on purpose: you play out a hand you're in, then aren't dealt in until you tap I'm back.
     else if (m.t === 'sitOut') this.update(sitOut(this.state, playerId));
     else if (m.t === 'rebuy') this.update(rebuy(this.state, playerId, m.amount));
+    else if (m.t === 'chat') this.chatFrom(playerId, m);
+  }
+
+  // A chat message from a seated player: checked, stamped and sent to everyone.
+  chatFrom(playerId, m) {
+    const seat = seatOf(this.state, playerId);
+    const s = seat >= 0 ? this.state.seats[seat] : null;
+    const line = chatEntry(m, { seat: s && !s.bot ? seat : -1, name: s?.name, muted: this.muted.has(playerId) });
+    const gate = chatAllowed(this.chatTimes.get(playerId), this.now());
+    this.chatTimes.set(playerId, gate.times);
+    if (!gate.ok) throw new ChatError(SLOW_DOWN_MSG);
+    this.postChat(line);
+  }
+
+  postChat(line) {
+    const full = { id: `${this.epoch}-${++this.chatSeq}`, ...line, at: this.now() };
+    this.chat = addChatLine(this.chat, full);
+    this.conns.forEach(e => { if (e.playerId) e.conn.send({ t: 'chat', line: full }); });
+    this.hooks.onChat?.([full]);
+  }
+
+  // The host mutes (on) or unmutes a seated player's chat. Everyone sees a note.
+  mute(seat, on) {
+    const s = this.state.seats[seat];
+    if (!s || s.bot) throw new TableError('Nobody to mute in that seat.');
+    if (s.playerId === this.me.playerId) throw new TableError("You can't mute yourself.");
+    if (this.muted.has(s.playerId) === !!on) return;
+    if (on) this.muted.add(s.playerId); else this.muted.delete(s.playerId);
+    this.postChat({ note: true, text: `The host ${on ? 'muted' : 'unmuted'} ${s.name}.` });
+    this.publish();
   }
 
   // The host's own buttons. Errors come back to the host's screen.
@@ -327,8 +377,9 @@ export class HostSession {
       else if (m.t === 'hostSitOut') this.update(hostSitOut(this.state, Number(m.seat)));
       else if (m.t === 'settings') this.update(changeSettings(this.state, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
       else if (m.t === 'kick') this.kick(Number(m.seat));
+      else if (m.t === 'mute') this.mute(Number(m.seat), m.on !== false);
       else this.perform(this.me.playerId, m);
-    } catch (e) { if (e instanceof TableError) this.onError(e.message); else throw e; }
+    } catch (e) { if (e instanceof TableError || e instanceof ChatError) this.onError(e.message); else throw e; }
   }
 
   // The host removes a player: off the table now, and their screen goes back
@@ -464,6 +515,7 @@ export class HostSession {
       nextHandMsLeft: this.nextDeadline ? Math.max(0, this.nextDeadline - this.now()) : 0,
       hostSeat: seatOf(this.state, this.me.playerId),
       connected: this.state.seats.map(s => !!s && (!!s.bot || connected.has(s.playerId))),
+      chatMuted: this.state.seats.map(s => !!s && this.muted.has(s.playerId)),
     };
   }
 
@@ -512,8 +564,8 @@ export function closeNeedsConfirm(view, isHost) {
 }
 
 export class GuestSession {
-  constructor({ transport, code, me, onView, onError, onClosed, onNote, onSwitch, hashRounds, stagger = TAKEOVER_STAGGER_MS, carryOnMs = CARRY_ON_MS, resumeHoldMs }) {
-    Object.assign(this, { transport, code, me, onView, onError, onClosed, onNote, onSwitch, hashRounds, stagger, carryOnMs, resumeHoldMs });
+  constructor({ transport, code, me, onView, onError, onClosed, onNote, onSwitch, onChat, hashRounds, stagger = TAKEOVER_STAGGER_MS, carryOnMs = CARRY_ON_MS, resumeHoldMs }) {
+    Object.assign(this, { transport, code, me, onView, onError, onClosed, onNote, onSwitch, onChat, hashRounds, stagger, carryOnMs, resumeHoldMs });
   }
 
   async start() {
@@ -527,6 +579,8 @@ export class GuestSession {
       if (m.t === 'state') this.onView(m.view, { ...m.meta, isHost: false });
       else if (m.t === 'error') this.onError?.(m.msg);
       else if (m.t === 'succ') this.pack = cleanPack(m.pack) || this.pack;
+      else if (m.t === 'chat') this.onChat?.([m.line]);
+      else if (m.t === 'chatLog' && Array.isArray(m.lines)) this.onChat?.(m.lines);
       else if (m.t === 'hostLeaving') this.carryOn(true);
       else if (m.t === 'closed') { this.hostClosed = true; this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
     });
@@ -570,7 +624,7 @@ export class GuestSession {
       if (place >= 0 && Date.now() - start >= place * this.stagger) {
         const host = new HostSession({
           transport: this.transport, me: this.me, settings: pack.table.settings, code: this.code, handoff: pack,
-          onView: this.onView, onError: this.onError, onNote: this.onNote, onSwitch: this.onSwitch, onClosed: this.onClosed,
+          onView: this.onView, onError: this.onError, onNote: this.onNote, onSwitch: this.onSwitch, onClosed: this.onClosed, onChat: this.onChat,
           ...(this.hashRounds ? { hashRounds: this.hashRounds } : {}),
           ...(this.resumeHoldMs != null ? { resumeHoldMs: this.resumeHoldMs } : {}),
         });

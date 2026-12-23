@@ -14,6 +14,8 @@ import RebuyDialog from './RebuyDialog';
 import LeaveConfirm from '../shared/LeaveConfirm';
 import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
+import { ChatButton, ChatPanel, ChatBubble, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
+import { mergeChat } from '../../engine/tableChat';
 import { HostSession, GuestSession, preActionMove, closeNeedsConfirm } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
 import {
@@ -87,6 +89,8 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const [note, setNote] = useState('');
   const [closedMsg, setClosedMsg] = useState('');
   const [copied, setCopied] = useState(false);
+  // The table's chat as this screen has seen it (kept when the table moves to another host).
+  const [chat, setChat] = useState([]);
   const sessionRef = useRef(null);
   const lastCodeRef = useRef('');
 
@@ -119,13 +123,15 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const onClosed = (msg) => { sessionRef.current = null; setClosedMsg(msg); setPhase('closed'); };
   // Shared by every session this screen runs: the table can move between
   // browsers, and the new session reports here like the old one did.
+  const onChat = (lines) => { if (sessionRef.current) setChat(c => mergeChat(c, lines)); };
   const hooks = {
-    onView, onError: showError, onNote: showNote, onClosed,
+    onView, onError: showError, onNote: showNote, onClosed, onChat,
     onSwitch: (s) => { sessionRef.current = s; },
   };
 
   const host = async () => {
     setPhase('connecting');
+    setChat([]);
     const s = new HostSession({
       transport: pickTransport(), me: me(), ...hooks,
       // e2e tests can make the bots quicker; otherwise they think 0.7–1.5s like the session's default.
@@ -148,6 +154,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     const code = cleanTableCode(codeArg ?? joinCode);
     if (!isTableCode(code)) { showError('Table codes are 5 letters and numbers.'); return; }
     setPhase('connecting');
+    setChat([]);
     const s = new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
     sessionRef.current = s;
     try {
@@ -166,7 +173,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     if (keepGoing === true && s instanceof HostSession) s.handOff();
     else s?.stop();
     sessionRef.current = null;
-    setView(null); setMeta(null);
+    setView(null); setMeta(null); setChat([]);
     setPhase('lobby');
     const url = new URL(window.location.href);
     if (url.searchParams.has('table')) { url.searchParams.delete('table'); window.history.replaceState(null, '', url); }
@@ -270,7 +277,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       )}
 
       {phase === 'table' && view && meta && (
-        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote }}
+        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat }} noteUp={!!(toast || note)}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -364,7 +371,7 @@ function StackField({ stackText, setStackText, input }) {
 
 // ── The table ────────────────────────────────────────────────────────────────
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
@@ -399,6 +406,29 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const myPlayer = h?.dealtIn ? h.players[view.mySeat] : null;
   const nameAt = (s) => view.seats[s]?.name || 'A player';
   const legal = view.legal;
+
+  // ── Chat ──
+  const [chatOpen, setChatOpen] = useState(false);
+  const [seenId, setSeenId] = useState(null);   // the last line you've had on screen with the panel open
+  const lastLine = chat.at(-1);
+  useEffect(() => { if (chatOpen && lastLine) setSeenId(lastLine.id); }, [chatOpen, lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unread = chatOpen ? 0 : unreadCount(chat, seenId, view.mySeat);
+  // A new line from someone else shows over the table for a few seconds while
+  // the panel is closed (not the backlog you get when you join).
+  const [bubble, setBubble] = useState(null);
+  const bubbleFrom = useRef(undefined);
+  useEffect(() => {
+    const prevId = bubbleFrom.current;
+    bubbleFrom.current = lastLine?.id ?? null;
+    if (!lastLine || lastLine.id === prevId) return;
+    if (prevId === undefined && chat.length > 1) return;
+    if (chatOpen || (!lastLine.note && lastLine.seat === view.mySeat) || !chatPopupsOn()) return;
+    setBubble(lastLine);
+    setTimeout(() => setBubble(b => (b?.id === lastLine.id ? null : b)), CHAT_BUBBLE_MS);
+  }, [lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (chatOpen) setBubble(null); }, [chatOpen]);
+  const iMuted = view.mySeat >= 0 && !!meta.chatMuted?.[view.mySeat];
+
   const onLeaveClick = () => (closeNeedsConfirm(view, meta.isHost) ? setConfirmClose(true) : leave());
   // Other people (not bots) at the table: they can carry on without the host.
   const othersSeated = view.seats.some((s, i) => !!s && !s.bot && i !== view.mySeat);
@@ -525,6 +555,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             Host
           </button>
         )}
+        <ChatButton unread={unread} open={chatOpen} onClick={() => setChatOpen(o => !o)} className={headerBtn}
+          style={{ color: unread ? '#fde68a' : '#9ca3af', borderColor: unread ? 'rgba(240,165,0,0.45)' : '#2a2a32', background: 'transparent', minHeight: 40 }} />
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
           {copied === 'link' ? 'Link copied' : 'Invite link'}
@@ -683,8 +715,13 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         />
       )}
       {hostPanel != null && meta.isHost && (
-        <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)} />
+        <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
+          chatMuted={meta.chatMuted || []} />
       )}
+      {chatOpen && (
+        <ChatPanel lines={chat} mySeat={view.mySeat} canChat={view.mySeat >= 0} muted={iMuted} send={send} onClose={() => setChatOpen(false)} />
+      )}
+      {!chatOpen && <ChatBubble line={bubble} below={noteUp} />}
       {confirmClose && meta.isHost && (
         <LeaveConfirm
           title="Close this table?"
