@@ -178,7 +178,8 @@ test('FP-04 · standing up during the play-out goes to setup and stays there', a
   const history = await page.evaluate(() => JSON.parse(localStorage.getItem('__POKER_HAND_HISTORY__') || '[]'));
   expect(history.length, 'the hand left during its play-out is in the history').toBe(1);
   expect(history[0].result.won).toBe(false);
-  expect(history[0].result.playerNet).toBe(-(before.handStartChips - before.playerChips));
+  // (written this way round so a fold that cost nothing compares 0 with 0, not -0)
+  expect(history[0].result.playerNet).toBe(before.playerChips - before.handStartChips);
   await expect(page.locator('[data-testid="session-summary"]')).toContainText('1hands');
 });
 
