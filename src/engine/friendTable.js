@@ -17,7 +17,8 @@
  * stack, up or down. It lives as long as the host's table does.
  *
  * Seats are numbered 0..maxSeats-1 clockwise. A seat is null when empty, else
- *   { playerId, name, avatar, chips, away, sittingOut, leaving, bot? }
+ *   { playerId, name, avatar, look, chips, away, sittingOut, leaving, bot? }
+ *   look: the items they wear from the item shop ({ frame, title, table }, engine/cosmetics.js)
  * Nobody plays for a person. A player who loses their connection (away) keeps
  * their full turn clock; when it runs out the table checks or folds that one
  * turn, like for anyone who runs out of time. Losing the connection or running
@@ -49,6 +50,7 @@
 
 import { buildSidePots, findPotWinners } from './sidePots.js';
 import { evaluateBestHand, RANKS, SUITS } from './handEvaluator.js';
+import { cleanLook, sameLook } from './cosmetics.js';
 
 export const FRIEND_MAX_SEATS = 9;
 // Every player at a table starts with the same stack. The host can pick any
@@ -130,7 +132,7 @@ export function fmtChips(n) { return Number(n || 0).toLocaleString('en-US'); }
 // buyIn: how many chips a newcomer brings, from one big blind up to the
 // starting stack (none means the whole starting stack). Someone coming back
 // gets the stack they left with instead, whatever they ask for.
-export function sitDown(state, seatIdx, { playerId, name, avatar, buyIn }) {
+export function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn }) {
   if (!playerId) throw new TableError('Missing player.');
   // A whole seat number only: 1.5 or NaN would write a seat the next copy drops,
   // after the banked chips were already handed over (and so lost).
@@ -144,9 +146,21 @@ export function sitDown(state, seatIdx, { playerId, name, avatar, buyIn }) {
   // Back at the table: the chips they left with, else what they bought in for.
   if (next.banked) delete next.banked[playerId];
   next.seats[seatIdx] = {
-    playerId, name: (name || 'Player').slice(0, 16), avatar: avatar || 'fox',
+    playerId, name: (name || 'Player').slice(0, 16), avatar: avatar || 'fox', look: cleanLook(look),
     chips, away: false, sittingOut: false, leaving: false,
   };
+  return next;
+}
+
+// A seated player put on or took off an item (item shop): everyone sees the
+// new look with the next view. Not seated: nothing changes (same state back).
+export function setLook(state, playerId, look) {
+  const i = seatOf(state, playerId);
+  if (i < 0 || state.seats[i].bot) return state;
+  const clean = cleanLook(look);
+  if (sameLook(state.seats[i].look, clean)) return state;
+  const next = clone(state);
+  next.seats[i].look = clean;
   return next;
 }
 
@@ -728,7 +742,7 @@ export function cleanHandoffTable(raw) {
   if (raw.seats.length !== base.seats.length) return null;
   const str = (v, n) => String(v ?? '').slice(0, n);
   const seats = raw.seats.map(s => s && typeof s === 'object' && s.playerId ? {
-    playerId: str(s.playerId, 80), name: str(s.name || 'Player', 16), avatar: str(s.avatar || 'fox', 24),
+    playerId: str(s.playerId, 80), name: str(s.name || 'Player', 16), avatar: str(s.avatar || 'fox', 24), look: cleanLook(s.look),
     chips: Math.min(FRIEND_MAX_STACK * 10, num(s.chips)), away: !!s.away, sittingOut: !!s.sittingOut, leaving: false,
     ...(s.bot ? { bot: true } : {}),
   } : null);
@@ -763,7 +777,7 @@ export function viewFor(state, playerId) {
   const view = {
     settings: state.settings,
     seats: state.seats.map(s => s && {
-      name: s.name, avatar: s.avatar, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot,
+      name: s.name, avatar: s.avatar, look: s.look || {}, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot,
       // A chip change from the host that lands when the hand ends.
       pendingChips: state.pendingChips?.[s.playerId] || 0,
     }),

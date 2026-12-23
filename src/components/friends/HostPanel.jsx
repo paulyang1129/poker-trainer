@@ -4,6 +4,8 @@
 // hostDo), and the table tells everyone what changed.
 import { useState } from 'react';
 import { SeatAvatar } from '../shared/PlayerAvatars';
+import { TitleTag } from '../shared/Cosmetics';
+import { titleOf } from '../../engine/cosmetics';
 import { botLook } from '../../ui/botLook';
 import { botAvatarStyle } from '../../ui/theme';
 import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
@@ -167,9 +169,10 @@ export default function HostPanel({ view, focusSeat, send, onClose, chatMuted = 
                   className="w-full flex items-center gap-3 text-left" aria-expanded={open === i}>
                   {s.bot
                     ? <span style={botAvatarStyle(botLook(s.avatar).color, 28, false)}>{botLook(s.avatar).emoji}</span>
-                    : <SeatAvatar avatarId={s.avatar} size={28} />}
+                    : <SeatAvatar avatarId={s.avatar} size={28} look={s.look} showTable={false} />}
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-semibold text-white truncate">{s.name}{isMe ? ' (you)' : ''}</span>
+                    {titleOf(s.look) && <span className="block"><TitleTag title={titleOf(s.look)} size={9} /></span>}
                     <span className="block text-[11px]" style={{ color: '#9ca3af' }}>{status(s, i) || 'playing'}</span>
                   </span>
                   <span className="text-right">

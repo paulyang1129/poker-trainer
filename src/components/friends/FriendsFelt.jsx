@@ -20,6 +20,7 @@ import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { fmt } from '../../engine/constants';
+import { titleOf } from '../../engine/cosmetics';
 
 // A 9-seat table needs a taller oval than the Bots one (220px) for eight seats to
 // fit around it without touching; when the screen is short, shorter seats let it
@@ -58,7 +59,7 @@ function Avatar({ seat, size, folded = false }) {
     const look = botLook(seat.avatar);
     return <div data-testid="bot-avatar" style={botAvatarStyle(look.color, size, folded)}>{look.emoji}</div>;
   }
-  return <SeatAvatar avatarId={seat?.avatar} size={size} />;
+  return <SeatAvatar avatarId={seat?.avatar} size={size} look={seat?.look} />;
 }
 
 // The small tag on a bot's seat. For the host it's the button that takes the bot off.
@@ -90,7 +91,7 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // (off in the Trainer, where everyone else is a bot). topAside: on a computer
 // screen, `top` goes in a column beside the table instead of above it (the
 // Trainer's practice situation story).
-export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, top = null, bar = null, mode = 'friends', botTags = true, topAside = false }) {
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, top = null, bar = null, mode = 'friends', botTags = true, topAside = false }) {
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
@@ -236,7 +237,8 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     hero = myP ? (
       <PlayerSeat
         variant="hero"
-        avatarNode={<SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} />}
+        avatarNode={<SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} />}
+        cardDesign={me.look?.cards}
         cards={myP.hole || []}
         faceDown={false}
         dealKey={h.num}
@@ -252,7 +254,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     ) : (
       // Seated but not in this hand (or no hand yet): no cards to show.
       <div className="flex flex-col items-center gap-1">
-        <SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} />
+        <SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} />
         <span key={flash || 'none'} data-testid="chip-player" style={CHIP_TEXT.lg}
           className={flash === 'win' ? 'chip-flash-win' : flash === 'lose' ? 'chip-flash-lose' : ''}>{fmt(me.chips)}</span>
         <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
@@ -266,7 +268,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     // A full table, watching: the seat at the bottom belongs to someone else.
     const ap = h?.players?.[anchor];
     hero = (
-      <PlayerSeat variant="opp" avatarNode={<Avatar seat={anchorSeat} size={46} />}
+      <PlayerSeat variant="opp" avatarNode={<Avatar seat={anchorSeat} size={46} />} cardDesign={anchorSeat.look?.cards}
         cards={ap?.hole || []} faceDown={!ap?.hole} dealKey={h?.num ?? 0} seatId={anchor}
         chips={chipsAt(anchor)} name={anchorSeat.name} />
     );
@@ -303,16 +305,21 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
               const p = h?.players?.[seat];
               const away = s.away || meta.connected?.[seat] === false;
               const out = !away && s.sittingOut && !p;
+              // The host taps a seat to manage that player (Host controls); anyone
+              // else taps a person's seat to see their card (name, title, items).
+              const onTap = onManageSeat || (!s.bot && onViewSeat ? onViewSeat : null);
+              const tapLabel = onManageSeat ? `Manage ${s.name}` : `See ${s.name}`;
               return (
                 <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} data-bot={s.bot ? 'true' : undefined}
-                  // The host taps a seat to manage that player (Host controls).
-                  {...(onManageSeat ? { role: 'button', tabIndex: 0, 'aria-label': `Manage ${s.name}`, onClick: () => onManageSeat(seat),
-                    onKeyDown: (e) => { if (e.key === 'Enter') onManageSeat(seat); } } : {})}
-                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onManageSeat ? 'pointer' : undefined }}>
+                  title={titleOf(s.look) ? `${s.name} · ${titleOf(s.look)}` : undefined}
+                  {...(onTap ? { role: 'button', tabIndex: 0, 'aria-label': tapLabel, onClick: () => onTap(seat),
+                    onKeyDown: (e) => { if (e.key === 'Enter') onTap(seat); } } : {})}
+                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onTap ? 'pointer' : undefined }}>
                   {s.bot && botTags && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variants[i]}
                     avatarNode={<Avatar seat={s} size={SMALL_AVATAR[layout.variants[i]]} folded={!!p?.folded} />}
+                    cardDesign={s.look?.cards}
                     cards={p?.hole || []}
                     faceDown={!p?.hole}
                     showCards={!!p}

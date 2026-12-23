@@ -563,6 +563,61 @@ if (!process.env.LAYOUT_MODES || MODES.includes('evaluator')) {
   }
 }
 
+// Item shop: a player who owns and wears a frame, a title, a table item and a
+// card design. Shots of the profile menu, the shop (frames and cards) and a
+// 5-bot table with your seat wearing them; checks the sheet fits the screen.
+async function itemShop(vp) {
+  const label = `${vp.name}-item-shop`;
+  const ctx = await newContext(vp);
+  const page = await ctx.newPage();
+  watchErrors(page, label);
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botCall: true, preflopFoldIndices: [0], botActionDelay: 50, nextHandDelay: 600000 };
+    localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000_000 }));
+    localStorage.setItem('poker-trainer-botLevel', 'beginner');
+    localStorage.setItem('poker-trainer-items', JSON.stringify({
+      owned: ['frame-gold', 'frame-neon', 'title-shark', 'table-cocktail', 'cards-neon', 'cards-emerald'],
+      equipped: { frame: 'frame-neon', title: 'title-shark', table: 'table-cocktail', cards: 'cards-neon' },
+    }));
+  });
+  try {
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    await page.getByRole('button', { name: 'Profile' }).click();
+    await page.getByTestId('open-item-shop').waitFor();
+    await shot(page, `${label}-profile.png`);
+    await page.getByTestId('open-item-shop').click();
+    await page.getByTestId('item-shop').waitFor();
+    for (const kind of ['frame', 'table', 'cards']) {
+      await page.getByTestId(`item-kind-${kind}`).click();
+      await page.waitForTimeout(150);
+      const box = await page.getByTestId('chip-shop').locator('> div').boundingBox();
+      if (box && (box.x < 0 || box.x + box.width > vp.width + 1)) problems.push(`${label}: the shop runs off the side of the screen`);
+      if (await wide()) problems.push(`${label}: the page scrolls sideways (shop ${kind})`);
+      await shot(page, `${label}-${kind}.png`);
+    }
+    await page.getByTestId('chip-shop-close').click();
+    await openTab(page, 'Bots');
+    await page.locator('[data-mode="bots"] button').filter({ hasText: /^5$/ }).click();
+    await page.locator('button', { hasText: 'Start Playing' }).click();
+    const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
+    await fold.waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+    await page.waitForTimeout(900);
+    await check(page, `${label}-bots5`, 'bots', '[data-testid^="bot-seat-"]', '[data-testid^="bet-chip-"]');
+    await shot(page, `${label}-bots5.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-se'), VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
+    if (!ONLY || ONLY.test(vp.name)) await itemShop(vp);
+  }
+}
+
 await browser.close();
 if (problems.length) {
   console.log(`\n${problems.length} layout problem(s):\n  ` + problems.join('\n  '));

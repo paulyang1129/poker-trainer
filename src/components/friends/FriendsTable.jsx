@@ -4,6 +4,8 @@
 // host's browser goes away the table moves to a guest's browser, so the session
 // behind this screen can change (onSwitch) from guest to host or back.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import PlayerCard from './PlayerCard';
+import { cleanLook } from '../../engine/cosmetics';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
@@ -71,7 +73,7 @@ function useCountdown(msLeft, stamp) {
   return deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
 }
 
-export default function FriendsTable({ playerName = '', playerAvatar = 'fox', onHandActiveChange }) {
+export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange }) {
   const [phase, setPhase] = useState('lobby');       // lobby | connecting | table | closed
   const [name, setName] = useState(playerName || '');
   const [joinCode, setJoinCode] = useState(() => {
@@ -106,7 +108,17 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
     setView(v); setMeta(m); setStamp(s => s + 1); setPhase('table');
   };
 
-  const me = () => ({ playerId: playerId(), name: (name.trim() || 'Player').slice(0, 16), avatar: playerAvatar });
+  const me = () => ({ playerId: playerId(), name: (name.trim() || 'Player').slice(0, 16), avatar: playerAvatar, look: cleanLook(playerLook) });
+  // Put on or took off an item while at a table: everyone sees it with the
+  // next view, and a later reconnect or takeover carries the new look.
+  const lookKey = JSON.stringify(cleanLook(playerLook));
+  useEffect(() => {
+    const s = sessionRef.current;
+    if (!s) return;
+    const look = cleanLook(playerLook);
+    if (s.me && !(s instanceof HostSession)) s.me = { ...s.me, look };
+    send({ t: 'look', look });
+  }, [lookKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onClosed = (msg) => { sessionRef.current = null; setClosedMsg(msg); setPhase('closed'); };
   // Shared by every session this screen runs: the table can move between
@@ -242,7 +254,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
       )}
 
       {phase === 'lobby' && (
-        <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar }} />
+        <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook }} />
       )}
 
       {phase === 'connecting' && (
@@ -274,7 +286,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', on
 
 // ── Lobby ────────────────────────────────────────────────────────────────────
 
-function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar }) {
+function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook }) {
   const panel = { background: '#121216', border: '1px solid #1e1e26' };
   const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
   const ready = !!pickTransport();
@@ -303,7 +315,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
           At your table you can fill empty seats with bots.
         </p>
         <label className="flex items-center gap-3 pt-1">
-          <SeatAvatar avatarId={playerAvatar} size={36} />
+          <SeatAvatar avatarId={playerAvatar} size={36} look={playerLook} showTable={false} />
           <input data-testid="friends-name" aria-label="Your name at the table" value={name} maxLength={16}
             onChange={e => setName(e.target.value)} placeholder="Your name"
             className="flex-1 min-w-0 rounded-lg px-3 py-2" style={input} />
@@ -373,6 +385,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   useEffect(() => { if (view.mySeat >= 0 || (sitSeat >= 0 && view.seats[sitSeat])) setSitSeat(-1); }, [view.mySeat, sitSeat >= 0 && !!view.seats[sitSeat]]); // eslint-disable-line react-hooks/exhaustive-deps
   // Host controls: null when closed, else the seat to open on (-1 = none).
   const [hostPanel, setHostPanel] = useState(null);
+  // Someone's seat you tapped (not the host): their card.
+  const [cardSeat, setCardSeat] = useState(null);
   // The host's Close table asks first while it would end a game: a hand is
   // being played, or other people are sitting at the table.
   const [confirmClose, setConfirmClose] = useState(false);
@@ -686,7 +700,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   return (
     <div data-testid="friends-table">
       <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} top={top} bar={bar}
-        onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined} />
+        onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined}
+        onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)} />
+      {cardSeat != null && view.seats[cardSeat] && !meta.isHost && (
+        <PlayerCard seat={view.seats[cardSeat]} onClose={() => setCardSeat(null)} />
+      )}
       {sitSeat >= 0 && view.mySeat < 0 && (
         <RebuyDialog
           kind="sit"

@@ -1,5 +1,7 @@
 // The player's avatar choices (profile menu) and the round seat avatar that
 // draws one. Used by every game mode and the header.
+import { FRAME_LOOKS, TableItemArt } from './Cosmetics';
+import { itemById } from '../../engine/cosmetics';
 
 export const PLAYER_AVATARS = [
   {
@@ -149,20 +151,53 @@ export const PLAYER_AVATARS = [
   },
 ];
 
-export function SeatAvatar({ avatarId, size = 46, selected = false }) {
+// look: what you wear from the item shop ({ frame, table } item ids,
+// engine/cosmetics.js). A frame replaces the avatar's own ring; a table item
+// sits on the felt by the avatar's lower left. showTable false leaves it off
+// (the header, the avatar picker).
+export function SeatAvatar({ avatarId, size = 46, selected = false, look = null, showTable = true }) {
   const av = PLAYER_AVATARS.find(a => a.id === avatarId) || PLAYER_AVATARS[0];
-  return (
+  const frame = look?.frame ? FRAME_LOOKS[look.frame] : null;
+  const shadow = selected
+    ? `0 0 0 2px #facc15, 0 0 14px rgba(250,204,21,0.55), 0 4px 14px rgba(0,0,0,0.65)`
+    : frame?.glow
+      ? `0 0 0 1px rgba(0,0,0,0.55), 0 0 ${Math.max(6, Math.round(size * 0.28))}px ${frame.glow}, 0 4px 14px rgba(0,0,0,0.65)`
+      : '0 0 0 1.5px rgba(0,0,0,0.5), 0 4px 14px rgba(0,0,0,0.65)';
+  const ringW = Math.max(3, Math.round(size * 0.09));
+  const circle = frame ? (
+    <div data-frame={look.frame} style={{
+      width: size, height: size, borderRadius: '50%', flexShrink: 0, padding: ringW, boxSizing: 'border-box',
+      background: frame.ring, boxShadow: shadow,
+    }}>
+      <div style={{
+        width: '100%', height: '100%', borderRadius: '50%', background: av.bg, overflow: 'hidden',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}>
+        {av.face}
+      </div>
+    </div>
+  ) : (
     <div style={{
       width: size, height: size, borderRadius: '50%', flexShrink: 0,
       background: av.bg,
       border: `2.5px solid ${av.ring}`,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       overflow: 'hidden',
-      boxShadow: selected
-        ? `0 0 0 2px #facc15, 0 0 14px rgba(250,204,21,0.55), 0 4px 14px rgba(0,0,0,0.65)`
-        : '0 0 0 1.5px rgba(0,0,0,0.5), 0 4px 14px rgba(0,0,0,0.65)',
+      boxShadow: shadow,
     }}>
       {av.face}
+    </div>
+  );
+  const item = showTable && look?.table ? look.table : null;
+  if (!item) return circle;
+  const itemSize = Math.max(14, Math.round(size * 0.55));
+  return (
+    <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
+      {circle}
+      <span data-testid="seat-table-item" data-item={item} title={itemById(item)?.name}
+        style={{ position: 'absolute', left: -Math.round(itemSize * 0.55), bottom: -Math.round(itemSize * 0.12), lineHeight: 0, pointerEvents: 'none' }}>
+        <TableItemArt itemId={item} size={itemSize} />
+      </span>
     </div>
   );
 }
