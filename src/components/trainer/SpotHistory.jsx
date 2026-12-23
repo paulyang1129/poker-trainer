@@ -3,9 +3,13 @@
 // (positions and sizes in big blinds), then what you face now.
 // Built by engine/spotHistory.js from the same script that set up the table.
 //
-// On short screens (index.css) the box stays folded away and a small pill beside
-// the stack badge (SpotHistoryToggle) opens it, so the table and buttons still fit
-// without the box taking a line; `alwaysOpen` (the review) keeps it shown.
+// Short screens (index.css) start with a short version: the last street's action
+// on one line and your decision, so your cards stay in view. The pill beside the
+// stack badge (SpotHistoryToggle), or a tap on the short version, shows every
+// street. Tall screens, and a computer's column beside the table, always show every
+// street. `alwaysOpen` (the review) shows it whole.
+
+import { useRef } from 'react';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const RED = { h: true, d: true };
@@ -19,7 +23,7 @@ function MiniCard({ card }) {
   );
 }
 
-// The pill that opens the folded box on short screens (hidden on tall ones).
+// The pill that switches between the short version and every street on phones (hidden elsewhere).
 export function SpotHistoryToggle({ log, open, onToggle }) {
   if (!log?.midHand) return null;
   return (
@@ -32,8 +36,17 @@ export function SpotHistoryToggle({ log, open, onToggle }) {
 
 export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = false, className = '' }) {
   if (!log?.midHand) return null;
+  // A tap on the short version shows every street. The short version is the one
+  // with its heading hidden (index.css decides by screen size).
+  const rootRef = useRef(null);
+  const openShort = () => {
+    if (open || alwaysOpen || !onToggle) return;
+    const head = rootRef.current?.querySelector('.spot-history-head');
+    if (head && head.offsetParent === null) onToggle();
+  };
+  const last = log.streets.length - 1;
   return (
-    <div data-testid="spot-history"
+    <div data-testid="spot-history" ref={rootRef} onClick={openShort}
       className={`spot-history ${open || alwaysOpen ? 'open' : ''} ${alwaysOpen ? 'always' : ''} rounded-lg bg-black/25 border border-white/10 px-2 py-1.5 ${className}`}>
       <button type="button" onClick={onToggle} disabled={alwaysOpen || !onToggle} data-testid="spot-history-head"
         className="spot-history-head w-full flex items-center justify-between text-[10px] uppercase tracking-widest text-gray-400 font-semibold">
@@ -41,10 +54,11 @@ export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = 
         <span className="spot-history-chevron text-gray-500 normal-case tracking-normal">Hide ▴</span>
       </button>
       <div className="spot-history-body mt-1 space-y-1">
-        {log.streets.map(s => (
-          <div key={s.street} data-testid="spot-history-street" data-street={s.street} className="flex gap-2 text-[11px] leading-snug">
+        {log.streets.map((s, si) => (
+          <div key={s.street} data-testid="spot-history-street" data-street={s.street}
+            className={`spot-history-street ${si === last ? 'is-last' : ''} flex gap-2 text-[11px] leading-snug`}>
             <span className="w-12 shrink-0 pt-px text-[9px] uppercase tracking-wider text-amber-400/90 font-semibold">{s.label}</span>
-            <div className="min-w-0 flex-1">
+            <div className="spot-history-line min-w-0 flex-1">
               {s.street !== 'preflop' && (
                 <span className="inline-flex items-center gap-[3px] mr-1.5 align-middle">
                   {s.cards.map((c, i) => <MiniCard key={i} card={c} />)}

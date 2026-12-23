@@ -15,7 +15,7 @@
  * TS-06 stack depth: facing a 10 BB shove shows the depth badge, raising is locked, calling is right
  * TS-07 the same hand facing a 25 BB tight shove is a fold; the Short stack filter lists short spots and is kept
  * TS-08 a saved group / stack filter from an older version falls back to Mix / Any and Deal Hand still deals
- * TS-09 a mid-hand spot shows how the hand got here: every street's action, sizes in BB and the board; the review repeats it
+ * TS-09 a mid-hand spot shows how the hand got here: a phone starts with the last street, the pill shows every street's action, sizes in BB and the board; the review repeats it
  * TS-10 an unopened spot has no history box; a tall screen shows the history without a tap
  * TS-11 once the hand is over the opponent's cards show, after a fold too (on the table and in the review)
  * TS-12 multiway: a six-handed squeeze spot seats everyone at their own stack, tells the story by position,
@@ -55,7 +55,12 @@ test('TS-01 · picker shows the groups and keeps the choice', async ({ page }) =
 test('TS-02 · facing a c-bet with nothing: the spot is set up and folding is right', async ({ page }) => {
   await open(page, 'fl-face-cbet-draw#3');
   await page.locator('[data-testid="deal-situation"]').click();
-  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Facing a small c-bet');
+  // The banner names the street but not the spot (its name hints at the answer),
+  // and a mid-hand spot's story gives way to "How the hand got here".
+  await expect(page.locator('[data-testid="situation-street"]')).toHaveText('Flop');
+  await expect(page.locator('[data-testid="situation-banner"]')).not.toContainText('Facing a small c-bet');
+  await expect(page.locator('[data-testid="situation-story"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="spot-history"]')).toBeVisible();
 
   // Flop dealt, opponent's 1,700 bet in front of them, 1,700 to call.
   await expect(page.locator('[data-testid="board-slot-empty"]')).toHaveCount(2);
@@ -82,7 +87,7 @@ test('TS-02 · facing a c-bet with nothing: the spot is set up and folding is ri
 test('TS-03 · facing a check-raise: call the raise minus your bet', async ({ page }) => {
   await open(page, 'fl-face-xr#0');
   await page.locator('[data-testid="deal-situation"]').click();
-  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Facing a check-raise');
+  await expect(page.locator('[data-testid="situation-banner"]')).not.toContainText('Facing a check-raise');
   await expect(main(page).locator('button', { hasText: 'Call' })).toContainText('$4,300');
   const st = await page.evaluate(() => window.__TRAINER_STATE__);
   expect(st.playerSB).toBe(1_700);
@@ -114,7 +119,9 @@ test('TS-05 · situations only: done goes back to the picker, and Deal Hand deal
   await expect(page.locator('[data-testid="deal-regular"]')).toHaveCount(0);
   await expect(page.getByText('Play a regular hand')).toHaveCount(0);
   await page.locator('[data-testid="deal-situation"]').click();
-  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Open from the button');
+  await expect(page.locator('[data-testid="situation-banner"]')).not.toContainText('Open from the button');
+  // No action yet, so no history: the one-line story stays.
+  await expect(page.locator('[data-testid="situation-story"]')).toContainText('You have the button and act first');
   await main(page).locator('button', { hasText: 'Fold' }).click();
   await expect(page.locator('[data-testid="spot-review"]')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('[data-testid="spot-verdict"]')).toHaveText('Mistake');
@@ -135,7 +142,7 @@ test('TS-06 · stack depth: a 10 BB shove shows the depth, locks raising, and ca
   await open(page, 'pf-call-shove#0');
   await page.locator('[data-testid="deal-situation"]').click();
   const banner = page.locator('[data-testid="situation-banner"]');
-  await expect(banner).toContainText('Facing an all-in');
+  await expect(banner).not.toContainText('Facing an all-in');
   await expect(banner.locator('[data-testid="stack-badge"]')).toContainText('10 BB stacks');
   await expect(banner.locator('[data-testid="stack-badge"]')).toHaveAttribute('data-band', 'short');
   const st = await page.evaluate(() => window.__TRAINER_STATE__);
@@ -186,14 +193,26 @@ test('TS-08 · an unknown saved group or stack filter falls back to Mix and Any'
 });
 
 test('TS-09 · a mid-hand spot shows how the hand got here, street by street', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 660 });
   await open(page, 'rv-bluff-catch#0');
   await page.locator('[data-testid="deal-situation"]').click();
   const hist = page.locator('[data-testid="situation-banner"] [data-testid="spot-history"]');
-  // 1280x720 is a short screen: the box stays folded until the pill beside the stack badge is tapped.
-  await expect(hist).toBeHidden();
-  await page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]').click();
-  await expect(hist).toBeVisible();
   const streets = hist.locator('[data-testid="spot-history-street"]');
+  const toggle = page.locator('[data-testid="situation-banner"] [data-testid="spot-history-toggle"]');
+  // A phone starts with the short version: the last street and your decision.
+  await expect(hist).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(streets.nth(3)).toBeVisible();
+  await expect(streets.nth(0)).toBeHidden();
+  await expect(hist.locator('[data-testid="spot-history-now"]')).toBeVisible();
+  // The pill shows every street; Hide goes back to the short version, and a tap on it opens it again.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(streets.nth(0)).toBeVisible();
+  await hist.locator('[data-testid="spot-history-head"]').click();
+  await expect(streets.nth(0)).toBeHidden();
+  await hist.click();
+  await expect(streets.nth(0)).toBeVisible();
   await expect(streets).toHaveCount(4);
   await expect(streets.nth(0)).toContainText('Button opens to 2.5 BB');
   await expect(streets.nth(0)).toContainText('You call 2.5 BB (1.5 more)');
@@ -258,7 +277,7 @@ test('TS-12 · multiway: six players at their own stacks, graded with the multiw
   await page.locator('[data-testid="deal-situation"]').click();
   const spot = trainer(page).locator('[data-testid="multiway-spot"]');
   await expect(spot).toBeVisible();
-  await expect(page.locator('[data-testid="situation-banner"]')).toContainText('Squeeze or call');
+  await expect(page.locator('[data-testid="situation-banner"]')).not.toContainText('Squeeze or call');
   await expect(page.locator('[data-testid="stack-badge"]')).toContainText('100 BB effective');
   // The stack of everyone still in (MP folded): not all the same, yours at 100.
   const stacks = page.locator('[data-testid="spot-stack"]');

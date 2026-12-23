@@ -106,7 +106,9 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const [drill, setDrill]           = useState(null);
   // The action that led to the dealt spot (preflop and earlier streets), for the banner and review.
   const spotLog = useMemo(() => (!drill ? null : drill.multiway ? multiwayActionLog(drill) : spotActionLog(drill)), [drill]);
-  const [historyOpen, setHistoryOpen] = useState(false); // short screens: the history box opened
+  // Phones: whether the history box shows every street. Each spot starts with the
+  // short version (the last street and your decision); the pill shows the rest.
+  const [historyOpen, setHistoryOpen] = useState(false);
   useEffect(() => { setHistoryOpen(false); }, [drill]);
   // A finished multiway spot: everyone else's cards for the review.
   const [mwResult, setMwResult] = useState(null);
@@ -978,13 +980,15 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
   const potOnTable = outgoingBets ? (outgoingBets.potBefore ?? collectedPot) : collectedPot;
   shownPotRef.current = potOnTable;
 
-  // A practice situation's name, stack depth and story, above the table (beside
-  // it on a phone held sideways). Your position shows beside your name.
+  // A practice situation's street, stack depth and how it got here, above the table
+  // (beside it on a phone held sideways). The spot's name ("Value bet or check
+  // back?") isn't shown while you play, since it hints at the answer; the review
+  // names it. Your position shows beside your name.
   const banner = drill ? (
     <div data-testid="situation-banner" className="min-w-0 text-left px-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <p className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
-          {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label} · {drill.situation.title}
+        <p data-testid="situation-street" className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
+          {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label}
         </p>
         {!drill.multiway && <StackBadge depth={depthInfo(drill)} />}
         <SpotHistoryToggle log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} />
@@ -1001,9 +1005,13 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       {drill.leakTitle && (
         <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>
       )}
-      {/* On short screens the story keeps to one line (index.css); a tap shows it all. */}
-      <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
-        className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
+      {/* Only a spot with no action yet tells its story here: a mid-hand spot's
+          "How the hand got here" below already covers it. On short screens the
+          story keeps to one line (index.css); a tap shows it all. */}
+      {!spotLog?.midHand && (
+        <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
+          className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
+      )}
       {/* Mid-hand spots: every action so far, street by street, with the board as it came. */}
       <SpotHistory log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} className="mt-1.5" />
     </div>
