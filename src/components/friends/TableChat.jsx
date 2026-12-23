@@ -188,7 +188,8 @@ function SeatBubble({ seat, line, stamp }) {
         vw: window.innerWidth, vh: window.innerHeight, minTop: header, hard: [...rects(HARD), ...others], soft: rects(SOFT),
         seat: seatEl ? seatEl.getBoundingClientRect() : null,
       });
-      setSpot(next);
+      // Nowhere clear: no bubble (the message is still in the chat and on the Chat count).
+      setSpot(next && next.hardHit === 0 ? next : null);
     };
     place();
     const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };

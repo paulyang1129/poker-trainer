@@ -355,7 +355,8 @@ async function friends(vp) {
       return out;
     });
     console.log(`${label} chat bubbles: ${clash.join('; ')}`);
-    if (clash[0] !== '3 bubbles') problems.push(`${label}: expected 3 chat bubbles, saw ${clash[0]}`);
+    // A bubble with nowhere clear to go isn't shown (the message stays in the chat), so fewer than 3 is allowed.
+    if (clash[0] === '0 bubbles') problems.push(`${label}: no chat bubbles showed`);
     clash.slice(1).forEach(c => problems.push(`${label}: ${c}`));
     await shot(host, `${label}-chat-bubble.png`);
     await host.getByTestId('friends-chat-open').click();

@@ -4,7 +4,7 @@
 const GAP = 8;
 const SEAT_COST = 600;     // px² of chip count it would rather cover than move off the avatar
 const BANNER_COST = 5000;
-export const BANNER_W = 240;   // a bubble with no room by its seat shows across the top, with the name
+export const BANNER_W = 220;   // a bubble with no room by its seat shows wherever there is room, with the name
 export const BANNER_H = 42;
 const area = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 
@@ -12,14 +12,16 @@ const area = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left,
  * The best spot for a w × h bubble from the avatar rect a (pure, so it's tested
  * in Node). It tries, in order: above the avatar (centred, then shifted either
  * way), beside it, below it, then the same around the whole seat (seat: the
- * seat's rect, avatar and cards), and last a banner slot across the top of the
- * table (side 'banner', BANNER_W wide, with the sender's name). Each spot is
+ * seat's rect, avatar and cards), and last a banner (side 'banner', BANNER_W
+ * wide, with the sender's name) at the nearest clear place on the screen. Each spot is
  * kept on screen and under the header (minTop). A spot that covers anything in
  * hard (cards, the action bar, other bubbles) loses to every spot that doesn't.
  * Among the rest, soft (chip counts) covered counts against a spot, and so does
  * being away from the avatar (SEAT_COST around the seat, BANNER_COST for the
  * banner): a chip count half hidden for a few seconds beats a bubble that no
- * longer looks like it came from that player. Returns { left, top, side, tail, score, w, h } (tail: where the
+ * longer looks like it came from that player. If nothing is clear anywhere,
+ * the spot that covers least comes back with hardHit > 0 (the screen hides it).
+ * Returns { left, top, side, tail, score, w, h } (tail: where the
  * pointer sits along the bubble's edge, in px).
  */
 export function placeBubble(a, w, h, { vw, vh, minTop = 0, hard = [], soft = [], seat = null }) {
@@ -36,8 +38,14 @@ export function placeBubble(a, w, h, { vw, vh, minTop = 0, hard = [], soft = [],
   const raw = [
     ...around(a, 0),
     ...(seat ? around(seat, SEAT_COST) : []),
-    ...[0, 1, 2].map(k => ({ side: 'banner', left: (vw - bw) / 2, top: minTop + 6 + k * (BANNER_H + 4), w: bw, h: BANNER_H, cost: BANNER_COST })),
   ];
+  // Banners: a coarse sweep of the screen, nearest the avatar first.
+  for (let top = minTop + 4; top <= vh - BANNER_H - 4; top += 16) {
+    for (let left = 4; left <= vw - bw - 4; left += 16) {
+      const d = Math.hypot(left + bw / 2 - cx, top + BANNER_H / 2 - cy);
+      raw.push({ side: 'banner', left, top, w: bw, h: BANNER_H, cost: BANNER_COST + Math.round(d) });
+    }
+  }
   let best = null;
   for (const c of raw) {
     const cw = c.w ?? w, ch = c.h ?? h;
