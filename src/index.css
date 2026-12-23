@@ -597,7 +597,8 @@ body {
    screen with two parts puts them side by side (.desk-cols); the Trainer and
    multiway spots put the situation's story in a column beside the table
    (.desk-hand); the Bots and Friends tables grow with the room (fitSeatLayout
-   with DESK_TABLE_MAX_W / DESK_TABLE_HS); the action buttons keep a comfortable
+   with DESK_TABLE_MAX_W / DESK_TABLE_HS) but stay an oval, at most
+   DESK_TABLE_ASPECT x their height, centred; the action buttons keep a comfortable
    width under the table. */
 @media (min-width: 1024px) and (min-height: 600px) {
   header .app-header-inner,

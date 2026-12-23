@@ -40,6 +40,7 @@ import { testOverrides } from '../../engine/testOverrides.js';
 import { isAutomatedBrowser } from '../../ui/automation';
 import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
+import { DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
@@ -1052,6 +1053,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       {/* Oval poker table */}
       <PokerTable
         height={tableLook.height}
+        // A computer screen: an oval with round ends, no wider than DESK_TABLE_ASPECT x its height.
+        {...(desk || tall ? { radius: tableLook.height / 2, maxWidth: Math.round(tableLook.height * DESK_TABLE_ASPECT) } : {})}
         potTop={tableSpots.potTop}
         // The pot empties as the winnings leave it: the pot-win chip carries it away.
         pot={potOnTable > 0 && !potWinAnim?.length ? potOnTable : 0}
