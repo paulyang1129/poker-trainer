@@ -14,6 +14,8 @@ const failures = [];
 const ok = (cond, name) => { if (cond) pass++; else { fail++; if (failures.length < 30) failures.push(name); } };
 
 const key = c => c.rank + c.suit;
+// Multiway spots play on a full table: tests/unit/multiway-spots.test.mjs covers them.
+const HU = SITUATIONS.filter(s => !s.multiway);
 const ACTIONS = ['fold', 'check', 'call', 'raise'];
 
 // Every group except Mix has at least two situations; ids are unique.
@@ -21,7 +23,7 @@ for (const g of SITUATION_GROUPS.filter(g => g.id !== 'mix')) ok(situationsInGro
 ok(new Set(SITUATIONS.map(s => s.id)).size === SITUATIONS.length, 'situation ids are unique');
 ok(situationsInGroup('mix').length === SITUATIONS.length, 'mix holds every spot');
 
-for (const tpl of SITUATIONS) for (const sit of spotsOf(tpl)) {
+for (const tpl of HU) for (const sit of spotsOf(tpl)) {
   const st = buildState(sit);
   const stack = sit.stackBB * BIG_BLIND;
   const oppStack = (sit.oppStackBB ?? sit.stackBB) * BIG_BLIND;
@@ -81,7 +83,7 @@ for (const tpl of SITUATIONS) for (const sit of spotsOf(tpl)) {
 
 // The opponent brain picks up mid-hand from the spot's history and answers a raise
 // and the next street without errors.
-for (const sit of SITUATIONS) {
+for (const sit of HU) {
   const rng = seededRng(11);
   for (let n = 0; n < 20; n++) {
     const d = dealSituation(sit, { rng });
@@ -148,10 +150,10 @@ for (const sit of SITUATIONS) {
   ok(seen.has(10) && seen.has(25), 'both depths of a spot get dealt');
   for (let i = 0; i < 30; i++) ok(dealSituation(shove, { rng, depthBB: 25 }).stackBB === 25, 'depthBB picks that depth');
   for (let i = 0; i < 60; i++) {
-    const s = pickSituation('mix', [], rng, 'short');
+    const s = pickSituation('mix', [], rng, 'short', 'hu');
     const d = dealSituation(s, { rng, stack: 'short' });
     ok(d.effBB <= 25, `short filter deals short stacks (${s.id}@${d.effBB})`);
-    const s2 = pickSituation('preflop', [], rng, 'deep');
+    const s2 = pickSituation('preflop', [], rng, 'deep', 'hu');
     ok(dealSituation(s2, { rng, stack: 'deep' }).effBB >= 100, `deep filter deals deep stacks (${s2.id})`);
   }
   ok(situationsInGroup('river', 'short').length === 0 && pickSituation('river', [], rng, 'short').group === 'river', 'no short river spots: the group still deals');

@@ -38,6 +38,7 @@ import { RANKS, SUITS, evaluateBestHand } from './handEvaluator.js';
 import { BIG_BLIND, SMALL_BLIND, fmt } from './gtoLogic.js';
 import { judgeBetSize } from './betSizing.js';
 import { getRating } from './decisionAnalyzer.js';
+import { MULTIWAY_SITUATIONS } from './situationsMultiway.js';
 
 export const SITUATION_GROUPS = [
   { id: 'mix',     label: 'Mix' },
@@ -436,17 +437,31 @@ export const SITUATIONS = [
 // variant carrying `depth` (its index in `depths`). The flat order keeps the
 // template's own variants first, so 'spot-id#n' test overrides stay put.
 
-const DEPTH_FIELDS = ['stackBB', 'oppStackBB', 'story', 'script', 'oppRange'];
+const DEPTH_FIELDS = ['stackBB', 'oppStackBB', 'story', 'script', 'oppRange', 'players', 'ranges'];
 
 function normalizeTemplate(t) {
   const { otherDepths = [], ...base } = t;
   const all = [{ ...pickFields(base), variants: base.variants }, ...otherDepths];
   const depths = all.map(d => {
     const at = { ...pickFields(base), ...pickFields(d) };
+    // A multiway spot lists every player's stack: the depth is the player's own
+    // stack against the biggest stack still in the hand (the effective stack).
+    if (at.players) Object.assign(at, multiwayStacks(at));
     return { ...at, effBB: Math.min(at.stackBB, at.oppStackBB ?? at.stackBB) };
   });
   const variants = all.flatMap((d, di) => d.variants.map(v => ({ ...v, depth: di })));
   return { ...base, depths, variants };
+}
+// For a multiway depth: the player's stack (stackBB) and the biggest stack among
+// the others still in the hand when the player acts (oppStackBB). A stack given
+// as a range [lo, hi] counts at its low end, so the depth shown is never deeper
+// than the deal.
+const lowBB = st => (Array.isArray(st) ? st[0] : st);
+function multiwayStacks(at) {
+  const hero = at.players.find(p => p.hero);
+  const folded = new Set((at.script ?? []).filter(a => a[2] === 'fold').map(a => a[1]));
+  const live = at.players.filter(p => !p.hero && !folded.has(p.pos));
+  return { stackBB: lowBB(hero.stackBB), oppStackBB: Math.max(...live.map(p => lowBB(p.stackBB))) };
 }
 function pickFields(o) {
   return Object.fromEntries(DEPTH_FIELDS.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
@@ -459,6 +474,16 @@ export const STACK_FILTERS = [
   { id: 'short', label: 'Short ≤ 25 BB', test: bb => bb <= 25 },
   { id: 'deep',  label: 'Deep 100+ BB',  test: bb => bb >= 100 },
 ];
+// Table size filter: heads-up spots, multiway spots (three or more players at
+// the table with different stacks) or both.
+export const PLAYER_FILTERS = [
+  { id: 'any',   label: 'Any table' },
+  { id: 'hu',    label: 'Heads-up',  test: s => !s.multiway },
+  { id: 'multi', label: 'Multiway',  test: s => !!s.multiway },
+];
+export const knownPlayers = p => (PLAYER_FILTERS.some(x => x.id === p) ? p : 'any');
+const playersFit = (s, players) => !PLAYER_FILTERS.find(f => f.id === players)?.test || PLAYER_FILTERS.find(f => f.id === players).test(s);
+
 // Saved Trainer prefs can hold a group or stack filter id from an older version:
 // an id that isn't known means the default ('mix', 'any').
 export const knownGroup = g => (SITUATION_GROUPS.some(x => x.id === g) ? g : 'mix');
@@ -486,21 +511,25 @@ export function spotsOf(sit) {
   return sit.depths.map((d, i) => ({ ...sit, ...d, depthIndex: i }));
 }
 
-SITUATIONS.splice(0, SITUATIONS.length, ...SITUATIONS.map(normalizeTemplate));
+SITUATIONS.splice(0, SITUATIONS.length, ...[...SITUATIONS, ...MULTIWAY_SITUATIONS].map(normalizeTemplate));
 
 export const SITUATION_BY_ID = Object.fromEntries(SITUATIONS.map(s => [s.id, s]));
 
 // The templates in a group, keeping only those with a depth that fits `stack`.
-export function situationsInGroup(group, stack = 'any') {
+// players: a PLAYER_FILTERS id ('any' | 'hu' | 'multi').
+export function situationsInGroup(group, stack = 'any', players = 'any') {
   const g = knownGroup(group);
-  const inGroup = g !== 'mix' ? SITUATIONS.filter(s => s.group === g) : SITUATIONS;
+  const inGroup = (g !== 'mix' ? SITUATIONS.filter(s => s.group === g) : SITUATIONS).filter(s => playersFit(s, players));
   return inGroup.filter(s => s.depths.some(d => depthFits(d, stack)));
 }
 
 // The next situation for a group, avoiding the ones in `recent` (newest last)
 // when the group has room. rng() returns [0, 1).
-export function pickSituation(group, recent = [], rng = Math.random, stack = 'any') {
-  const pool = situationsInGroup(group, stack).length ? situationsInGroup(group, stack) : situationsInGroup(group);
+// A table-size filter with no spot in the group falls back to every table size;
+// a stack filter with none falls back to every depth.
+export function pickSituation(group, recent = [], rng = Math.random, stack = 'any', players = 'any') {
+  const sized = situationsInGroup(group, 'any', players).length ? players : 'any';
+  const pool = situationsInGroup(group, stack, sized).length ? situationsInGroup(group, stack, sized) : situationsInGroup(group, 'any', sized);
   const avoid = new Set(recent.slice(-Math.min(pool.length - 1, 4)));
   const fresh = pool.filter(s => !avoid.has(s.id));
   const from = fresh.length ? fresh : pool;
@@ -548,6 +577,18 @@ function parseClass(str) {
 // variant at that depth, so a spot with more variants at one depth still deals
 // its other depths as often.
 export function dealSituation(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any' } = {}) {
+  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack });
+  const v = sit.variants[vi];
+  const spot = spotOf(sit, v);
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const d = tryDeal(spot, v, rng);
+    if (d) return { ...d, ...buildState(spot), situation: spot, variant: v, variantIndex: vi };
+  }
+  return null;
+}
+
+// Which variant to deal (see dealSituation's options). Shared with multiway spots.
+export function pickVariantIndex(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any' } = {}) {
   let vi = variantIndex;
   if (vi === undefined) {
     const depths = sit.depths ?? [{}];
@@ -559,16 +600,15 @@ export function dealSituation(sit, { rng = Math.random, variantIndex, depthBB, s
     const inDepth = sit.variants.map((v, i) => i).filter(i => (sit.variants[i].depth ?? 0) === di);
     vi = inDepth[Math.floor(rng() * inDepth.length)];
   }
-  const v = sit.variants[vi];
-  const spot = spotOf(sit, v);
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const d = tryDeal(spot, v, rng);
-    if (d) return { ...d, ...buildState(spot), situation: spot, variant: v, variantIndex: vi };
-  }
-  return null;
+  return vi;
 }
 
-function tryDeal(sit, v, rng) {
+// The cards for one deal: the player's hand and the board from the variant, and
+// an opponent hand from each range around them. sit.oppRanges (multiway: one
+// range per opponent still in the hand) or sit.oppRange (heads-up).
+// Returns { holeCards, oppHoleCards (the first opponent's), oppHoles, board } or
+// null when this try didn't fit.
+export function tryDeal(sit, v, rng) {
   const used = new Set();
   const suitVars = {};
   const freeSuits = [...SUITS];
@@ -627,18 +667,22 @@ function tryDeal(sit, v, rng) {
   }
   if (!hero || hero.some(c => !c)) return null;
 
-  // Opponent: a hand from the range that fits around the dealt cards.
-  const oppSpec = pickOne(sit.oppRange, rng);
-  let opp;
-  if (oppSpec.includes(':')) {
-    opp = oppSpec.split(' ').map(s => {
-      const [rp, sp] = s.split(':');
-      const rank = pickOne(rankChoices(rp) ?? RANKS, rng);
-      const suit = sp === '?' ? pickOne(SUITS.filter(x => !used.has(rank + x)), rng) : varSuit(sp);
-      return take(suit ? { rank, suit } : null);
-    });
-  } else opp = dealClass(parseClass(oppSpec), used, rng);
-  if (!opp || opp.some(c => !c)) return null;
+  // Opponents: a hand from each range that fits around the dealt cards.
+  const oppHoles = [];
+  for (const range of sit.oppRanges ?? [sit.oppRange]) {
+    const oppSpec = pickOne(range, rng);
+    let opp;
+    if (oppSpec.includes(':')) {
+      opp = oppSpec.split(' ').map(s => {
+        const [rp, sp] = s.split(':');
+        const rank = pickOne(rankChoices(rp) ?? RANKS, rng);
+        const suit = sp === '?' ? pickOne(SUITS.filter(x => !used.has(rank + x)), rng) : varSuit(sp);
+        return take(suit ? { rank, suit } : null);
+      });
+    } else opp = dealClass(parseClass(oppSpec), used, rng);
+    if (!opp || opp.some(c => !c)) return null;
+    oppHoles.push(opp);
+  }
 
   // Preflop spots have no written board: run it out from the rest of the deck.
   if (!v.board) {
@@ -647,7 +691,7 @@ function tryDeal(sit, v, rng) {
   }
 
   if (v.expect !== undefined && heroScore(hero, board, sit.street) !== v.expect) return null;
-  return { holeCards: hero, oppHoleCards: opp, board };
+  return { holeCards: hero, oppHoleCards: oppHoles[0], oppHoles, board };
 }
 
 function dealClass(cls, used, rng) {

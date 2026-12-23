@@ -33,8 +33,8 @@
 |---------|--------|
 | Hand Strength Evaluator | Done — the Evaluator tab has two tools (`EvaluatorTab.jsx`, last choice saved as pref `poker-trainer-evaluator-mode`): **Set up a hand** (default) and **Hand strength** (card picker, real-time hand ranking, strength meter) |
 | Set up a hand (Evaluator) | Build any spot and see the right move (`components/evaluator/spot/`): 2–9 players, your seat, one stack for everyone or one per seat (BB), an ante, your cards and the board, then everyone's moves in turn (only legal moves are offered: `engine/spotBuilder.js` replays them with blinds, minimum raises, short all-ins that don't reopen the betting, streets and heads-up order; moves that stop fitting after a table change are taken off). At your decision you pick what you'd do (graded best / close / mistake) or just ask; `engine/spotAdvisor.js` answers with the bots' solid regular (`gto` archetype) with the randomness taken out: before the flop its ranges (open, call, 3-bet, 4-bet, push/fold by seat, raise size and stack), pure pot odds when a call ends the betting, and a chart of the move with all 169 starting hands; after the flop every check, bet size, fold, call and raise is scored in big blinds from equity against each opponent's likely range (narrowed by their actions), fold equity and stack depth. Seeded, so a spot always gets the same answer. Optional: their real cards, for your equity against what they held. The setup is saved (pref `poker-trainer-evaluator-spot`) |
-| Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 set-up spots: Mix / Preflop / Flop / Turn / River), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
-| Pot Odds & Equity Calculator | Done (embedded) — integrated into Trainer feedback; not a standalone tab |
+| Scenario Trainer | Done — Deal Hand drops you into a practice situation (14 heads-up set-up spots plus 8 multiway spots with three to six players at different stacks: Mix / Preflop / Flop / Turn / River, table size Any / Heads-up / Multiway), dealt at stack depths from 3 to 200 big blinds so the right play changes with the stacks (Stack filter: Any / Short / Deep), you play it out against the opponent brain, and the review grades the key decision against the spot's own answer, then the rest of the hand. The Trainer deals situations only (no fresh random hands) |
+| Pot Odds & Equity Calculator | Done — its own Odds tab (`components/odds/`, maths in `engine/oddsCalculator.js`): pick your hand, the board (0–5 cards) and up to five opponents (empty slots = any hand) to see each player's equity, win and tie; exact when every deal can be counted quickly (known hands, or one random hand on the turn/river), otherwise 20,000 sampled deals. Enter the pot (including the bet you face) and your call to see the equity you need, the pot odds ratio and whether the call pays (EV of this call only). Pot odds also show inside Trainer feedback |
 | Session Progress Tracker | Done — localStorage persistence, StatsPanel with per-street accuracy and trend sparkline |
 | Bot difficulty levels | Bots tab setup picks a Table Level: Beginner 500/1,000, Casual 2,500/5,000, Regulars 10,000/20,000, Sharks 50,000/100,000, Pros 250,000/500,000 (`engine/botLevels.js`). Buy-in 100 to 500 BB of the level (min 100K, 500K, 2M, 10M, 50M; max 500K, 2.5M, 10M, 50M, 250M; quick picks 100/200/300 BB and Max; no max in automated browsers unless the `buyInCap` test override is set); a level opens when the bank covers it (a 1M bank opens the first two); `LevelPicker.jsx` draws each level as a colored chip with an unlock progress bar; tougher bot mixes and traits at higher levels (docs/bot-brain.md). Automated browsers start at Beginner unless the `botLevel` test override names one |
 | Chip shop | Header + Chips opens the chip shop (`components/shop/ChipShop.jsx`, rules in `engine/chipShop.js`): free play-money packages, one per lower level's buy-in (100K every hour, 500K every 4 hours, 2M every day; claim times saved by `platform/storage.js`) and a chip-code box. No free refill, and the profile has no Reset progress: a busted bank waits for the next package. A valid code opens an amount box that adds any amount up to 1T. The code is checked against a salted PBKDF2 hash in `platform/chipCode.js` (the code itself is not in the repo); tests swap in their own with the `chipCode` test override. No real payments anywhere |
@@ -88,7 +88,6 @@
 - Limits: free Supabase projects pause after a week unused.
 
 ### Known Issues / TODOs
-- No standalone Pot Odds calculator UI; the feature lives inside Trainer feedback only
 - No undo/rewind during a hand — each decision is final until the hand ends
 
 ### Test Suite Reliability (2026-08-06)
@@ -128,6 +127,7 @@ src/
 ├── engine/                 # Game rules and bots. Pure JS: no React, window or localStorage,
 │   │                       # so it runs in Node tests and can be reused by a native app.
 │   ├── handEvaluator.js    # Best-5-of-N hand ranking
+│   ├── oddsCalculator.js   # Odds tab: equity (exact or sampled) for 2-6 hands, pot odds, call EV
 │   ├── bettingRound.js     # Seat-ordered action loop (first to act, BB option, bot turns)
 │   ├── sidePots.js         # Side pots, uncalled bets, pot winners
 │   ├── botTable.js         # Bots table seats (makeBot) and each bot's decider for the betting loop
@@ -135,6 +135,7 @@ src/
 │   ├── sitAndGo.js         # Sit & Go rules: blind schedule, entries, prizes, finishing places
 │   ├── handNames.js        # "Ace-King suited" style names for starting hands
 │   ├── situations.js       # Trainer practice situations: spot templates, dealing them, grading the key decision
+│   ├── situationsMultiway.js # Multiway spot templates (3–6 players, different stacks); multiwaySpots.js plays them on a friends table
 │   ├── spotHistory.js      # A dealt situation's action so far, street by street (for "How the hand got here")
 │   ├── cloudSave.js        # Cloud save rules: synced keys, snapshots, which save wins when a device links
 │   ├── playerStats.js      # Lifetime profile stats: one hand from each table → totals, percentages, play style
@@ -167,6 +168,7 @@ src/
     ├── botpractice/        # BotPractice.jsx (1–5 bot table) + buyIn.js (setup-screen rules), LevelPicker.jsx, HandHistoryPanel, HandReplayer,
     │                       # TableModeSwitch.jsx, SitAndGoSetup.jsx, SitAndGoResult.jsx (Sit & Go)
     ├── profile/            # ProfileStats.jsx (lifetime stats in the profile menu)
+    ├── odds/               # OddsCalculator.jsx (Odds tab), PlayerHand.jsx (a hand + its equity), PotOddsPanel.jsx
     ├── friends/            # FriendsTable.jsx (lobby, table bar, actions), FriendsFelt.jsx (the table, drawn like Bots) and friendSession.js
     └── shared/             # PlayerAvatars (avatar choices + SeatAvatar), Card, PlayerSeat, PokerTable, ActionButtons...
                             # useTableFit.js: the room a table has on screen (useTableRoom) and phones held
@@ -229,8 +231,13 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - A mid-hand spot (anything after the blinds in its `script`) shows "How the hand got here" (`SpotHistory.jsx`, built by
   `engine/spotHistory.js` from the same script as the table): one row per street with the board cards that came, the pot at
   the street's start and every action with positions and sizes in big blinds ("Big blind 3-bets to 9 BB", "Button bets
-  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner (below 860px tall it stays folded away
-  and a "How it got here" pill beside the stack badge opens it, so it takes no line) and in full in the review. `tests/unit/spot-history.test.mjs` checks it ends on the
+  5.6 BB (⅔ pot)"), then "Your decision: pot …, … to call". Shown under the banner with every street on tall screens;
+  below 860px tall it starts with a short version, the last street on one line plus "Your decision", so your cards stay
+  above the buttons, and a "How it got here" pill beside the stack badge (or a tap on the box) shows every street. In a
+  computer's column beside the table (`.desk-aside`) it shows every street again (index.css). In full in the review.
+  While you play, the banner shows the spot's street but not its name (the name, like "Value bet or check back?", hints at
+  the answer; the review shows it), and a mid-hand spot drops its written story since the history covers it. A spot with no
+  action yet (first to act preflop) keeps its one-line story. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
   their hand ("Opponent's hand · after your fold").
@@ -241,3 +248,15 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
 - Each spot uses its own stacks; the Trainer's starting stacks wait and come back on "Customize situations" (back to the picker).
   Per-spot results are saved by `platform/storage.js` (`recordDrill`) and shown on the group buttons.
 - e2e: `window.__POKER_TEST_OVERRIDES__.trainerSituation = 'spot-id#variant'` forces a spot (tests/e2e/trainer-situations.spec.js).
+- Multiway spots (`engine/situationsMultiway.js`, ids `mw-*`): three to six players, each with their own stack (`players:
+  [{ pos, stackBB | [lo, hi], hero? }]`, ranges dealt in steps of 5 BB), a script by position with every fold
+  (`[street, 'UTG', 'raise', 2.5]`, act `allin` too) and a range per live opponent. `engine/multiwaySpots.js` deals them onto
+  a friends-table state (`friendTable.js` rules: turns, side pots, showdown) and plays the script there; `dealSpot` deals
+  either kind. The depth is the effective stack (yours against the biggest live stack). The key decision is graded against
+  the written answer with the multiway price added ("Pot odds: call 3 BB to win 14 BB, so you need 18% to call.");
+  later ones by `evaluateDecision`. `MultiwaySpot.jsx` draws it with FriendsFelt (`mode="trainer"`), the bots are
+  friends-table bots, and once it's over every card turns face up; the review lists everyone's hands (`others`) and the
+  banner/review show every stack (`SpotStacks.jsx`). The picker has a table-size filter (Any table / Heads-up / Multiway,
+  pref `poker-trainer-situation-players`); automated browsers start on Heads-up unless the `trainerPlayers` override or a
+  saved choice says otherwise. e2e overrides: `fastMultiway` (quick bots and hold), `multiwayBotsCall` (bots only check/call).
+  `tests/unit/multiway-spots.test.mjs` replays every script on a real table and plays every spot out with bots.
