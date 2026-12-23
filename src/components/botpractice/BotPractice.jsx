@@ -1406,6 +1406,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <div className="space-y-4 py-4 has-start-bar">
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
+        <div className="flex justify-end -mt-2">
+          <button type="button" data-testid="setup-history-btn" onClick={() => setShowHistory(true)}
+            className="text-xs font-semibold text-gray-400 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/5">
+            Hand history ›
+          </button>
+        </div>
         <SitAndGoSetup
           bank={playerChips}
           levelId={level.id}
@@ -1490,6 +1496,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         )}
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
+        <div className="flex justify-end -mt-2">
+          <button type="button" data-testid="setup-history-btn" onClick={() => setShowHistory(true)}
+            className="text-xs font-semibold text-gray-400 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/5">
+            Hand history ›
+          </button>
+        </div>
         <div className="text-center">
           <h2 className="text-xl font-bold text-white">Bot Practice</h2>
           <p className="text-sm text-gray-500 mt-1">Casual play — no coaching, just poker.</p>
