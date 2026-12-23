@@ -149,55 +149,35 @@ export default function Card({
     ...baseLayout, ...shadow,
     background: face?.bg || 'linear-gradient(150deg, #fffef8 0%, #fdf8ec 100%)',
   };
-  // A design's lettering: its font, a glow for the neon deck, a little more
-  // weight where the face is dark so the rank stays easy to read.
-  const text = {
-    color: ink,
-    fontFamily: face?.font || undefined,
-    textShadow: face?.glow ? `0 0 ${size === 'sm' ? 3 : 5}px ${ink}` : undefined,
-  };
-  // A frame sits just inside the edge, and the corners move in past it so the
-  // rank never sits on its line.
-  const inset = face?.frame ? (size === 'sm' ? 1.5 : 2) : 0;
-  const push = face?.frame ? inset + (face.frameDouble ? 3 : 1.5) : 0;
-  const pad = [f.pad[0] + push * 0.6, f.pad[1] + push * 0.6];
+  // A design's face is kept plain so it reads at a glance at table size: its
+  // own background, ink and rank lettering, and on the bigger cards a thin
+  // inner border. The small cards on the felt (opponents, a busy board) keep
+  // the standard bold lettering and no border: at 36px wide anything more
+  // turns to noise.
+  const big = size !== 'sm';
+  const text = { color: ink };
+  const rankFont = big && face?.font ? face.font : undefined;
+  const inset = big && face?.frame ? 2 : 0;
+  const pad = inset ? [f.pad[0] + 1, f.pad[1] + 1] : f.pad;
   const corner = (flip) => (
     <div style={{
       ...text, position: 'absolute', lineHeight: 1, textAlign: 'center',
       ...(flip ? { bottom: pad[0], right: pad[1], transform: 'rotate(180deg)' } : { top: pad[0], left: pad[1] }),
     }}>
-      <div style={{ fontSize: f.rank * (face?.rankScale || 1), fontWeight: 900, letterSpacing: face?.font ? '-0.02em' : undefined }}>{label}</div>
+      <div style={{ fontSize: f.rank, fontWeight: 900, fontFamily: rankFont }}>{label}</div>
       <div style={{ fontSize: f.suit, fontWeight: 700 }}>{sym}</div>
     </div>
   );
-  // The middle: the suit, alone (standard), in a ring, or in a filled disc.
-  const ringSize = Math.round(f.mid * 1.35);
-  const middle = face?.centre === 'ring' || face?.centre === 'disc' ? (
-    <div className="absolute inset-0 flex items-center justify-center">
-      <div style={{
-        ...text, width: ringSize, height: ringSize, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: f.mid * 0.78, fontWeight: 900, lineHeight: 1,
-        border: face.centre === 'ring' ? `${size === 'sm' ? 1 : 1.5}px solid ${face.frame || ink}` : 'none',
-        background: face.centre === 'disc' ? (face.disc || 'rgba(0,0,0,0.06)') : 'transparent',
-      }}>{sym}</div>
-    </div>
-  ) : face?.centre === 'rank' ? (
-    <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ ...text, lineHeight: 0.9 }}>
-      <div style={{ fontSize: f.mid * 0.72, fontWeight: 900 }}>{label}</div>
-      <div style={{ fontSize: f.mid * 0.5, fontWeight: 900 }}>{sym}</div>
-    </div>
-  ) : (
+  const middle = (
     <div style={{ ...text, fontSize: f.mid, fontWeight: 900, lineHeight: 1 }}
       className="absolute inset-0 flex items-center justify-center">{sym}</div>
   );
 
   return (
     <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? designId : undefined}>
-      {face?.pattern && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, backgroundImage: face.pattern, pointerEvents: 'none' }} />}
-      {face?.frame && (
+      {inset > 0 && (
         <div aria-hidden="true" style={{
-          position: 'absolute', inset, borderRadius: Math.max(2, r - inset),
-          border: `${face.frameDouble ? 3 : 1}px ${face.frameDouble ? 'double' : 'solid'} ${face.frame}`, pointerEvents: 'none',
+          position: 'absolute', inset, borderRadius: Math.max(2, r - inset), border: `1px solid ${face.frame}`, pointerEvents: 'none',
         }} />
       )}
       <CardEdge />
