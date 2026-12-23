@@ -11,7 +11,7 @@ import AmountInput from './AmountInput';
 const STACK_PICKS = [10, 25, 50, 100, 200];
 const ANTE_PICKS = [0, 0.1, 0.2, 0.5];
 const label = 'text-[10px] uppercase tracking-widest text-gray-400 font-semibold';
-const chip = on => `rounded-md px-2 py-1 text-[11px] font-semibold border ${on ? 'border-emerald-400 text-emerald-300 bg-emerald-500/10' : 'border-white/15 text-gray-300'}`;
+const chip = on => `rounded-md px-2 py-1 text-[11px] font-semibold border ${on ? 'border-amber-400/70 text-amber-200 bg-amber-500/15' : 'border-white/15 text-gray-300'}`;
 
 export default function TableSetup({ setup, onChange, money }) {
   const [perSeat, setPerSeat] = useState(() => Object.keys(setup.stacks || {}).length > 0);

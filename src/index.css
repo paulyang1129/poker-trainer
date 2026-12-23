@@ -630,7 +630,12 @@ body {
   .desk-table > [data-testid="poker-table"] { max-width: 860px; margin-left: auto; margin-right: auto; }
 
   .action-bar > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+  /* Forms with a few fields (Friends lobby) keep a readable width, not the whole page. */
+  .desk-narrow { max-width: 980px; margin-left: auto; margin-right: auto; }
 }
+
+/* Folded lists (<details>) draw their own arrow. */
+summary::-webkit-details-marker { display: none; }
 
 /* Shop sheet (ChipShop.jsx): never taller than the part of the screen you can
    see. 100dvh shrinks with a phone browser's address bar (90vh did not, so the

@@ -307,7 +307,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
     </section>
   );
   return (
-    <div data-testid="friends-lobby" className="space-y-3">
+    <div data-testid="friends-lobby" className="space-y-3 desk-narrow">
       <section className="rounded-2xl p-4 space-y-2" style={panel}>
         <h1 className="text-lg font-bold">Play with friends</h1>
         <p className="text-sm" style={{ color: '#9ca3af' }}>
