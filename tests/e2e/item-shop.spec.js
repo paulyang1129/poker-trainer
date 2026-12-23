@@ -192,7 +192,12 @@ test('IS-04 · at a Friends table the other player sees what you wear', async ({
   await sam.keyboard.press('Escape');
   await expect(sam.getByTestId('friends-player-card')).toHaveCount(0);
 
-  // Paul takes the frame off mid-table: Sam sees it go.
+  // Paul takes the frame off mid-table: Sam sees it go. (Sam's tab cleared the
+  // shared storage before it loaded, so Paul's items go back first.)
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({
+    owned: ['frame-gold', 'table-crown', 'cards-neon', 'title-shark'],
+    equipped: { frame: 'frame-gold', table: 'table-crown', cards: 'cards-neon', title: 'title-shark' },
+  })), ITEMS_KEY);
   await openItems(page);
   await page.getByTestId('item-frame-gold-off').click();
   await page.getByTestId('chip-shop-close').click();
