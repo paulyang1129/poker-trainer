@@ -20,9 +20,12 @@ import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand,
-  loadSpotGrades, recordSpotGrade, loadPlayerStats } from '../../platform/storage';
+  loadSpotGrades, recordSpotGrade, loadPlayerStats, loadPracticeDays } from '../../platform/storage';
 import { findLeaks, spotGradeEntry, pickLeakSpot } from '../../engine/leakFinder.js';
 import LeakFinder from './LeakFinder';
+import DailyGoal from './DailyGoal';
+import SetSummary from './SetSummary';
+import { DAILY_GOAL, practiceStatus, setSummary } from '../../engine/dailyPractice.js';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation,
@@ -129,6 +132,17 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // Leak finder: what you did in each graded spot, and the leak being practised
   // (Deal Hand then deals that leak's spots) with its score so far.
   const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
+  // Daily goal: spots per day and the streak; setDone is the summary of a set
+  // just finished (shown in that hand's review).
+  const [practiceDays, setPracticeDays] = useState(() => loadPracticeDays());
+  const [setDone, setSetDone] = useState(null);
+  const afterGrade = (grades) => {
+    setSpotGrades(grades);
+    const days = loadPracticeDays();
+    setPracticeDays(days);
+    const st = practiceStatus(days, Date.now());
+    setSetDone(st.today > 0 && st.today % DAILY_GOAL === 0 ? setSummary(grades) : null);
+  };
   const [leakFocus, setLeakFocus]   = useState(null);
   const leakFocusRef                = useRef(null);
   const [focusScore, setFocusScore] = useState({ right: 0, played: 0 });
@@ -324,7 +338,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     if (spot) setDrillStats(recordDrill(spot.situation.id, !!allDecisions[0]?.isCorrect));
     if (spot && allDecisions[0]) {
       const right = !!allDecisions[0].isCorrect;
-      try { setSpotGrades(recordSpotGrade(spotGradeEntry(spot, allDecisions[0].action, right))); } catch {}
+      try { afterGrade(recordSpotGrade(spotGradeEntry(spot, allDecisions[0].action, right))); } catch {}
       // A spot dealt for the leak being practised counts toward its score.
       if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
         setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
@@ -488,6 +502,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // Deals a practice situation: the cards, pot, stacks and the action so far are
   // set up from the spot, and the hand plays on from the player's decision.
   const dealSituationHand = () => {
+    setSetDone(null);
     if (STREETS.includes(phase) || phase === 'multiway') return;
     // Test override: 'spot-id', 'spot-id#variant' or 'spot-id@depthBB'.
     const ov = testOverrides().trainerSituation;
@@ -592,7 +607,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setDrillStats(recordDrill(spot.situation.id, !!decs[0]?.isCorrect));
     if (decs[0]) {
       const right = !!decs[0].isCorrect;
-      try { setSpotGrades(recordSpotGrade(spotGradeEntry(spot, decs[0].action, right))); } catch {}
+      try { afterGrade(recordSpotGrade(spotGradeEntry(spot, decs[0].action, right))); } catch {}
       if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
         setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
       }
@@ -903,6 +918,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
             </p>
           </div>
 
+          <DailyGoal status={practiceStatus(practiceDays, Date.now())} />
+
           {leakFocus
             ? <LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} />
             : <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack}
@@ -941,6 +958,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     return (
       // On a computer: the review on the left, your stats beside it.
       <div className="space-y-6 desk-cols desk-wide-left">
+        <div className="space-y-4">
+        {setDone && drill && (
+          <SetSummary summary={setDone} streak={practiceStatus(practiceDays, Date.now()).streak}
+            onDrill={(fix) => { setSetDone(null); practiceLeak(fix); dealSituationHand(); }} />
+        )}
         <Scorecard
           decisions={decisions}
           holeCards={game.holeCards}
@@ -962,6 +984,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           } : null}
           onDone={drill ? finishSituations : null}
         />
+        </div>
         <StatsPanel stats={stats} onReset={setStats} />
       </div>
     );

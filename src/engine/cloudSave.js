@@ -19,6 +19,7 @@ export const SYNCED_KEYS = [
   'poker-trainer-v1-stats',            // Trainer session stats
   'poker-trainer-situations',          // Trainer spot results
   'poker-trainer-spot-grades',         // leak finder: graded decisions per spot
+  'poker-trainer-practice-days',       // Trainer daily goal and streak
   '__POKER_HAND_HISTORY__',            // Bots hand history
   'poker-trainer-sng-results',         // Sit & Go record
   'playerName',

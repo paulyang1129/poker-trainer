@@ -4,6 +4,7 @@
 import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
 import { SYNCED_KEYS } from '../engine/cloudSave.js';
 import { normalizeCollection } from '../engine/cosmetics.js';
+import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -277,7 +278,20 @@ export function loadSpotGrades() {
 export function recordSpotGrade(entry) {
   const all = [...loadSpotGrades(), { ...entry, ts: Date.now() }].slice(-MAX_SPOT_GRADES);
   try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
+  recordPracticeSpot();
   return all;
+}
+
+// Trainer daily goal: spots graded per day (engine/dailyPractice.js), counted
+// with every graded spot above.
+const PRACTICE_DAYS_KEY = 'poker-trainer-practice-days';
+
+export function loadPracticeDays() {
+  try { return normalizeDays(JSON.parse(localStorage.getItem(PRACTICE_DAYS_KEY))); } catch { return {}; }
+}
+
+function recordPracticeSpot() {
+  try { setSaved(PRACTICE_DAYS_KEY, JSON.stringify(addPracticeSpot(loadPracticeDays(), Date.now()))); } catch {}
 }
 
 // ── Lifetime player stats (the profile) ──────────────────────────────────────
