@@ -156,10 +156,15 @@ export default function Card({
     fontFamily: face?.font || undefined,
     textShadow: face?.glow ? `0 0 ${size === 'sm' ? 3 : 5}px ${ink}` : undefined,
   };
+  // A frame sits just inside the edge, and the corners move in past it so the
+  // rank never sits on its line.
+  const inset = face?.frame ? (size === 'sm' ? 1.5 : 2) : 0;
+  const push = face?.frame ? inset + (face.frameDouble ? 3 : 1.5) : 0;
+  const pad = [f.pad[0] + push * 0.6, f.pad[1] + push * 0.6];
   const corner = (flip) => (
     <div style={{
       ...text, position: 'absolute', lineHeight: 1, textAlign: 'center',
-      ...(flip ? { bottom: f.pad[0], right: f.pad[1], transform: 'rotate(180deg)' } : { top: f.pad[0], left: f.pad[1] }),
+      ...(flip ? { bottom: pad[0], right: pad[1], transform: 'rotate(180deg)' } : { top: pad[0], left: pad[1] }),
     }}>
       <div style={{ fontSize: f.rank * (face?.rankScale || 1), fontWeight: 900, letterSpacing: face?.font ? '-0.02em' : undefined }}>{label}</div>
       <div style={{ fontSize: f.suit, fontWeight: 700 }}>{sym}</div>
@@ -191,7 +196,7 @@ export default function Card({
       {face?.pattern && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, backgroundImage: face.pattern, pointerEvents: 'none' }} />}
       {face?.frame && (
         <div aria-hidden="true" style={{
-          position: 'absolute', inset: size === 'sm' ? 2 : 3, borderRadius: Math.max(2, r - 3),
+          position: 'absolute', inset, borderRadius: Math.max(2, r - inset),
           border: `${face.frameDouble ? 3 : 1}px ${face.frameDouble ? 'double' : 'solid'} ${face.frame}`, pointerEvents: 'none',
         }} />
       )}
