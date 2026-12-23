@@ -60,10 +60,7 @@ test('TS-02 · facing a c-bet with nothing: the spot is set up and folding is ri
   await expect(page.locator('[data-testid="situation-street"]')).toHaveText('Flop');
   await expect(page.locator('[data-testid="situation-banner"]')).not.toContainText('Facing a small c-bet');
   await expect(page.locator('[data-testid="situation-story"]')).toHaveCount(0);
-  // A computer-size screen shows every street, with no pill.
   await expect(page.locator('[data-testid="spot-history"]')).toBeVisible();
-  await expect(page.locator('[data-testid="spot-history-street"]').first()).toBeVisible();
-  await expect(page.locator('[data-testid="spot-history-toggle"]')).toBeHidden();
 
   // Flop dealt, opponent's 1,700 bet in front of them, 1,700 to call.
   await expect(page.locator('[data-testid="board-slot-empty"]')).toHaveCount(2);

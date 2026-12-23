@@ -507,16 +507,16 @@ body {
   .table-side .street-indicator > div > span { margin: 0; }
 }
 
-/* A mid-hand practice situation's action so far (SpotHistory.jsx). Tall screens and
-   computers (the two-column layout, min-width 1024px and min-height 600px) show every
-   street. Phones (below 860px tall, or held sideways) start with a short version, so
-   your cards stay above the action buttons: the last street on one line and your
-   decision. The pill beside the stack badge, or a tap on it, shows every street (a
-   river spot's history is about six lines). The review (.always) shows it whole.
-   Keep the query in step with SHORT_QUERY in SpotHistory.jsx. */
+/* A mid-hand practice situation's action so far (SpotHistory.jsx). Tall screens
+   show every street. Below 860px tall it starts with a short version, so your cards
+   stay above the action buttons: the last street on one line and your decision. The
+   pill beside the stack badge, or a tap on it, shows every street (a river spot's
+   history is about six lines). On a computer, once the box sits in a column beside
+   the table (.desk-aside), it shows every street again (rules below). The review
+   (.always) shows it whole. */
 .spot-history-chevron, .spot-history-pill { display: none; }
 .spot-history-head { cursor: default; }
-@media (max-height: 859px) and (max-width: 1023px), (max-height: 599px) {
+@media (max-height: 859px) {
   .spot-history-pill { display: inline-flex; cursor: pointer; }
   .spot-history:not(.always) .spot-history-chevron { display: inline; }
   .spot-history:not(.always) .spot-history-head { cursor: pointer; }
@@ -528,6 +528,16 @@ body {
   .spot-history:not(.always):not(.open) .spot-history-line {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+}
+@media (min-width: 1024px) and (min-height: 600px) {
+  .desk-aside .spot-history-pill,
+  .desk-aside .spot-history .spot-history-chevron { display: none; }
+  .desk-aside .spot-history:not(.always):not(.open) { cursor: default; padding-top: 6px; padding-bottom: 6px; }
+  .desk-aside .spot-history:not(.always):not(.open) .spot-history-head { display: flex; cursor: default; }
+  .desk-aside .spot-history:not(.always):not(.open) .spot-history-street:not(.is-last) { display: flex; }
+  .desk-aside .spot-history:not(.always):not(.open) .spot-history-body { margin-top: 4px; }
+  .desk-aside .spot-history:not(.always):not(.open) .spot-history-body > * + * { margin-top: 4px; }
+  .desk-aside .spot-history:not(.always):not(.open) .spot-history-line { white-space: normal; }
 }
 
 /* Trainer on short screens: the practice situation's story keeps to one line until

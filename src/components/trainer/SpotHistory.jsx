@@ -3,15 +3,13 @@
 // (positions and sizes in big blinds), then what you face now.
 // Built by engine/spotHistory.js from the same script that set up the table.
 //
-// Phones (index.css, SHORT_QUERY below) start with a short version: the last
-// street's action on one line and your decision, so your cards stay in view. The
-// pill beside the stack badge (SpotHistoryToggle), or a tap on the short version,
-// shows every street. Tall screens and computers (where the box sits beside the
-// table) always show every street. `alwaysOpen` (the review) shows it whole.
+// Short screens (index.css) start with a short version: the last street's action
+// on one line and your decision, so your cards stay in view. The pill beside the
+// stack badge (SpotHistoryToggle), or a tap on the short version, shows every
+// street. Tall screens, and a computer's column beside the table, always show every
+// street. `alwaysOpen` (the review) shows it whole.
 
-// Keep in step with the .spot-history rules in index.css: short screens that
-// aren't a computer's two-column layout (min-width 1024px and min-height 600px).
-const SHORT_QUERY = '(max-height: 859px) and (max-width: 1023px), (max-height: 599px)';
+import { useRef } from 'react';
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const RED = { h: true, d: true };
@@ -38,14 +36,17 @@ export function SpotHistoryToggle({ log, open, onToggle }) {
 
 export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = false, className = '' }) {
   if (!log?.midHand) return null;
-  // A tap on the short version shows every street (phones only).
+  // A tap on the short version shows every street. The short version is the one
+  // with its heading hidden (index.css decides by screen size).
+  const rootRef = useRef(null);
   const openShort = () => {
     if (open || alwaysOpen || !onToggle) return;
-    if (typeof window !== 'undefined' && window.matchMedia?.(SHORT_QUERY).matches) onToggle();
+    const head = rootRef.current?.querySelector('.spot-history-head');
+    if (head && head.offsetParent === null) onToggle();
   };
   const last = log.streets.length - 1;
   return (
-    <div data-testid="spot-history" onClick={openShort}
+    <div data-testid="spot-history" ref={rootRef} onClick={openShort}
       className={`spot-history ${open || alwaysOpen ? 'open' : ''} ${alwaysOpen ? 'always' : ''} rounded-lg bg-black/25 border border-white/10 px-2 py-1.5 ${className}`}>
       <button type="button" onClick={onToggle} disabled={alwaysOpen || !onToggle} data-testid="spot-history-head"
         className="spot-history-head w-full flex items-center justify-between text-[10px] uppercase tracking-widest text-gray-400 font-semibold">
