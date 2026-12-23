@@ -87,10 +87,10 @@ function installSampler() {
         if (!firstSeen.has(stack)) firstSeen.set(stack, now);
         // How far a collect ghost is from the pot pill, to catch one flying away from it.
         let potDist = null;
-        // The pot row is centred on the table; its height is the pill's.
+        // The pot row sits at the table's data-pot-top (118px on a 220px table, lower on a taller one); its height is the pill's.
         const potEl = table.querySelector('[data-testid="pot-display"]');
         const tr = table.getBoundingClientRect();
-        const potY = potEl ? (() => { const pr = potEl.getBoundingClientRect(); return pr.y + pr.height / 2; })() : tr.y + 131;
+        const potY = potEl ? (() => { const pr = potEl.getBoundingClientRect(); return pr.y + pr.height / 2; })() : tr.y + Number(table.dataset.potTop ?? 118) + 13;
         potDist = Math.hypot(r.x + r.width / 2 - (tr.x + tr.width / 2), r.y + r.height / 2 - potY);
         if (!startDist.has(stack)) startDist.set(stack, potDist);
         if (kind === 'collect-ghost') lastSeen.set(stack, { dist: potDist, age: now - firstSeen.get(stack), text: stack.textContent.trim().slice(0, 12) });

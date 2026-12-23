@@ -123,6 +123,9 @@ export default function OddsCalculator() {
         <p className="text-xs text-gray-400">Your equity against other hands, and what a call needs to pay.</p>
       </div>
 
+      {/* On a computer: the felt and pot odds on the left, the card picker beside them. */}
+      <div className="space-y-3 desk-cols">
+      <div className="space-y-3">
       {/* The felt: the board, then every player's hand and equity */}
       <div
         className="relative rounded-[28px] overflow-hidden"
@@ -179,11 +182,13 @@ export default function OddsCalculator() {
 
       <PotOddsPanel pot={pot} toCall={toCall} onPot={setPot} onToCall={setToCall}
         equity={result && !stale ? result.players[0].equity : null} cardsReady={check.ok} />
+      </div>
 
       <CardPicker usedCards={usedCards} onCardSelect={placeCard} activeSlot={activeSlot}
         prompt={`Pick ${slotName(activeSlot)}`}
         doneText="Tap a card slot to add or change a card."
         className={`picker-flow ${activeSlot ? '' : 'picker-rest'}`} />
+      </div>
     </div>
   );
 }

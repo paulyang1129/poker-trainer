@@ -581,3 +581,45 @@ body {
   /* The street shows on the board; the column keeps the Sit out and Pause links. */
   .table-side [data-testid="friends-street"] { display: none; }
 }
+
+/* ── Computer screens (and tablets held sideways) ───────────────────────────
+   Keep the query in step with DESK_QUERY in components/shared/useTableFit.js.
+   Phones (narrow, or short when held sideways) never match it, so their layout
+   is unchanged. The page widens from the phone column (576px) to up to 1600px; a
+   screen with two parts puts them side by side (.desk-cols); the Trainer and
+   multiway spots put the situation's story in a column beside the table
+   (.desk-hand); the Bots and Friends tables grow with the room (fitSeatLayout
+   with DESK_TABLE_MAX_W / DESK_TABLE_HS); the action buttons keep a comfortable
+   width under the table. */
+@media (min-width: 1024px) and (min-height: 600px) {
+  header .app-header-inner,
+  main.app-main { max-width: 1600px; padding-left: 24px; padding-right: 24px; }
+
+  .desk-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    row-gap: 16px;
+    align-items: start;
+  }
+  .desk-cols.desk-wide-left { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  /* The phone spacing (space-y-*) between the parts doesn't apply side by side. */
+  .desk-cols > * { margin-top: 0 !important; }
+  /* Evaluator: the card picker beside the table, not stuck to the bottom. */
+  .desk-cols > .card-picker {
+    position: static; margin: 0; border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 16px; padding-bottom: 10px;
+  }
+  .desk-cols .spot-picker .card-picker { margin-left: 0; margin-right: 0; }
+
+  .desk-hand {
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    column-gap: 28px;
+    align-items: start;
+  }
+  .desk-aside { position: sticky; top: 64px; padding-top: 4px; }
+  .desk-table > [data-testid="poker-table"] { max-width: 860px; margin-left: auto; margin-right: auto; }
+
+  .action-bar > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+}

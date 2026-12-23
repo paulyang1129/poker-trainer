@@ -31,8 +31,8 @@ import {
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
-import { fitSeatLayout } from '../../ui/seatLayout';
-import { useSideLayout, useTableRoom } from '../shared/useTableFit';
+import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD } from '../../ui/seatLayout';
+import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
@@ -96,15 +96,20 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // left once the header, the action bar and your seat are counted) decides the
   // table width, the seat styles and every seat/chip position (fitSeatLayout).
   // Phones held sideways put your seat and the buttons beside the table (side).
+  // On a computer screen (desk) the table may grow wider and taller to use the page.
   const side = useSideLayout();
+  const desk = useDesktop();
   const { room, areaRef: tableAreaRef, blockRef: tableBlockRef, heroRef } = useTableRoom({ side, active: phase !== 'setup' });
   const seatLayout = useMemo(
     () => fitSeatLayout({
       containerW: room.width, botCount: bots.length, availH: room.availH,
       heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
+      ...(desk && !side ? { maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD } : {}),
     }),
-    [room, side, bots.length],
+    [room, side, desk, bots.length],
   );
+  const boardSize = boardCardSize(seatLayout.tableH);
+  const spots = feltSpots(seatLayout.tableH, BOARD_CARD_H[boardSize]);
   const seatLayoutRef = useRef(seatLayout);
   seatLayoutRef.current = seatLayout;
   const [botRevealStep, setBotRevealStep]     = useState(null);
@@ -1393,6 +1398,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           <p className="text-sm text-gray-500 mt-1">Casual play — no coaching, just poker.</p>
         </div>
 
+        {/* On a computer the levels and the rest of the setup sit side by side (.desk-cols). */}
+        <div className="space-y-6 desk-cols">
         {/* Table level: tougher bots at higher blinds. A level opens once the
             bank covers its minimum buy-in (100 big blinds). */}
         <LevelPicker
@@ -1401,6 +1408,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           onPick={(id) => { chooseLevel(id, savedChips); savePref('poker-trainer-botLevel', id); }}
         />
 
+        <div className="space-y-6">
         <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
           <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Number of Opponents</p>
           <div className="flex justify-center gap-3">
@@ -1583,6 +1591,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             ♠ Start Playing
           </button>
         </div>
+        </div>
+        </div>
       </div>
     );
   }
@@ -1708,6 +1718,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <div ref={tableAreaRef} data-fit={`${room.width}x${room.availH} you ${room.heroH}/${room.heroHalfW}: ${seatLayout.tableW}x${seatLayout.tableH} ${seatLayout.variants.join(',')} spread ${seatLayout.spread} ${seatLayout.fitsHeight ? 'fits' : 'scrolls'}`} style={{ paddingTop: seatLayout.padTop, paddingBottom: side ? Math.max(seatLayout.padBottom, seatLayout.sideBelow) : seatLayout.padBottom }}>
       <div className="relative mx-auto" style={{ width: seatLayout.tableW, maxWidth: '100%' }}>
         <PokerTable
+          height={seatLayout.tableH}
+          potTop={spots.potTop}
           // The pot empties as the winnings leave it: the pot-win chips carry it away.
           pot={potOnTable > 0 && !isResult && !potWinAnim?.length ? potOnTable : 0}
           playerBetAnim={playerBetAnim}
@@ -1756,9 +1768,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
           {/* Community cards */}
           {visibleBoard.length > 0 && (
-            <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: 52 }}>
+            <div className="absolute left-1/2 -translate-x-1/2 flex gap-1.5" style={{ top: spots.boardTop }}>
               {visibleBoard.map((card, i) => (
-                <Card key={`${dealKey}-c${i}`} card={card} size="sm" animDelay={communityDelay(i)} />
+                <Card key={`${dealKey}-c${i}`} card={card} size={boardSize} animDelay={communityDelay(i)} />
               ))}
             </div>
           )}
