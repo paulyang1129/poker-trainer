@@ -1,0 +1,367 @@
+/**
+ * cloudSync.js — cloud save: your chips, stats and hand history follow your
+ * account between devices and survive clearing the browser.
+ *
+ * Sign-in is Supabase Auth (an emailed sign-in link or code, and Google when it
+ * is switched on). Each account has one row in `cloud_saves`
+ * (supabase/migrations/…_cloud_save.sql): the save (a snapshot of the synced
+ * localStorage keys, rules in engine/cloudSave.js) and a revision number.
+ * Row Level Security lets an account read and write only its own row.
+ *
+ * - The first sign-in on a device links it: an empty cloud save takes this
+ *   device's progress, an empty device takes the cloud save, and when both have
+ *   progress the player picks which to keep.
+ * - While linked, every change to a synced key (storage.js sends
+ *   'poker-saved-data-changed') is sent about two seconds later. Each send says
+ *   which revision it builds on; if another device saved in between, nothing is
+ *   overwritten and the player is offered the newer save.
+ * - A linked device loads a newer cloud save before the app draws (main.jsx),
+ *   and checks again when the tab comes back to the front.
+ *
+ * The app's own Supabase client keeps its sign-in under its own storage key,
+ * apart from the Friends tables' client (platform/friendNet.js), which stays
+ * signed out.
+ */
+import {
+  makeSnapshot, normalizeSnapshot, decideOnLink, fitSnapshot, summarize, sameSnapshot,
+} from '../engine/cloudSave.js';
+import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta } from './storage.js';
+import { testOverrides } from '../engine/testOverrides.js';
+
+const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
+const SUPABASE_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+// "1" once Google sign-in is set up in Supabase (Vercel env var).
+const GOOGLE_ON = import.meta.env?.VITE_GOOGLE_SIGNIN === '1';
+const TABLE = 'cloud_saves';
+export const PUSH_DELAY_MS = 2000;
+
+let client = null;
+let fakeClient = false;
+let clientPromise = null;
+
+// Tests (unit, and e2e through the cloudSave test override) use a stand-in.
+export function useCloudClientForTests(c) { client = c; fakeClient = !!c; clientPromise = null; }
+
+export function cloudConfigured() {
+  return !!client || !!testOverrides().cloudSave || !!(SUPABASE_URL && SUPABASE_KEY);
+}
+export function googleSignInOn() {
+  return GOOGLE_ON || !!testOverrides().cloudSaveGoogle || (fakeClient && !!client?.google);
+}
+
+async function getClient() {
+  if (client) return client;
+  if (!clientPromise) {
+    clientPromise = (async () => {
+      if (testOverrides().cloudSave) {
+        const { fakeCloudClient } = await import('./cloudFake.js');
+        client = fakeCloudClient({ persist: true });
+        fakeClient = true;
+        return client;
+      }
+      if (!(SUPABASE_URL && SUPABASE_KEY)) return null;
+      const { createClient } = await import('@supabase/supabase-js');
+      client = createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: { storageKey: 'poker-trainer-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      });
+      return client;
+    })();
+  }
+  return clientPromise;
+}
+
+// ── State the profile menu and the pop-ups read ──────────────────────────────
+// status: 'off' (not set up) | 'starting' | 'signed-out' | 'linking' | 'synced'
+//   | 'saving' | 'offline' | 'choose' (both have progress) | 'newer' (another
+//   device saved newer progress)
+let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null };
+const listeners = new Set();
+function setState(patch) {
+  state = { ...state, ...patch };
+  listeners.forEach(cb => { try { cb(state); } catch {} });
+}
+export function cloudState() { return state; }
+export function onCloudState(cb) { listeners.add(cb); cb(state); return () => listeners.delete(cb); }
+
+let user = null;            // the signed-in Supabase user (not anonymous)
+let pending = null;         // { local, cloudRow } while the player picks
+let pushTimer = null;
+let pushing = null;
+let started = false;
+let appDrawn = false;          // the screens have read storage: a new save needs a restart
+let changedDuringPush = false;
+
+// Where a freshly loaded save takes effect: every screen reads storage when it
+// mounts, so the page starts over. Tests swap this out.
+let reloadPage = () => { try { window.location.reload(); } catch {} };
+export function setReloadForTests(fn) { reloadPage = fn; }
+
+const localSnapshot = () => makeSnapshot(readSyncedItems());
+const realUser = (u) => (u && !u.is_anonymous ? u : null);
+
+async function fetchRow(c, cols = 'data, rev, updated_at') {
+  const { data, error } = await c.from(TABLE).select(cols).eq('user_id', user.id).maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+
+function applyCloud(row) {
+  const snap = normalizeSnapshot(row.data);
+  const changedHere = !sameSnapshot(localSnapshot(), snap);
+  writeSyncedItems(snap.items);
+  saveCloudMeta({ userId: user.id, rev: row.rev, dirty: false });
+  setState({ status: 'synced', savedAt: Date.parse(row.updated_at) || Date.now(), choice: null });
+  return changedHere;
+}
+
+// Sends this device's save. base: the revision it builds on (0 = no row yet).
+// force: write over whatever is there (the player chose this device's save).
+async function writeSave(c, base, { force = false } = {}) {
+  const snap = fitSnapshot(localSnapshot());
+  const now = new Date().toISOString();
+  if (force) {
+    const row = await fetchRow(c, 'rev');
+    base = row ? row.rev : 0;
+  }
+  if (base === 0) {
+    const { error } = await c.from(TABLE).insert({ user_id: user.id, data: snap, rev: 1, updated_at: now });
+    if (error) {
+      if (error.code === '23505') return { conflict: true }; // another device made the row first
+      throw error;
+    }
+    return { rev: 1, at: now };
+  }
+  const { data, error } = await c.from(TABLE)
+    .update({ data: snap, rev: base + 1, updated_at: now })
+    .eq('user_id', user.id).eq('rev', base)
+    .select('rev');
+  if (error) throw error;
+  if (!data || data.length === 0) return { conflict: true };
+  return { rev: base + 1, at: now };
+}
+
+async function noteConflict(c) {
+  const row = await fetchRow(c);
+  if (!row) { await push({ now: true }); return; }
+  pending = { cloudRow: row };
+  setState({ status: 'newer', choice: { local: summarize(localSnapshot()), cloud: summarize(row.data) } });
+}
+
+// Sends the save now (or after the short delay that groups quick changes).
+export function push({ now = false } = {}) {
+  const meta = loadCloudMeta();
+  if (!user || !meta || meta.userId !== user.id) return Promise.resolve();
+  if (state.status === 'choose' || state.status === 'newer') return Promise.resolve();
+  clearTimeout(pushTimer);
+  if (!now) {
+    pushTimer = setTimeout(() => { push({ now: true }); }, PUSH_DELAY_MS);
+    return Promise.resolve();
+  }
+  if (pushing) return pushing.then(() => (loadCloudMeta()?.dirty ? push({ now: true }) : undefined));
+  pushing = (async () => {
+    const c = await getClient();
+    setState({ status: 'saving' });
+    changedDuringPush = false;
+    try {
+      const m = loadCloudMeta();
+      const res = await writeSave(c, m.rev);
+      if (res.conflict) { await noteConflict(c); return; }
+      // A change made while this send was on its way stays marked for the next one.
+      saveCloudMeta({ userId: user.id, rev: res.rev, dirty: changedDuringPush });
+      setState({ status: 'synced', savedAt: Date.parse(res.at) || Date.now(), error: '' });
+    } catch (e) {
+      setState({ status: 'offline', error: e?.message || 'Could not reach the cloud' });
+    }
+  })().finally(() => { pushing = null; });
+  return pushing;
+}
+
+function onLocalChange() {
+  const meta = loadCloudMeta();
+  if (!user || !meta || meta.userId !== user.id) return;
+  if (pushing) changedDuringPush = true;
+  saveCloudMeta({ ...meta, dirty: true });
+  push();
+}
+
+// First contact for a signed-in user on this device (or after a restart).
+// Returns true when the device's data was replaced and the page should restart.
+async function link() {
+  const c = await getClient();
+  setState({ status: 'linking', email: user.email || '', error: '' });
+  let row;
+  try { row = await fetchRow(c); } catch (e) {
+    setState({ status: 'offline', error: e?.message || 'Could not reach the cloud' });
+    return false;
+  }
+  const meta = loadCloudMeta();
+  if (meta && meta.userId === user.id) {
+    // Already linked: catch up with the cloud, or send what's new here.
+    if (!row) { await push({ now: true }); return false; }
+    if (row.rev > meta.rev) {
+      if (!meta.dirty) return applyCloud(row);
+      pending = { cloudRow: row };
+      setState({ status: 'newer', choice: { local: summarize(localSnapshot()), cloud: summarize(row.data) } });
+      return false;
+    }
+    setState({ status: 'synced', savedAt: Date.parse(row.updated_at) || 0 });
+    if (meta.dirty) await push({ now: true });
+    return false;
+  }
+  const local = localSnapshot();
+  const decision = decideOnLink(local, row ? normalizeSnapshot(row.data) : null);
+  if (decision === 'download') return applyCloud(row);
+  if (decision === 'same') {
+    saveCloudMeta({ userId: user.id, rev: row.rev, dirty: false });
+    setState({ status: 'synced', savedAt: Date.parse(row.updated_at) || 0 });
+    return false;
+  }
+  if (decision === 'ask') {
+    pending = { cloudRow: row };
+    setState({ status: 'choose', choice: { local: summarize(local), cloud: summarize(row.data) } });
+    return false;
+  }
+  // upload
+  saveCloudMeta({ userId: user.id, rev: row ? row.rev : 0, dirty: true });
+  await push({ now: true });
+  return false;
+}
+
+// The player's answer to 'choose' or 'newer'.
+// 'cloud': this device takes the cloud save (the page restarts with it).
+// 'device': this device's progress becomes the save, over the cloud copy.
+export async function resolveChoice(which) {
+  if (!pending || !user) return;
+  const c = await getClient();
+  const { cloudRow } = pending;
+  pending = null;
+  if (which === 'cloud') {
+    if (applyCloud(cloudRow)) reloadPage();
+    return;
+  }
+  setState({ status: 'saving', choice: null });
+  try {
+    const res = await writeSave(c, cloudRow.rev, { force: true });
+    if (res.conflict) { await noteConflict(c); return; }
+    saveCloudMeta({ userId: user.id, rev: res.rev, dirty: false });
+    setState({ status: 'synced', savedAt: Date.parse(res.at) || Date.now() });
+  } catch (e) {
+    pending = { cloudRow };
+    setState({ status: state.status === 'saving' ? 'offline' : state.status, error: e?.message || 'Could not reach the cloud' });
+  }
+}
+
+// Back at the front: another device may have saved since.
+async function checkForNewer() {
+  const meta = loadCloudMeta();
+  if (!user || !meta || meta.userId !== user.id || pending) return;
+  try {
+    const c = await getClient();
+    const row = await fetchRow(c);
+    if (!row) return;
+    if (row.rev > meta.rev) {
+      pending = { cloudRow: row };
+      setState({ status: 'newer', choice: { local: summarize(localSnapshot()), cloud: summarize(row.data) } });
+    } else if (meta.dirty) {
+      push({ now: true });
+    }
+  } catch { /* offline: try again next time */ }
+}
+
+async function onSignedIn(u) {
+  if (user && user.id === u.id) return false;
+  user = u;
+  return link();
+}
+
+function onSignedOut() {
+  user = null;
+  pending = null;
+  clearTimeout(pushTimer);
+  saveCloudMeta(null);
+  setState({ status: 'signed-out', email: '', savedAt: 0, choice: null, error: '' });
+}
+
+// Called once before the app draws. Resolves when a linked device has caught up
+// with its cloud save (or after timeoutMs, so a slow network never blocks play).
+export async function startCloud({ timeoutMs = 2500 } = {}) {
+  if (started) return;
+  started = true;
+  if (!cloudConfigured()) { setState({ status: 'off' }); return; }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('poker-saved-data-changed', onLocalChange);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkForNewer();
+      else if (loadCloudMeta()?.dirty) push({ now: true });
+    });
+  }
+  const work = (async () => {
+    const c = await getClient();
+    if (!c) { setState({ status: 'off' }); return; }
+    c.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') return; // getSession below covers it
+      const u = realUser(session?.user);
+      // Defer: Supabase asks callbacks not to await other calls inside.
+      setTimeout(async () => {
+        if (u) { if (await onSignedIn(u) && appDrawn) reloadPage(); }
+        else if (event === 'SIGNED_OUT' || user) onSignedOut();
+        else if (state.status === 'starting') setState({ status: 'signed-out' });
+      }, 0);
+    });
+    const { data } = await c.auth.getSession();
+    const u = realUser(data?.session?.user);
+    if (!u) { if (state.status === 'starting') setState({ status: 'signed-out' }); return; }
+    // Before the app draws a newer save just lands in storage; after (a slow
+    // network outlasted the wait) the page restarts with it.
+    if (await onSignedIn(u) && appDrawn) reloadPage();
+  })().catch(e => setState({ status: 'offline', error: e?.message || 'Could not reach the cloud' }));
+  // Only a linked device, or one coming back from a sign-in link, waits; anyone
+  // else sees the app straight away while sign-in loads behind it.
+  const fromLink = typeof window !== 'undefined'
+    && /access_token=|[?&]code=|error_description=/.test(`${window.location.hash}${window.location.search}`);
+  const wait = loadCloudMeta() || fromLink ? timeoutMs : 0;
+  await Promise.race([work, new Promise(r => setTimeout(r, wait))]);
+  appDrawn = true;
+}
+
+// ── Signing in and out ───────────────────────────────────────────────────────
+
+const here = () => (typeof window === 'undefined' ? undefined : `${window.location.origin}${window.location.pathname}`);
+
+export async function sendSignInLink(email) {
+  const c = await getClient();
+  const { error } = await c.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: here(), shouldCreateUser: true } });
+  if (error) throw error;
+}
+
+// The 6-digit code in the same email, for opening the email on another device.
+export async function verifySignInCode(email, code) {
+  const c = await getClient();
+  const { data, error } = await c.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
+  if (error) throw error;
+  const u = realUser(data?.user);
+  if (u && await onSignedIn(u)) reloadPage();
+}
+
+export async function signInWithGoogle() {
+  const c = await getClient();
+  const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here() } });
+  if (error) throw error;
+}
+
+// Signing out keeps this device's copy; it just stops sending changes.
+export async function signOutCloud() {
+  if (pushing) await pushing;
+  if (loadCloudMeta()?.dirty && state.status !== 'choose' && state.status !== 'newer') await push({ now: true });
+  const c = await getClient();
+  await c.auth.signOut();
+  onSignedOut();
+}
+
+// Unit tests start each case fresh.
+export function resetCloudForTests() {
+  clearTimeout(pushTimer);
+  state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null };
+  user = null; pending = null; pushing = null; started = false; appDrawn = false; changedDuringPush = false;
+  listeners.clear();
+}

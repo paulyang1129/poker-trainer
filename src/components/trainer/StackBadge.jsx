@@ -8,7 +8,9 @@ const TONE = {
   'very-deep': 'bg-sky-500/15 border-sky-400/50 text-sky-200',
 };
 
-export default function StackBadge({ depth, className = '' }) {
+// compact: the short label (depth.short, when given) and no band word, for a
+// crowded banner; the colour still shows the band.
+export default function StackBadge({ depth, className = '', compact = false }) {
   if (!depth) return null;
   return (
     <span
@@ -16,8 +18,8 @@ export default function StackBadge({ depth, className = '' }) {
       data-band={depth.band}
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums whitespace-nowrap ${TONE[depth.band] ?? TONE.deep} ${className}`}
     >
-      {depth.label}
-      <span className="font-medium opacity-80">· {depth.bandLabel}</span>
+      {compact ? depth.short ?? depth.label : depth.label}
+      {!compact && <span className="font-medium opacity-80">· {depth.bandLabel}</span>}
     </span>
   );
 }

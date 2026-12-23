@@ -182,10 +182,11 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
   }
 }
 
-async function soakTrainer({ label, vp, hands }) {
+// players: the Trainer's table-size filter (an automated browser starts on heads-up).
+async function soakTrainer({ label, vp, hands, players = 'hu' }) {
   console.log(`\n== ${label}`);
   const browser = await chromium.launch();
-  const { ctx, page } = await newPage(browser, vp, {}, 1_000_000);
+  const { ctx, page } = await newPage(browser, vp, { trainerPlayers: players, fastMultiway: players === 'multi' }, 1_000_000);
   try {
     await page.locator('button', { hasText: 'Trainer' }).click();
     let played = 0, expected = null, expectedKey = null, lastChange = Date.now(), lastSig = '', prevLine = '(none)';
@@ -207,7 +208,10 @@ async function soakTrainer({ label, vp, hands }) {
       const fold = main.locator('button', { hasText: 'Fold' });
       if (await fold.isEnabled({ timeout: 50 }).catch(() => false)) {
         const ts = await page.evaluate(() => window.__TRAINER_STATE__ ?? null);
-        if (ts) {
+        // A multiway spot runs on its own table: its chips are in __MULTIWAY_STATE__.
+        const mw = ts?.multiway ? await page.evaluate(() => window.__MULTIWAY_STATE__ ?? null) : null;
+        if (mw && mw.total !== mw.start) note(`${label}: multiway chips not conserved (hand ${played}): ${mw.total.toLocaleString()} vs ${mw.start.toLocaleString()}`);
+        if (ts && !ts.multiway) {
           const t = ts.playerChips + ts.oppChips + ts.pot;
           // A situation's stacks are its own: start a new expectation each hand.
           const k = ts.drill ? `drill-${ts.hand}` : 'regular';
@@ -284,6 +288,7 @@ await soakBots({ label: 'bots3-mixed', vp: desktop, bots: 3, stacks: [250_000, 4
 await soakBots({ label: 'bots1-hu', vp: desktop, bots: 1, stacks: [60_000], buyIn: 200_000, hands: 120 });
 await soakBots({ label: 'bots5-real-timing-phone', vp: phone, bots: 5, stacks: [200_000, 80_000, 150_000, 40_000, 300_000], buyIn: 200_000, hands: 12, fast: false, shotAt: ['flop', 'river', 'result'] });
 await soakTrainer({ label: 'trainer-desktop', vp: desktop, hands: 120 });
+await soakTrainer({ label: 'trainer-multiway-desktop', vp: desktop, hands: 40, players: 'multi' });
 await soakTrainer({ label: 'trainer-phone', vp: phone, hands: 10 });
 await soakEvaluator({ label: 'evaluator-phone', vp: phone });
 

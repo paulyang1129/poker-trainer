@@ -10,6 +10,8 @@ import OddsCalculator from './components/odds/OddsCalculator';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
+import CloudSave from './components/profile/CloudSave';
+import CloudChoice from './components/profile/CloudChoice';
 import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
 import { claimPackage, settleClaims } from './engine/chipShop';
 
@@ -494,12 +496,19 @@ export default function App() {
                       </span>
                     </div>
                   </div>
+
+                  {/* Cloud save: sign in so progress follows you between devices */}
+                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
+                  <CloudSave />
                 </div>
               )}
             </div>
           </div>
         </div>
       </header>
+
+      {/* Keep this device's progress or the cloud save's (outside the header: its backdrop-filter traps fixed pop-ups) */}
+      <CloudChoice />
 
       {/* Outside the header: its backdrop blur would trap a fixed-position sheet. */}
       {shopOpen && (
