@@ -181,9 +181,14 @@ function SeatBubble({ seat, line, stamp }) {
         .filter(n => n !== el && n.dataset.placed === 'true' && Number(n.dataset.seat) < seat)
         .map(n => n.getBoundingClientRect());
       const header = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
-      setSpot(placeBubble(anchor.getBoundingClientRect(), el.offsetWidth, el.offsetHeight, {
+      const seatEl = document.querySelector(`[data-testid="friends-seat-${seat}"]`);
+      // Measured as a plain bubble (a banner has its own fixed size).
+      if (el.dataset.side !== 'banner') { el.dataset.w = el.offsetWidth; el.dataset.h = el.offsetHeight; }
+      const next = placeBubble(anchor.getBoundingClientRect(), Number(el.dataset.w), Number(el.dataset.h), {
         vw: window.innerWidth, vh: window.innerHeight, minTop: header, hard: [...rects(HARD), ...others], soft: rects(SOFT),
-      }));
+        seat: seatEl ? seatEl.getBoundingClientRect() : null,
+      });
+      setSpot(next);
     };
     place();
     const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(place); };
@@ -197,19 +202,21 @@ function SeatBubble({ seat, line, stamp }) {
   const tailStyle = !spot ? {} : spot.side === 'top' ? { left: spot.tail - 5, bottom: -5 }
     : spot.side === 'bottom' ? { left: spot.tail - 5, top: -5 }
       : spot.side === 'right' ? { top: spot.tail - 5, left: -5 } : { top: spot.tail - 5, right: -5 };
+  const banner = spot?.side === 'banner';
   const edge = line.quick ? 'rgba(240,165,0,0.6)' : 'rgba(255,255,255,0.22)';
   return (
     <div ref={ref} data-testid="friends-seat-bubble" data-seat={seat} data-placed={spot ? 'true' : 'false'} data-side={spot?.side}
       role="status" className="fixed z-[45] rounded-2xl px-2.5 py-1 text-xs"
       style={{
-        left: spot ? spot.left : -9999, top: spot ? spot.top : -9999, maxWidth: 150, width: 'max-content', pointerEvents: 'none',
+        left: spot ? spot.left : -9999, top: spot ? spot.top : -9999, pointerEvents: 'none',
+        ...(banner ? { width: spot.w, maxHeight: spot.h, overflow: 'hidden' } : { maxWidth: 150, width: 'max-content' }),
         background: 'rgba(250,250,250,0.97)', color: '#111827', border: `1px solid ${edge}`, boxShadow: '0 4px 14px rgba(0,0,0,0.45)',
         visibility: spot ? 'visible' : 'hidden', animation: spot ? 'chat-pop 180ms ease-out both' : 'none',
       }}>
       <span style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere', lineHeight: '16px' }}>
-        {line.text}
+ {banner && <b data-testid="friends-seat-bubble-name">{line.name}: </b>}{line.text}
       </span>
-      <span aria-hidden="true" style={{ position: 'absolute', width: 10, height: 10, transform: 'rotate(45deg)', background: 'rgba(250,250,250,0.97)', ...tailStyle }} />
+      {!banner && <span aria-hidden="true" style={{ position: 'absolute', width: 10, height: 10, transform: 'rotate(45deg)', background: 'rgba(250,250,250,0.97)', ...tailStyle }} />}
     </div>
   );
 }

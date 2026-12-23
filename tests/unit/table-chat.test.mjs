@@ -91,9 +91,17 @@ await test('a seat bubble goes above the avatar when that is clear, and moves of
   // Near the top under the header and at the screen edge it stays on screen.
   const s3 = placeBubble(R(2, 52, 24, 24), 140, 36, screen);
   assert.ok(s3.top >= 54 && s3.left >= 4 && s3.left + 140 <= 371);
-  // Boxed in everywhere: the spot that covers the least.
-  const s4 = placeBubble(av, 100, 24, { ...screen, hard: [R(0, 0, 375, 299), R(0, 331, 375, 336), R(0, 299, 99, 32), R(131, 299, 244, 32)] });
-  assert.ok(s4);
+  // No room by the avatar or the seat: a banner across the top of the table, clear of everything.
+  const s4 = placeBubble(av, 100, 24, { ...screen, seat: R(95, 295, 90, 80), hard: [R(0, 140, 375, 159), R(0, 331, 375, 336), R(0, 299, 99, 32), R(131, 299, 244, 32)] });
+  assert.equal(s4.side, 'banner');
+  assert.equal(s4.hardHit, 0);
+  assert.ok(s4.top >= 54 && s4.top + s4.h <= 140);
+  // Beside the whole seat when beside the avatar is cards.
+  const seatBox = R(100, 300, 90, 70);
+  const s5 = placeBubble(av, 60, 24, { ...screen, seat: seatBox, hard: [R(132, 300, 58, 70), R(60, 250, 140, 48), R(40, 300, 58, 70), R(60, 334, 140, 60)] });
+  assert.equal(s5.hardHit, 0);
+  assert.equal(s5.side, 'right');
+  assert.equal(s5.left, 198);
 });
 
 // ── Through the host ─────────────────────────────────────────────────────────
