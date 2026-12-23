@@ -3,8 +3,8 @@
 //   frame — a ring around your avatar (profile and every table)
 //   title — a line under your name (profile, and on your card at a Friends table)
 //   table — something that sits on the felt beside your seat (a drink, a card guard)
-//   cards — a card design: the back and face of your own two cards at every table
-//           (others see your backs at a Friends table, your faces at showdown)
+//   cards — a card design: the backs and faces of every card you see, at every
+//           table (how cards look on your own screen; others see their own pick)
 // Chips only: nothing here costs real money. Buying is for good (no refunds),
 // and a bought item is yours to put on and take off as often as you like.
 // Pure data and helpers: no React or browser APIs. How each item looks is

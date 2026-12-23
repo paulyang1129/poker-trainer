@@ -26,6 +26,14 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  // The page behind doesn't scroll while the shop is open, so a swipe on the
+  // sheet never moves the page instead (and the sheet with it on a phone).
+  useEffect(() => {
+    const html = document.documentElement;
+    const before = html.style.overflow;
+    html.style.overflow = 'hidden';
+    return () => { html.style.overflow = before; };
+  }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -55,25 +63,29 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
 
   return (
     <div data-testid="chip-shop" role="dialog" aria-modal="true" aria-label="Shop"
-      className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center px-3 pb-3 sm:pb-0"
+      className="shop-overlay fixed inset-0 z-[300] flex items-end sm:items-center justify-center px-3 pb-3 sm:pb-0"
       style={{ background: 'rgba(0,0,0,0.6)' }} onClick={onClose}>
-      <div className="w-full max-w-sm rounded-2xl border p-4 space-y-4 max-h-[90vh] overflow-y-auto"
+      {/* The sheet fits the part of the screen you can see (index.css .shop-sheet:
+          100dvh, so a phone browser's address bar never hides its top), and only
+          the part under the header scrolls, so Done is always on screen. */}
+      <div className="shop-sheet w-full max-w-sm rounded-2xl border flex flex-col"
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)' }}
         onClick={e => e.stopPropagation()}>
 
-        <div className="flex items-start justify-between gap-3">
+        <div data-testid="chip-shop-header" className="flex items-start justify-between gap-3 shrink-0 px-4 pt-4 pb-3"
+          style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
           <div>
             <p className="text-sm font-bold text-white">Shop</p>
             <p className="text-xs text-gray-400 mt-0.5">Play chips only. Bank: <span data-testid="chip-shop-bank" className="text-white font-bold tabular-nums">{bank.toLocaleString()}</span></p>
           </div>
           <button data-testid="chip-shop-close" onClick={onClose} aria-label="Close chip shop"
-            className="rounded-lg px-2.5 py-1 text-xs font-bold border"
-            style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}>
+            className="rounded-lg px-3 text-xs font-bold border shrink-0"
+            style={{ minHeight: 36, color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}>
             Done
           </button>
         </div>
 
-
+        <div data-testid="chip-shop-body" className="shop-sheet-body flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 space-y-4">
         {items && (
           <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full" style={{ background: '#0b0b0e', border: '1px solid #222228' }} role="tablist" aria-label="Shop sections">
             {[['items', 'Items'], ['chips', 'Free chips']].map(([id, label]) => (
@@ -162,6 +174,7 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
           )}
         </div>
         </>}
+        </div>
       </div>
     </div>
   );
