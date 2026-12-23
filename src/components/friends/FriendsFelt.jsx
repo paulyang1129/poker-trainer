@@ -15,7 +15,7 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
 import { botLook } from '../../ui/botLook';
-import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE } from '../../ui/seatLayout';
+import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD } from '../../ui/seatLayout';
 import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
@@ -109,7 +109,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
   const layout = useMemo(() => fitSeatLayout({
     containerW: room.width, botCount: n - 1, tableHs: desk ? DESK_FELT_HS : FRIEND_FELT_HS, availH: room.availH,
     heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
-    ...(desk ? { maxTableW: DESK_TABLE_MAX_W, minShare: DESK_MIN_SHARE } : {}),
+    ...(desk ? { maxTableW: DESK_TABLE_MAX_W, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD } : {}),
   }), [room, side, desk, n]);
   const boardSize = boardCardSize(layout.tableH);
   const spots = feltSpots(layout.tableH, BOARD_CARD_H[boardSize]);

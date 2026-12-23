@@ -44,6 +44,9 @@ export const TABLE_MAX_W    = 520;
 export const DESK_TABLE_MAX_W = 1200;
 export const DESK_TABLE_HS    = [460, 430, 400, 370, 340, 310, 280, 250, 220];
 export const DESK_MIN_SHARE   = 0.6;
+// Seats stacked down a side of a wide, flat table need room between them for the
+// line under a seat (FOLD, Call 1,000) that the seat sizes don't count.
+export const DESK_SEAT_PAD    = 16;
 export const SEAT_GAP       = 6;   // clear space between a seat and the rail
 export const EDGE_PAD       = 4;   // keep seats this far inside the container edges
 export const CHIP_RADIUS    = 0.72; // chip distance along the ray, as a share of the table's half-size
@@ -123,7 +126,9 @@ function variantsFor(botCount, scheme, spread = 1) {
 // heroHalfW: half the width of the player's own seat under the table (0 when the
 // player's seat is somewhere else). Seats that would run into it push it down
 // (`below`); seats beside it may hang down next to it (`sideBelow`).
-export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 'top', variants = null, gap = null, heroHalfW = HERO_HALF_W, spread = 1 }) {
+// seatPad: clear space kept between two seats (a computer screen keeps more, for
+// a seat's action line, e.g. FOLD under a folded seat).
+export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 'top', variants = null, gap = null, heroHalfW = HERO_HALF_W, spread = 1, seatPad = 2 }) {
   const vs = variants ?? variantsFor(botCount, variant, spread);
   const placed = vs.map((v, i) => placeSeat(seatAngleDeg(i, botCount, spread), tableW, tableH, SEAT_SIZES[v], gap ?? SEAT_GAPS[v]));
   let halfSpan = tableW / 2, above = 0, below = 0, sideBelow = 0, overlaps = false;
@@ -136,7 +141,7 @@ export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 't
     // player's own seat, which is centred under the table.
     if (heroHalfW > 0 && Math.abs(s.cx) - s.hw < heroHalfW) below = Math.max(below, down);
     else sideBelow = Math.max(sideBelow, down);
-    for (let j = 0; j < i; j++) if (boxesOverlap(s, placed[j].seat)) overlaps = true;
+    for (let j = 0; j < i; j++) if (boxesOverlap(s, placed[j].seat, seatPad)) overlaps = true;
   });
   return {
     tableW, tableH, variant: vs[0] ?? variant, variants: vs, placed, halfSpan, spread,
@@ -163,13 +168,14 @@ function heightOf(l, heroH, heroGap = HERO_GAP) {
 //   availH:    height the table area may take, the player's own seat included
 //   heroH:     height of the player's own seat under the table (0: it isn't there)
 //   heroHalfW: half its width (0: it isn't under the table)
+//   seatPad:   clear space kept between two seats (DESK_SEAT_PAD on a computer screen)
 //   minShare:  a computer screen's wish for a big table: a layout whose table is
 //              narrower than this share of the widest allowed is kept only as a
 //              fallback while the shorter seat styles are tried for a wider one
 //              (eight seats in the tall style only fit round a narrow table)
 export function fitSeatLayout({
   containerW, botCount, tableH = TABLE_H, tableHs = null,
-  availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W, minShare = 0,
+  availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W, minShare = 0, seatPad = 2,
 }) {
   const heights = tableHs ?? [tableH];
   const maxW = Math.min(maxTableW, Math.floor(containerW));
@@ -184,7 +190,7 @@ export function fitSeatLayout({
       const variants = variantsFor(botCount, scheme, spread);
       for (const h of heights) {
         for (let w = maxW; w >= TABLE_MIN_W; w -= step) {
-          const l = seatLayoutFor({ tableW: w, tableH: h, botCount, variants, heroHalfW, spread });
+          const l = seatLayoutFor({ tableW: w, tableH: h, botCount, variants, heroHalfW, spread, seatPad });
           if (l.overlaps || l.halfSpan > limit) continue;
           const total = heightOf(l, heroH);
           const tucked = heightOf(l, heroH, HERO_TUCK);
