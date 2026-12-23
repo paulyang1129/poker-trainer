@@ -59,7 +59,7 @@ async function waitForNextHand(page, timeout = 20_000) {
   await page.waitForFunction(
     () => {
       const s = window.__POKER_STATE__;
-      return s && s.phase !== 'result' && s.phase !== 'setup' && s.phase !== 'gameover';
+      return s && s.phase !== 'result' && s.phase !== 'setup' && s.phase !== 'gameover' && s.phase !== 'busted';
     },
     null,
     { timeout }
@@ -116,7 +116,7 @@ test('BC-01 · HU postflop: when player is BB, tableBet is 0 at flop start', asy
     await foldBtn.click();
     await waitForHandResult(page, ts, 20_000);
     const state = await page.evaluate(() => window.__POKER_STATE__);
-    if (state?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(state?.phase)) break;
     if (state?.phase === 'result') await waitForNextHand(page);
   }
 
@@ -206,7 +206,7 @@ test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not
     }
 
     const state = await page.evaluate(() => window.__POKER_STATE__);
-    if (!state || state.phase === 'gameover') break;
+    if (!state || ['gameover', 'busted'].includes(state.phase)) break;
     if (state.phase !== 'preflop') {
       // Already past preflop; fold on current street to finish the hand.
       const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
@@ -242,7 +242,7 @@ test('BD-01 · HU preflop: bot open frequency is near BTN open range (~50%), not
     }
 
     const s2 = await page.evaluate(() => window.__POKER_STATE__);
-    if (s2?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(s2?.phase)) break;
     if (s2?.phase === 'result') {
       await waitForNextHand(page, 5_000).catch(() => {});
     }

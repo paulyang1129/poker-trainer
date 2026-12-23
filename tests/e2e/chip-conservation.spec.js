@@ -124,7 +124,7 @@ test('CC-01 · bots fold every hand: chip conservation across 20 hands', async (
     }
 
     const state = await gs(page);
-    if (state?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(state?.phase)) break;
     if (state?.phase === 'result') {
       await waitForNextHand(page, 'result', 15_000);
     }
@@ -168,7 +168,7 @@ test('CC-02 · bots call, player calls: chip conservation across 10 hands', asyn
       try {
         await waitForMyTurn(page, 12_000);
         const cur = await gs(page);
-        if (!cur || cur.phase === 'gameover') break;
+        if (!cur || ['gameover', 'busted'].includes(cur.phase)) break;
 
         const callBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Call|Check/ }).first();
         if (await callBtn.isEnabled()) await callBtn.click();
@@ -189,7 +189,7 @@ test('CC-02 · bots call, player calls: chip conservation across 10 hands', asyn
     }
 
     const state = await gs(page);
-    if (state?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(state?.phase)) break;
     if (state?.phase === 'result') await waitForNextHand(page, 'result', 15_000).catch(() => {});
   }
 
@@ -224,7 +224,7 @@ test('CC-03 · player folds every hand: chip conservation across 10 hands', asyn
     try {
       await waitForMyTurn(page, 8_000);
       const state = await gs(page);
-      if (state?.phase === 'gameover') break;
+      if (['gameover', 'busted'].includes(state?.phase)) break;
 
       const ts      = Date.now();
       const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
@@ -238,7 +238,7 @@ test('CC-03 · player folds every hand: chip conservation across 10 hands', asyn
     }
 
     const state = await gs(page);
-    if (state?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(state?.phase)) break;
     if (state?.phase === 'result') {
       await waitForNextHand(page, 'result', 15_000);
     }
@@ -276,7 +276,7 @@ test('CC-04 · player all-in every hand: chip conservation across 5 hands', asyn
     try {
       await waitForMyTurn(page, 8_000);
       const state = await gs(page);
-      if (state?.phase === 'gameover') break;
+      if (['gameover', 'busted'].includes(state?.phase)) break;
       if (state?.playerChips <= 0) break;
 
       const ts      = Date.now();
@@ -297,7 +297,7 @@ test('CC-04 · player all-in every hand: chip conservation across 5 hands', asyn
     }
 
     const state = await gs(page);
-    if (state?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(state?.phase)) break;
     if (state?.phase === 'result') {
       await waitForNextHand(page, 'result', 15_000);
     }

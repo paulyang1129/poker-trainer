@@ -105,13 +105,13 @@ test('CC-05 · 5-bot natural play: chip conservation across 5 hands', async ({ p
       try {
         await waitForMyTurn(page, 8_000);
         const cur = await gs(page);
-        if (!cur || cur.phase === 'gameover') break;
+        if (!cur || ['gameover', 'busted'].includes(cur.phase)) break;
 
         const callBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Call|Check/ }).first();
         if (await callBtn.isEnabled()) await callBtn.click();
       } catch {
         const cur = await gs(page);
-        if (!cur || cur.phase === 'gameover') break;
+        if (!cur || ['gameover', 'busted'].includes(cur.phase)) break;
       }
 
       snap = await page.evaluate((ts) => {
@@ -128,7 +128,7 @@ test('CC-05 · 5-bot natural play: chip conservation across 5 hands', async ({ p
     }
 
     const state = await gs(page);
-    if (state?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(state?.phase)) break;
     if (state?.phase === 'result') await waitForNextHand(page, 'result', 8_000).catch(() => {});
   }
 

@@ -204,8 +204,8 @@ test('FP-05 · many folded hands keep every chip', async ({ page }) => {
     expect(tableTotal(after), `hand ${i}: every chip is kept`).toBe(total);
     expect(after.playerChips, `hand ${i}: a folded player wins nothing`).toBe(before.playerChips);
     if (live >= 2) playedOut++;
-    await page.waitForFunction(() => ['preflop', 'gameover'].includes(window.__POKER_STATE__?.phase) && !window.__POKER_STATE__?.watching, null, { timeout: 10_000 });
-    if ((await gs(page)).phase === 'gameover') break;
+    await page.waitForFunction(() => ['preflop', 'gameover', 'busted'].includes(window.__POKER_STATE__?.phase) && !window.__POKER_STATE__?.watching, null, { timeout: 10_000 });
+    if (['gameover', 'busted'].includes((await gs(page)).phase)) break;
   }
   expect(playedOut, 'some hands were played out after the fold').toBeGreaterThan(5);
 });

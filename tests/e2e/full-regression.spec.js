@@ -198,7 +198,7 @@ test('03 · split pot: chips divided correctly, none lost', async ({ page }) => 
     try {
       await waitForMyTurn(page, 8_000);
       const st = await gs(page);
-      if (!st || st.phase === 'result' || st.phase === 'gameover') break;
+      if (!st || st.phase === 'result' || ['gameover', 'busted'].includes(st.phase)) break;
       await doCall(page);
     } catch { break; }
     const snap = await page.evaluate((ts) => {
@@ -424,39 +424,44 @@ test('09 · player busts and rebuys: state resets cleanly', async ({ page }) => 
   // Go all-in repeatedly until gameover
   for (let h = 0; h < 10; h++) {
     const st = await gs(page);
-    if (!st || st.phase === 'gameover') break;
+    if (!st || ['gameover', 'busted'].includes(st.phase)) break;
     await waitForMyTurn(page).catch(() => {});
     const stNow = await gs(page);
-    if (!stNow || stNow.phase === 'gameover') break;
+    if (!stNow || ['gameover', 'busted'].includes(stNow.phase)) break;
     await doAllIn(page).catch(async () => {
       // All In button might not be rendered — fall back to folding
       await doFold(page).catch(() => {});
     });
     await waitFor(page, () => {
       const s = window.__POKER_STATE__;
-      return s?.phase === 'preflop' || s?.phase === 'gameover';
+      return s?.phase === 'preflop' || ['gameover', 'busted'].includes(s?.phase);
     }, 15_000).catch(() => {});
   }
 
-  // GameOver screen
-  await expect(page.locator('button', { hasText: /Play Again/i })).toBeVisible({ timeout: 8_000 });
+  // Busted: the buy-back dialog (the 100,000 bank is all at the table, so it
+  // can't cover a buy-in and offers free chips or leaving). If the player won
+  // every all-in instead, the bot is out and the table is cleared.
   const stBust = await gs(page);
 
   console.log(`\n09 · Bust and rebuy`);
-  console.log(`  EXPECTED: gameover phase, then clean reset after Play Again`);
+  console.log(`  EXPECTED: busted (buy-back dialog) or gameover, then clean reset after leaving`);
   console.log(`  ACTUAL:   phase=${stBust?.phase}  playerChips=${stBust?.playerChips}`);
 
-  expect(stBust?.phase, 'must show gameover').toBe('gameover');
-
-  // Click Play Again → returns to setup
-  await page.locator('button', { hasText: /Play Again/i }).click();
+  expect(['busted', 'gameover'], 'must bust or clear the table').toContain(stBust?.phase);
+  if (stBust.phase === 'busted') {
+    await expect(page.getByTestId('buyback-dialog')).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByTestId('buyback-get-chips')).toBeVisible();
+    await page.getByTestId('buyback-leave').click();
+  } else {
+    await page.locator('button', { hasText: /Play Again/i }).click();
+  }
   await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 5_000 });
   const stSetup = await gs(page);
 
-  console.log(`  After Play Again: phase=${stSetup?.phase}  bots=${stSetup?.bots?.length}`);
+  console.log(`  After leaving: phase=${stSetup?.phase}  bots=${stSetup?.bots?.length}`);
   console.log(`  ${stSetup?.phase === 'setup' ? 'PASS ✓' : 'FAIL ✗'}`);
 
-  expect(stSetup?.phase, 'must return to setup after Play Again').toBe('setup');
+  expect(stSetup?.phase, 'must return to setup after leaving').toBe('setup');
   expect(stSetup?.bots?.length, 'bots must be cleared in setup').toBe(0);
   expect(stSetup?.result, 'result must be cleared').toBeNull();
 });
