@@ -3,9 +3,9 @@
 // (positions and sizes in big blinds), then what you face now.
 // Built by engine/spotHistory.js from the same script that set up the table.
 //
-// On short screens (index.css) the box stays folded away and a small pill beside
-// the stack badge (SpotHistoryToggle) opens it, so the table and buttons still fit
-// without the box taking a line; `alwaysOpen` (the review) keeps it shown.
+// On short screens (index.css) a small pill beside the stack badge
+// (SpotHistoryToggle) folds the box away and opens it again; each spot starts with
+// it open. `alwaysOpen` (the review) keeps it shown.
 
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const RED = { h: true, d: true };
@@ -19,7 +19,7 @@ function MiniCard({ card }) {
   );
 }
 
-// The pill that opens the folded box on short screens (hidden on tall ones).
+// The pill that folds and opens the box on short screens (hidden on tall ones).
 export function SpotHistoryToggle({ log, open, onToggle }) {
   if (!log?.midHand) return null;
   return (
