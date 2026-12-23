@@ -3,7 +3,7 @@
 // this street, folded / all in / to act). Card
 // slots are buttons: tap an empty one to pick it, a filled one to change it.
 import Card from '../../shared/Card';
-import { BOARD_COUNT, fmtBB, postflopOrder } from '../../../engine/spotBuilder.js';
+import { BOARD_COUNT, postflopOrder } from '../../../engine/spotBuilder.js';
 
 const STREET_WORD = { preflop: 'Before the flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const BOARD_LABEL = ['Flop card 1', 'Flop card 2', 'Flop card 3', 'Turn', 'River'];
@@ -25,7 +25,7 @@ export function PickSlot({ card, active, onClick, label, size = 'md', testId, di
   );
 }
 
-export default function SpotTable({ setup, spot, slot, onSlot }) {
+export default function SpotTable({ setup, spot, slot, onSlot, money }) {
   const shown = BOARD_COUNT[spot.street];
   // Seats in the order they act after the flop (small blind round to the button).
   const order = postflopOrder(setup.players);
@@ -45,7 +45,7 @@ export default function SpotTable({ setup, spot, slot, onSlot }) {
             {spot.done ? 'Hand over' : STREET_WORD[spot.street]}
           </span>
           <span data-testid="spot-pot" className="rounded-full bg-black/35 px-2.5 py-0.5 font-bold text-white tabular-nums">
-            Pot {fmtBB(spot.pot)} BB
+            Pot {money.text(spot.pot)}
           </span>
         </div>
 
@@ -78,11 +78,11 @@ export default function SpotTable({ setup, spot, slot, onSlot }) {
                 <div className="flex items-center justify-between gap-1">
                   <span className={`font-extrabold ${hero ? 'text-amber-300' : 'text-white'}`}>{pos}{hero ? ' · You' : ''}</span>
                   {p.streetBet > 0 && !p.folded && (
-                    <span className="rounded-full bg-amber-500/90 text-black px-1.5 font-bold tabular-nums">{fmtBB(p.streetBet)}</span>
+                    <span className="rounded-full bg-amber-500/90 text-black px-1.5 font-bold tabular-nums">{money.fmt(p.streetBet)}</span>
                   )}
                 </div>
                 <div className="text-gray-300 tabular-nums">
-                  {p.folded ? 'Folded' : p.allIn ? 'All in' : `${fmtBB(p.stack)} BB`}
+                  {p.folded ? 'Folded' : p.allIn ? 'All in' : money.text(p.stack)}
                   {toAct && <span className="text-yellow-300 font-semibold"> · to act</span>}
                 </div>
               </div>

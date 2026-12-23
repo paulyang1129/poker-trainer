@@ -12,7 +12,7 @@
  * Trainer (DOM only): stacks + bets + pot stay at the starting total, and the game
  *   never stalls. The Trainer deals practice situations only; each has its own
  *   stacks, so its total is checked within the hand.
- * Evaluator: opens and is clicked through.
+ * Review (the old Evaluator): opens and is clicked through.
  * Every console error and uncaught page error is collected.
  *
  * Prints a summary, a few screenshots as "@@IMG name part/total base64" lines,
@@ -266,7 +266,7 @@ async function soakEvaluator({ label, vp }) {
   const browser = await chromium.launch();
   const { ctx, page } = await newPage(browser, vp, {}, 1_000_000);
   try {
-    await page.locator('button', { hasText: 'Evaluator' }).click();
+    await page.locator('button').filter({ hasText: /^\s*Review\s*$/ }).first().click();
     await page.waitForTimeout(500);
     await shot(page, `${label}-open`);
     // Click the first few clickable things inside main, to exercise the card picker.
