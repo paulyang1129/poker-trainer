@@ -1,12 +1,14 @@
-// The chip shop sheet behind the header's + Chips button: three free
-// play-money packages that come back after a wait, and a box for a
-// chip code. Nothing here costs money. Rules live in engine/chipShop.js, the
+// The shop sheet behind the header's + Chips button and the profile's Shop
+// button, in two parts: Items (frames, titles and table items bought with
+// chips, ItemShop.jsx) and Free chips (three free play-money packages that
+// come back after a wait, and a box for a chip code). Nothing here costs money. Rules live in engine/chipShop.js, the
 // code check in platform/chipCode.js; this file only draws them.
 import { useEffect, useState } from 'react';
 import {
   CHIP_PACKAGES, MAX_CODE_GRANT, nextClaimAt, fmtWait, shortAmount,
 } from '../../engine/chipShop';
 import { checkChipCode } from '../../platform/chipCode';
+import ItemShop from './ItemShop';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 13);
 
@@ -17,7 +19,8 @@ function ChipDot({ chip }) {
   );
 }
 
-export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose }) {
+export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, view: startView = 'chips', items = null }) {
+  const [view, setView] = useState(startView);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -51,7 +54,7 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose }
   };
 
   return (
-    <div data-testid="chip-shop" role="dialog" aria-modal="true" aria-label="Chip shop"
+    <div data-testid="chip-shop" role="dialog" aria-modal="true" aria-label="Shop"
       className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center px-3 pb-3 sm:pb-0"
       style={{ background: 'rgba(0,0,0,0.6)' }} onClick={onClose}>
       <div className="w-full max-w-sm rounded-2xl border p-4 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -60,8 +63,8 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose }
 
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-bold text-white">Chip shop</p>
-            <p className="text-xs text-gray-400 mt-0.5">Free play chips. Bank: <span data-testid="chip-shop-bank" className="text-white font-bold tabular-nums">{bank.toLocaleString()}</span></p>
+            <p className="text-sm font-bold text-white">Shop</p>
+            <p className="text-xs text-gray-400 mt-0.5">Play chips only. Bank: <span data-testid="chip-shop-bank" className="text-white font-bold tabular-nums">{bank.toLocaleString()}</span></p>
           </div>
           <button data-testid="chip-shop-close" onClick={onClose} aria-label="Close chip shop"
             className="rounded-lg px-2.5 py-1 text-xs font-bold border"
@@ -71,6 +74,21 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose }
         </div>
 
 
+        {items && (
+          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full" style={{ background: '#0b0b0e', border: '1px solid #222228' }} role="tablist" aria-label="Shop sections">
+            {[['items', 'Items'], ['chips', 'Free chips']].map(([id, label]) => (
+              <button key={id} data-testid={`shop-tab-${id}`} role="tab" aria-selected={view === id} onClick={() => setView(id)}
+                className="rounded-full py-1.5 text-xs font-bold"
+                style={view === id ? { background: '#e03030', color: '#fff' } : { color: '#9ca3af' }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {items && view === 'items' && <ItemShop bank={bank} {...items} />}
+
+        {(!items || view === 'chips') && <>
         <div className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Packages</p>
           {CHIP_PACKAGES.map(pkg => {
@@ -143,6 +161,7 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose }
             </div>
           )}
         </div>
+        </>}
       </div>
     </div>
   );

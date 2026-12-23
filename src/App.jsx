@@ -12,8 +12,11 @@ import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
-import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims } from './platform/storage';
+import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims, loadItems, saveItems } from './platform/storage';
 import { claimPackage, settleClaims } from './engine/chipShop';
+import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
+import { spendableChips } from './platform/tableChips';
+import { TitleTag } from './components/shared/Cosmetics';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -198,6 +201,15 @@ export default function App() {
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
+  // Items from the item shop: what you own and wear. playerLook goes to every
+  // table so your seat shows your frame and table item.
+  const [items, setItems] = useState(() => loadItems());
+  const playerLook = useMemo(() => lookOf(items), [items]);
+  useEffect(() => {
+    const handler = (e) => setItems(e.detail ?? loadItems());
+    window.addEventListener('poker-items-changed', handler);
+    return () => window.removeEventListener('poker-items-changed', handler);
+  }, []);
 
   useEffect(() => {
     const handler = (e) => setHeaderChips(e.detail?.player ?? loadBotChips().player);
@@ -262,7 +274,7 @@ export default function App() {
 
   // + Chips opens the chip shop (free play-money packages and chip codes).
   // Every change reads the saved bank first, so chips won at an open table count.
-  const [shopOpen, setShopOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false); // false | 'chips' | 'items'
   // Saved claims, with any made while the clock ran ahead counted as made now.
   const loadClaims = () => {
     const saved = loadShopClaims();
@@ -278,8 +290,25 @@ export default function App() {
   const handleAddChips = () => {
     setHeaderChips(loadBotChips().player);
     setShopClaims(loadClaims());
-    setShopOpen(true);
+    setShopOpen('chips');
   };
+  const handleOpenItems = () => {
+    setHeaderChips(loadBotChips().player);
+    setItems(loadItems());
+    setProfileOpen(false);
+    setShopOpen('items');
+  };
+  // Buy with chips: from the saved bank, and only the part not sitting at a
+  // Bots table (platform/tableChips.js). The table hears of the new bank as a
+  // 'shop' change and takes the price off its reserve.
+  const handleBuyItem = (id) => {
+    const bank = loadBotChips().player;
+    const done = buyItem(bank, spendableChips(bank), loadItems(), id);
+    if (done.error) { setHeaderChips(bank); setItems(loadItems()); return; }
+    setBank(done.bank);
+    setItems(saveItems(done.collection));
+  };
+  const handleEquipItem = (kind, id) => setItems(saveItems(equipItem(loadItems(), kind, id)));
   const handleClaimPackage = (pkg) => {
     const claims = loadClaims();
     const done = claimPackage(loadBotChips().player, pkg, claims, Date.now());
@@ -427,7 +456,7 @@ export default function App() {
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}
               >
-                <SeatAvatar avatarId={playerAvatar} size={28} />
+                <SeatAvatar avatarId={playerAvatar} size={28} look={playerLook} showTable={false} />
               </button>
 
               {profileOpen && (
@@ -442,11 +471,16 @@ export default function App() {
                   {/* Profile header */}
                   <div style={{ padding: '16px 16px 12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                      <SeatAvatar avatarId={playerAvatar} size={56} />
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, color: '#fff', fontSize: 15, marginBottom: 6 }}>
+                      <div style={{ paddingLeft: playerLook.table ? 18 : 0 }}>
+                        <SeatAvatar avatarId={playerAvatar} size={56} look={playerLook} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, color: '#fff', fontSize: 15, marginBottom: titleOf(playerLook) ? 2 : 6 }}>
                           {playerName || 'Guest'}
                         </div>
+                        {titleOf(playerLook) && (
+                          <div style={{ marginBottom: 6 }}><TitleTag title={titleOf(playerLook)} testId="profile-title" /></div>
+                        )}
                         <input
                           type="text"
                           value={playerName}
@@ -462,6 +496,19 @@ export default function App() {
                         />
                       </div>
                     </div>
+                  </div>
+
+                  {/* Item shop: frames, titles and table items for chips */}
+                  <div style={{ padding: '0 16px 12px' }}>
+                    <button data-testid="open-item-shop" onClick={handleOpenItems}
+                      style={{
+                        width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                        background: 'rgba(224,48,48,0.12)', border: '1px solid rgba(224,48,48,0.45)', borderRadius: 10,
+                        padding: '8px 12px', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+                      }}>
+                      <span>Shop: frames, titles, table items</span>
+                      <span style={{ color: '#fca5a5' }}>{items.owned.length ? `${items.owned.length} owned ›` : '›'}</span>
+                    </button>
                   </div>
 
                   {/* Avatar picker */}
@@ -531,6 +578,11 @@ export default function App() {
           onClaim={handleClaimPackage}
           onCodeGrant={handleCodeGrant}
           onClose={() => setShopOpen(false)}
+          view={shopOpen}
+          items={{
+            collection: items, look: playerLook, spendable: spendableChips(headerChips),
+            avatarId: playerAvatar, playerName, onBuy: handleBuyItem, onEquip: handleEquipItem,
+          }}
         />
       )}
 
@@ -543,17 +595,17 @@ export default function App() {
         )}
         {visited.trainer && (
           <div data-mode="trainer" hidden={tab !== 'trainer'} className="space-y-4">
-            <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerName={playerName} onHandActiveChange={setLiveTrainer} />
+            <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerLook={playerLook} playerName={playerName} onHandActiveChange={setLiveTrainer} />
           </div>
         )}
         {visited.bots && (
           <div data-mode="bots" hidden={tab !== 'bots'} className="space-y-4">
-            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} />
+            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} />
           </div>
         )}
         {visited.friends && (
           <div data-mode="friends" hidden={tab !== 'friends'} className="space-y-4">
-            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} onHandActiveChange={setLiveFriends} />
+            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} playerLook={playerLook} onHandActiveChange={setLiveFriends} />
           </div>
         )}
       </main>

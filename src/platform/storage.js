@@ -3,6 +3,7 @@
 // can swap this one file for Capacitor Preferences without touching the screens.
 import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
 import { SYNCED_KEYS } from '../engine/cloudSave.js';
+import { normalizeCollection } from '../engine/cosmetics.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -163,6 +164,24 @@ export function loadShopClaims() {
 
 export function saveShopClaims(claims) {
   try { setSaved(SHOP_KEY, JSON.stringify({ claims })); } catch {}
+}
+
+// ── Item shop: the items you bought and the ones you wear ────────────────────
+// Rules in engine/cosmetics.js. Every change tells the screens
+// ('poker-items-changed'), so a table shows a new frame straight away.
+const ITEMS_KEY = 'poker-trainer-items';
+
+export function loadItems() {
+  try { return normalizeCollection(JSON.parse(localStorage.getItem(ITEMS_KEY))); } catch { return normalizeCollection(null); }
+}
+
+export function saveItems(collection) {
+  const clean = normalizeCollection(collection);
+  try {
+    setSaved(ITEMS_KEY, JSON.stringify(clean));
+    window.dispatchEvent(new CustomEvent('poker-items-changed', { detail: clean }));
+  } catch {}
+  return clean;
 }
 
 // ── Hand history (Bot Practice) ──────────────────────────────────────────────

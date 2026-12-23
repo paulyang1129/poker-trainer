@@ -9,6 +9,7 @@
 // later ones by the usual decision grading. When the hand is over every card
 // turns face up for a moment, then onFinished({ table, decisions }) hands the
 // result to the Trainer for the review.
+import { cleanLook } from '../../engine/cosmetics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import FriendsFelt from '../friends/FriendsFelt';
 import ActionButtons from '../shared/ActionButtons';
@@ -31,11 +32,11 @@ const BOT_MS_FOLDED = [220, 380];
 const RUNOUT_MS = 1200;
 const HOLD_MS = 2600;
 
-export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', onFinished }) {
+export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playerLook = null, onFinished }) {
   const heroSeat = deal.heroSeat;
   const [table, setTable] = useState(() => {
     // Your seat shows your avatar and your position ("BTN (you)").
-    const t = { ...deal.table, seats: deal.table.seats.map((s, i) => (i === heroSeat ? { ...s, name: deal.seats[i].pos, avatar: playerAvatar } : s)) };
+    const t = { ...deal.table, seats: deal.table.seats.map((s, i) => (i === heroSeat ? { ...s, name: deal.seats[i].pos, avatar: playerAvatar, look: cleanLook(playerLook) } : s)) };
     return t;
   });
   const [stamp, setStamp] = useState(0);

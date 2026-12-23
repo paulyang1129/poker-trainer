@@ -83,7 +83,7 @@ function toOppAct(a, checkAmount = 0) {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange }, ref) {
+function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', onHandActiveChange }, ref) {
   const [phase, setPhase]           = useState('idle');
   const side = useSideLayout(); // phone held sideways: buttons beside the table
   // Computer screens: the story beside the table, and a bigger table.
@@ -1019,7 +1019,7 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
 
   if (phase === 'multiway' && drill?.multiway) {
     return (
-      <MultiwaySpot key={handIdRef.current} deal={drill} banner={banner} playerAvatar={playerAvatar} onFinished={finishMultiway} />
+      <MultiwaySpot key={handIdRef.current} deal={drill} banner={banner} playerAvatar={playerAvatar} playerLook={playerLook} onFinished={finishMultiway} />
     );
   }
 
@@ -1138,7 +1138,8 @@ function DealMeIn({ playerAvatar = 'fox', playerName = '', onHandActiveChange },
       {/* Player seat */}
       <PlayerSeat
         variant="hero"
-        avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} />}
+        avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} look={playerLook} />}
+        cardDesign={playerLook?.cards}
         cards={game.holeCards}
         faceDown={false}
         dealKey={dealKey}
