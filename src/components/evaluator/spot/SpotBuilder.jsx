@@ -138,7 +138,9 @@ export default function SpotBuilder() {
   const boardMissing = !spot.done && setup.board.slice(0, BOARD_COUNT[spot.street]).some(c => !c);
 
   return (
-    <div className="space-y-3" data-testid="spot-builder">
+    // On a computer: the table set-up on the left, the action and the advice beside it.
+    <div className="space-y-3 desk-cols" data-testid="spot-builder">
+      <div className="space-y-3">
       <p className="text-xs text-gray-400 leading-snug px-1">
         Set the table, your cards and what everyone did, then see the right move for your decision.
       </p>
@@ -147,7 +149,9 @@ export default function SpotBuilder() {
       {note && <p data-testid="spot-note" className="text-[11px] text-amber-300 px-1">{note}</p>}
 
       <SpotTable setup={setup} spot={spot} slot={slot} onSlot={openSlot} />
+      </div>
 
+      <div className="space-y-3">
       {/* The action so far */}
       <section data-testid="spot-log" className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -253,6 +257,7 @@ export default function SpotBuilder() {
           <CardPicker usedCards={used} onCardSelect={pickCard} activeSlot={slot} prompt={`Pick ${slotWord}`} />
         </div>
       )}
+      </div>
     </div>
   );
 }
