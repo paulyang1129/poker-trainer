@@ -62,7 +62,7 @@ async function reachPostflopBotWindow(page, timeout = 20_000) {
   while (Date.now() < end) {
     const s = await gs(page);
     if (s?.botActing && ['flop','turn','river'].includes(s.phase) && await strip.isVisible()) return s;
-    if (s && !s.botActing && s.result === null && !['setup','gameover','result'].includes(s.phase)) {
+    if (s && !s.botActing && s.result === null && !['setup','gameover','busted','result'].includes(s.phase)) {
       const fold = main.locator('button', { hasText: 'Fold' });
       if (await fold.isEnabled().catch(() => false)) {
         const label = s.toCall > 0 ? 'Call' : 'Check';
@@ -100,7 +100,7 @@ async function waitForNextHand(page, timeout = 20_000) {
   await waitForResult(page, timeout);
   await waitFor(page, () => {
     const s = window.__POKER_STATE__;
-    return s && s.result === null && !['setup','gameover','result'].includes(s.phase);
+    return s && s.result === null && !['setup','gameover','busted','result'].includes(s.phase);
   }, timeout);
 }
 
@@ -244,14 +244,14 @@ test('PA-02 · pre-select Check: executes when toCall=0, cancelled when toCall>0
     expect(checkOk,    `iter ${i + 1}: outcome must match phase`).toBe(true);
 
     // Fold to end the hand if still in play
-    if (stAfter.result === null && !['setup','gameover','result'].includes(stAfter.phase)) {
+    if (stAfter.result === null && !['setup','gameover','busted','result'].includes(stAfter.phase)) {
       await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' })
         .click().catch(() => {});
     }
     if (i < ITERS - 1) await waitForNextHand(page, 12_000).catch(async () => {
       await waitFor(page, () => {
         const s = window.__POKER_STATE__;
-        return s && s.result === null && !['setup','gameover','result'].includes(s.phase);
+        return s && s.result === null && !['setup','gameover','busted','result'].includes(s.phase);
       }, 8_000).catch(() => {});
     });
   }
@@ -418,7 +418,7 @@ test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios 
       await waitForResult(page, 12_000).catch(() => {});
       if (i < ITERS - 1) await waitForNextHand(page, 8_000).catch(() => {
         const skipSt = page.evaluate(() => window.__POKER_STATE__?.phase);
-        if (skipSt === 'gameover') return;
+        if ((skipSt === 'gameover' || skipSt === 'busted')) return;
       });
       results.push({ i: i + 1, skipped: true });
       continue;
@@ -452,7 +452,7 @@ test('PA-05 · pre-select Fold executes correctly in multi-bot all-in scenarios 
     if (i < ITERS - 1) {
       await waitForNextHand(page, 8_000).catch(() => {});
       const stCheck = await gs(page);
-      if (stCheck?.phase === 'gameover') break;
+      if (['gameover', 'busted'].includes(stCheck?.phase)) break;
     }
   }
 
@@ -699,7 +699,7 @@ test('PA-10 · chip count accurate after auto-fold (8 iterations)', async ({ pag
     if (i < ITERS - 1) {
       await waitForNextHand(page, 10_000).catch(() => {});
       const st2 = await gs(page);
-      if (st2?.phase === 'gameover') break;
+      if (['gameover', 'busted'].includes(st2?.phase)) break;
     }
   }
 
@@ -748,7 +748,7 @@ test('PA-11 · no ghost strip and buttons restored after auto-execution (8 itera
     if (i < ITERS - 1) {
       await waitForNextHand(page, 10_000).catch(() => {});
       const stCheck = await gs(page);
-      if (stCheck?.phase === 'gameover') break;
+      if (['gameover', 'busted'].includes(stCheck?.phase)) break;
     }
   }
 

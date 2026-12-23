@@ -400,7 +400,7 @@ test('HH-05 · storage cap: 101 hands played → exactly 100 records kept (FIFO 
     }
 
     const state = await gs(page);
-    if (!state || state.phase === 'gameover') break;
+    if (!state || ['gameover', 'busted'].includes(state.phase)) break;
 
     const foldBtn = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
     await foldBtn.click();
@@ -417,7 +417,7 @@ test('HH-05 · storage cap: 101 hands played → exactly 100 records kept (FIFO 
     } catch { break; }
 
     const s2 = await gs(page);
-    if (s2?.phase === 'gameover') break;
+    if (['gameover', 'busted'].includes(s2?.phase)) break;
     if (s2?.phase === 'result') {
       // Wait for next hand
       try {

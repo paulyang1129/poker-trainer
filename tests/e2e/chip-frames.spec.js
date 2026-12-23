@@ -46,8 +46,9 @@ async function playBots(page, { bots, hands, foldRate, allInRate = 0, overrides 
   const deadline = Date.now() + 150_000;
   while (played < hands && Date.now() < deadline) {
     const s = await page.evaluate(() => window.__POKER_STATE__);
-    if (s?.phase === 'gameover') {
-      await page.locator('button', { hasText: /Play Again/ }).first().click().catch(() => {});
+    if (['gameover', 'busted'].includes(s?.phase)) {
+      if (s.phase === 'busted') await page.getByTestId('buyback-leave').click().catch(() => {});
+      else await page.locator('button', { hasText: /Play Again/ }).first().click().catch(() => {});
       if (await page.locator('button', { hasText: 'Start Playing' }).isVisible().catch(() => false)) await start();
       continue;
     }

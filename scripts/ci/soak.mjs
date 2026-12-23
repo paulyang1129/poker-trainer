@@ -110,11 +110,12 @@ async function soakBots({ label, vp, bots, stacks, buyIn, hands, fast = true, sh
     while (handsSeen < hands && Date.now() < deadline) {
       const s = await gs(page);
       if (!s) { await page.waitForTimeout(50); continue; }
-      if (s.phase === 'gameover') {
+      if (['gameover', 'busted'].includes(s.phase)) {
         console.log(`  game over after ${handsSeen} hands — starting a new game`);
         games++;
         if (games > 12) break;
-        await page.locator('button', { hasText: 'Play Again' }).click({ timeout: 5000 });
+        if (s.phase === 'busted') await page.locator('[data-testid="buyback-leave"]').click({ timeout: 5000 });
+        else await page.locator('button', { hasText: 'Play Again' }).click({ timeout: 5000 });
         // The shop has no free refill, so put the bank back to at least 1M directly
         // (same saved key and event as platform/storage.js saveBotChips).
         await page.evaluate(() => {

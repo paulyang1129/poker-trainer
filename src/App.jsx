@@ -600,7 +600,7 @@ export default function App() {
         )}
         {visited.bots && (
           <div data-mode="bots" hidden={tab !== 'bots'} className="space-y-4">
-            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} />
+            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} onGetChips={handleAddChips} />
           </div>
         )}
         {visited.friends && (
