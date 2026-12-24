@@ -80,6 +80,8 @@ import { aimAt, rememberPotPile, startAtPotPile } from '../../ui/chipFlight';
 export default function PokerTable({
   flex = false,
   height = 220,
+  radius = 100,      // corner radius; a computer screen's oval has fully round ends (half the height)
+  maxWidth = null,   // widest the table may be (centred); a computer screen keeps it oval
   pot = 0,
   playerBetAnim = null,
   oppBetAnim = null,
@@ -95,7 +97,8 @@ export default function PokerTable({
       className={`relative ${flex ? 'flex-1 min-w-0' : 'w-full'}`}
       style={{
         height,
-        borderRadius: 100,
+        borderRadius: radius,
+        ...(maxWidth ? { maxWidth, marginLeft: 'auto', marginRight: 'auto' } : {}),
         border: TABLE.border,
         boxShadow: TABLE.boxShadow,
         backgroundImage: TABLE.backgroundImage,

@@ -44,6 +44,10 @@ export const TABLE_MAX_W    = 520;
 export const DESK_TABLE_MAX_W = 1200;
 export const DESK_TABLE_HS    = [460, 430, 400, 370, 340, 310, 280, 250, 220];
 export const DESK_MIN_SHARE   = 0.6;
+// ...but never wider than this many times its height, with fully round ends, so
+// it reads as an oval poker table (real ones are about 2 to 2.5 times as long as
+// they are wide) instead of a long flat strip. It sits centred in the room.
+export const DESK_TABLE_ASPECT = 2.2;
 // Seats stacked down a side of a wide, flat table need room between them for the
 // line under a seat (FOLD, Call 1,000) that the seat sizes don't count.
 export const DESK_SEAT_PAD    = 16;
@@ -90,11 +94,13 @@ function boxToInnerRect(cx, cy, hw, hh, innerHW, innerHH) {
   return Math.hypot(dx, dy);
 }
 
-function placeSeat(angleDeg, tableW, tableH, seat, gap) {
+// radius: the table's corner radius (TABLE_RADIUS; a computer screen's oval has
+// fully round ends, half its height).
+function placeSeat(angleDeg, tableW, tableH, seat, gap, radius = TABLE_RADIUS) {
   const rad = (angleDeg * Math.PI) / 180;
   const ux = Math.sin(rad) * (tableW / 2);
   const uy = -Math.cos(rad) * (tableH / 2);
-  const r = Math.min(TABLE_RADIUS, tableH / 2, tableW / 2);
+  const r = Math.min(radius, tableH / 2, tableW / 2);
   const innerHW = tableW / 2 - r, innerHH = tableH / 2 - r;
   const hw = seat.w / 2, hh = seat.h / 2;
   const clear = (t) => boxToInnerRect(t * ux, t * uy, hw, hh, innerHW, innerHH) >= r + gap;
@@ -128,9 +134,9 @@ function variantsFor(botCount, scheme, spread = 1) {
 // (`below`); seats beside it may hang down next to it (`sideBelow`).
 // seatPad: clear space kept between two seats (a computer screen keeps more, for
 // a seat's action line, e.g. FOLD under a folded seat).
-export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 'top', variants = null, gap = null, heroHalfW = HERO_HALF_W, spread = 1, seatPad = 2 }) {
+export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 'top', variants = null, gap = null, heroHalfW = HERO_HALF_W, spread = 1, seatPad = 2, radius = TABLE_RADIUS }) {
   const vs = variants ?? variantsFor(botCount, variant, spread);
-  const placed = vs.map((v, i) => placeSeat(seatAngleDeg(i, botCount, spread), tableW, tableH, SEAT_SIZES[v], gap ?? SEAT_GAPS[v]));
+  const placed = vs.map((v, i) => placeSeat(seatAngleDeg(i, botCount, spread), tableW, tableH, SEAT_SIZES[v], gap ?? SEAT_GAPS[v], radius));
   let halfSpan = tableW / 2, above = 0, below = 0, sideBelow = 0, overlaps = false;
   placed.forEach((p, i) => {
     const s = p.seat;
@@ -144,7 +150,7 @@ export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 't
     for (let j = 0; j < i; j++) if (boxesOverlap(s, placed[j].seat, seatPad)) overlaps = true;
   });
   return {
-    tableW, tableH, variant: vs[0] ?? variant, variants: vs, placed, halfSpan, spread,
+    tableW, tableH, radius: Math.min(radius, tableH / 2, tableW / 2), variant: vs[0] ?? variant, variants: vs, placed, halfSpan, spread,
     above: Math.max(0, above), below: Math.max(0, below), sideBelow: Math.max(0, sideBelow), overlaps,
   };
 }
@@ -173,14 +179,20 @@ function heightOf(l, heroH, heroGap = HERO_GAP) {
 //              narrower than this share of the widest allowed is kept only as a
 //              fallback while the shorter seat styles are tried for a wider one
 //              (eight seats in the tall style only fit round a narrow table)
+//   maxAspect: the widest a table may be for its height (DESK_TABLE_ASPECT on a
+//              computer screen); the share above is then of the widest the
+//              tallest height allows
+//   roundEnds: fully round ends (corner radius half the height), an oval
 export function fitSeatLayout({
   containerW, botCount, tableH = TABLE_H, tableHs = null,
   availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W, minShare = 0, seatPad = 2,
+  maxAspect = Infinity, roundEnds = false,
 }) {
   const heights = tableHs ?? [tableH];
   const maxW = Math.min(maxTableW, Math.floor(containerW));
   const limit = containerW / 2 - EDGE_PAD;
-  const wideEnough = maxW * minShare;
+  const wideEnough = Math.min(maxW, heights[0] * maxAspect) * minShare;
+  const radiusFor = (h) => (roundEnds ? h / 2 : TABLE_RADIUS);
   // Wide tables step 8px at a time: as smooth to the eye, half the work.
   const step = maxW > TABLE_MAX_W ? 8 : 4;
   let best = null;  // most compact layout that fits the width, if nothing fits the height
@@ -189,8 +201,9 @@ export function fitSeatLayout({
     for (const spread of SPREADS) {
       const variants = variantsFor(botCount, scheme, spread);
       for (const h of heights) {
-        for (let w = maxW; w >= TABLE_MIN_W; w -= step) {
-          const l = seatLayoutFor({ tableW: w, tableH: h, botCount, variants, heroHalfW, spread, seatPad });
+        const widest = Math.min(maxW, Math.floor(h * maxAspect));
+        for (let w = widest; w >= TABLE_MIN_W; w -= step) {
+          const l = seatLayoutFor({ tableW: w, tableH: h, botCount, variants, heroHalfW, spread, seatPad, radius: radiusFor(h) });
           if (l.overlaps || l.halfSpan > limit) continue;
           const total = heightOf(l, heroH);
           const tucked = heightOf(l, heroH, HERO_TUCK);
@@ -210,7 +223,8 @@ export function fitSeatLayout({
   if (small) return small;
   if (best) return toPixels(best.l, best.total, false, HERO_TUCK);
   // Nothing fits the width either (very narrow screen): smallest table, narrow seats.
-  const l = seatLayoutFor({ tableW: Math.min(TABLE_MIN_W, maxW), tableH: heights[heights.length - 1], botCount, variant: 'side', heroHalfW });
+  const lastH = heights[heights.length - 1];
+  const l = seatLayoutFor({ tableW: Math.min(TABLE_MIN_W, maxW), tableH: lastH, botCount, variant: 'side', heroHalfW, radius: radiusFor(lastH) });
   return toPixels(l, heightOf(l, heroH), false);
 }
 
@@ -219,6 +233,7 @@ function toPixels(l, total, fitsHeight, heroGap = HERO_GAP) {
   return {
     tableW: l.tableW,
     tableH: l.tableH,
+    radius: l.radius,
     variant: l.variant,
     variants: l.variants,
     padTop: Math.ceil(l.above) + 4,

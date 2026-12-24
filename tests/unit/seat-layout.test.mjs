@@ -5,7 +5,7 @@
 //   - every seat stays inside the column
 //   - padTop covers the highest seat
 //   - each bet-chip spot is inside the felt and on the same ray as its seat
-import { fitSeatLayout, SEAT_SIZES, SEAT_GAPS, TABLE_RADIUS, EDGE_PAD } from '../../src/ui/seatLayout.js';
+import { fitSeatLayout, SEAT_SIZES, SEAT_GAPS, TABLE_RADIUS, EDGE_PAD, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../src/ui/seatLayout.js';
 
 let passed = 0, failed = 0;
 const check = (ok, msg) => { if (ok) passed++; else { failed++; console.log(`  ✗ ${msg}`); } };
@@ -54,6 +54,31 @@ for (const containerW of [320, 340, 355, 380, 414, 480, 553, 640]) {
       const bx = c.x - L.tableW / 2, by = c.y - L.tableH / 2;
       const cross = Math.abs(ax * by - ay * bx) / (Math.hypot(ax, ay) * Math.hypot(bx, by));
       check(cross < 1e-6 && ax * bx + ay * by > 0, `${tag}: chip ${i} on the same ray as its seat`);
+    });
+  }
+}
+
+// Computer screens: the table is an oval (round ends, radius half its height) no
+// wider than DESK_TABLE_ASPECT x its height, however wide the page, and the seats
+// still clear the rail and each other (Bots 1–5, Friends up to 8 others).
+for (const [containerW, availH] of [[1232, 420], [1232, 520], [1392, 560], [1392, 700], [1872, 760]]) {
+  for (const n of [1, 3, 5, 8]) {
+    const L = fitSeatLayout({
+      containerW, botCount: n, availH, heroH: 150, heroHalfW: 90,
+      maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD,
+      maxAspect: DESK_TABLE_ASPECT, roundEnds: true,
+    });
+    const tag = `desk ${containerW}x${availH}/${n} (table ${L.tableW}x${L.tableH})`;
+    check(L.tableW <= L.tableH * DESK_TABLE_ASPECT + 0.5, `${tag}: no wider than ${DESK_TABLE_ASPECT}x its height`);
+    check(L.radius === L.tableH / 2, `${tag}: round ends`);
+    L.seats.forEach((p, i) => {
+      const sz = SEAT_SIZES[L.variants[i]];
+      check(!boxHitsRoundedRect(p.x, p.y, sz.w / 2, sz.h / 2, L.tableW, L.tableH, L.radius, SEAT_GAPS[L.variants[i]] - 0.5), `${tag}: seat ${i} clears the rail`);
+      for (let j = 0; j < i; j++) {
+        const q = L.seats[j], qs = SEAT_SIZES[L.variants[j]];
+        check(!(Math.abs(p.x - q.x) < (sz.w + qs.w) / 2 && Math.abs(p.y - q.y) < (sz.h + qs.h) / 2), `${tag}: seats ${j} and ${i} don't overlap`);
+      }
+      check(insideRoundedRect(L.chips[i].x, L.chips[i].y, L.tableW, L.tableH, L.radius, -10), `${tag}: chip ${i} on the felt`);
     });
   }
 }
