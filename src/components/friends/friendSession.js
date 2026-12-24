@@ -11,7 +11,9 @@
  * them (engine/botBrain/friendBots.js) after a short, human-looking pause.
  *
  * Host powers, also only through hostDo: { t: 'adjustChips', seat, delta }
- * (give + / take −), { t: 'hostSitOut', seat }, { t: 'kick', seat } (the
+ * (give + / take −), { t: 'setChips', seat, chips } (an exact stack, between
+ * that player's hands), { t: 'move', seat, to } (to an empty seat, between
+ * hands), { t: 'hostSitOut', seat }, { t: 'kick', seat } (the
  * player's connection gets { t: 'closed', msg } and they can't sit at this
  * table again) and { t: 'settings', bigBlind?, startingStack? }.
  *
@@ -54,7 +56,7 @@ import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout,
-  adjustChips, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook,
+  adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook,
 } from '../../engine/friendTable.js';
 import { cleanLook } from '../../engine/cosmetics.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
@@ -374,6 +376,8 @@ export class HostSession {
       if (m.t === 'addBot') this.addBotAt(Number(m.seat));
       else if (m.t === 'removeBot') this.update(removeBot(this.state, Number(m.seat)));
       else if (m.t === 'adjustChips') this.update(adjustChips(this.state, Number(m.seat), Number(m.delta)));
+      else if (m.t === 'setChips') this.update(setChips(this.state, Number(m.seat), Number(m.chips)));
+      else if (m.t === 'move') this.update(moveSeat(this.state, Number(m.seat), Number(m.to)));
       else if (m.t === 'hostSitOut') this.update(hostSitOut(this.state, Number(m.seat)));
       else if (m.t === 'settings') this.update(changeSettings(this.state, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
       else if (m.t === 'kick') this.kick(Number(m.seat));

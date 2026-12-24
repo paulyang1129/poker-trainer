@@ -58,8 +58,15 @@
   runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in `HostSession`),
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
-- Host controls: the host taps "Host" in the table bar (or any player's seat) for `HostPanel.jsx`: give or take chips
-  (`adjustChips`), sit a player out (`hostSitOut`), remove a player for good (`kickPlayer`: their screen closes with
+- Host controls: the host taps "Host" in the table bar for `HostPanel.jsx` (every player, then the table settings), or
+  taps a player's seat (their own avatar for themselves) for just that player, with "All players and table settings" to
+  widen it. A hint under Deal says "Tap a player to change their chips or seat". Per player: give or take chips
+  (`adjustChips`), set the stack to an exact amount (`setChips`; not while that player is still in the hand being played,
+  and it replaces a give/take waiting for the hand to end), move them to an empty seat (`moveSeat`: the panel closes, the
+  empty seats on the felt say "Move here", Cancel in the banner; with no hand on it happens now and clears the last
+  hand's cards off the felt, during a hand it waits until just before the next deal (`state.pendingMoves`, the seat is
+  kept free, `view.seats[i].movingTo`, "Stay here" calls it off); the button stays where it was; everyone gets a note
+  from `lastMove`), sit a player out (`hostSitOut`), remove a player for good (`kickPlayer`: their screen closes with
   "The host removed you from this table." and they can't sit at that table again; a bot is just taken off), and change the
   big blind / starting stack (`changeSettings`; small blind is half, stack at least 10 big blinds). Nothing touches a hand
   being played: a chip change for someone still in the hand lands when it ends (`state.pendingChips`), new settings start

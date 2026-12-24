@@ -31,7 +31,9 @@
  * new settings never touch a hand that's being played: for a player in the
  * hand the change waits until it ends (state.pendingChips), and new blinds
  * start with the next deal (state.nextSettings). Everyone sees every change
- * (state.lastAdjust / state.lastSettings).
+ * (state.lastAdjust / state.lastSettings). The host can also set a stack to an
+ * exact amount between that player's hands (setChips) and move a player to an
+ * empty seat between hands (moveSeat, state.lastMove).
  * A bot seat (bot: true) is filled by the host; the host's browser makes its
  * decisions (botBrain/friendBots.js). Bots are never away, take a fresh stack
  * when they bust, and a hand only deals while at least one person is in it.
@@ -138,6 +140,7 @@ export function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn })
   // after the banked chips were already handed over (and so lost).
   if (!Number.isInteger(seatIdx) || seatIdx < 0 || seatIdx >= state.seats.length) throw new TableError('No such seat.');
   if (state.seats[seatIdx]) throw new TableError('That seat is taken.');
+  if (savedSeat(state, seatIdx)) throw new TableError('That seat is saved for someone moving there after this hand.');
   if (isBanned(state, playerId)) throw new TableError(REMOVED_MSG);
   if (seatOf(state, playerId) >= 0) throw new TableError('You already have a seat.');
   const banked = state.banked?.[playerId];
@@ -168,6 +171,10 @@ export function setLook(state, playerId, look) {
 function freeSeat(state, seatIdx) {
   const s = state.seats[seatIdx];
   if (s && !s.bot) state.banked = { ...(state.banked || {}), [s.playerId]: s.chips };
+  if (s && state.pendingMoves?.[s.playerId] != null) {
+    state.pendingMoves = { ...state.pendingMoves };
+    delete state.pendingMoves[s.playerId];
+  }
   state.seats[seatIdx] = null;
 }
 
@@ -326,6 +333,90 @@ export function adjustChips(state, seatIdx, delta) {
   return next;
 }
 
+/**
+ * The host sets the stack in `seatIdx` to exactly `chips` (0 up to
+ * FRIEND_MAX_STACK). Only for someone not still in the hand being played: their
+ * stack is tied up in the bets until it ends, so the host gives or takes chips
+ * then instead. A change still waiting for the hand to end is replaced by this.
+ * state.lastAdjust carries `set` (the new stack) so everyone's note says so.
+ */
+export function setChips(state, seatIdx, chips) {
+  const s = state.seats[seatIdx];
+  if (!s) throw new TableError('Nobody is in that seat.');
+  const target = Math.trunc(Number(chips));
+  if (!Number.isFinite(target) || target < 0) throw new TableError('Pick a stack.');
+  if (target > FRIEND_MAX_STACK) throw new TableError(`The largest stack is ${fmtChips(FRIEND_MAX_STACK)}.`);
+  if (inLiveHand(state, seatIdx)) {
+    throw new TableError(`${s.name} is in this hand. Set their stack when it ends, or give or take chips now.`);
+  }
+  const hadPending = !!state.pendingChips?.[s.playerId];
+  if (target === s.chips && !hadPending) throw new TableError(`${s.name} already has ${fmtChips(target)} chips.`);
+  const next = clone(state);
+  if (hadPending) delete next.pendingChips[s.playerId];
+  const before = s.chips;
+  next.seats[seatIdx].chips = target;
+  next.lastAdjust = { seq: (state.lastAdjust?.seq || 0) + 1, seat: seatIdx, amount: target - before, set: target, later: false };
+  return next;
+}
+
+/**
+ * The host moves the player in `from` to the empty seat `to`. With no hand
+ * being played it happens now (the last hand's cards come off the felt, as
+ * they were laid out by seat). During a hand it waits until just before the
+ * next deal (state.pendingMoves, playerId → seat), so nobody changes places in
+ * the middle of the betting; the seat is kept free for them until then. They
+ * keep their stack and everything else, and the button stays where it was, so
+ * the next deal carries on clockwise from there. state.lastMove tells everyone
+ * (later: true while it waits).
+ */
+export function moveSeat(state, from, to) {
+  const s = state.seats[from];
+  if (!s) throw new TableError('Nobody is in that seat.');
+  if (!Number.isInteger(to) || to < 0 || to >= state.seats.length) throw new TableError('There is no such seat.');
+  if (to === from) {
+    // Moving back to where they sit calls off a move that was waiting.
+    if (state.pendingMoves?.[s.playerId] == null) throw new TableError(`${s.name} is already in that seat.`);
+    const next = clone(state);
+    delete next.pendingMoves[s.playerId];
+    next.lastMove = { seq: (state.lastMove?.seq || 0) + 1, from, to, name: s.name, later: false, stay: true };
+    return next;
+  }
+  if (state.seats[to]) throw new TableError('That seat is taken.');
+  const holder = Object.entries(state.pendingMoves || {}).find(([id, seat]) => seat === to && id !== s.playerId);
+  if (holder) throw new TableError('That seat is saved for someone moving there after this hand.');
+  const next = clone(state);
+  const seq = (state.lastMove?.seq || 0) + 1;
+  if (handInProgress(state)) {
+    next.pendingMoves = { ...(next.pendingMoves || {}), [s.playerId]: to };
+    next.lastMove = { seq, from, to, name: s.name, later: true };
+    return next;
+  }
+  if (next.pendingMoves) delete next.pendingMoves[s.playerId];
+  next.seats[to] = next.seats[from];
+  next.seats[from] = null;
+  next.hand = null;
+  next.lastMove = { seq, from, to, name: s.name, later: false };
+  return next;
+}
+
+// A seat kept free for a player moving there after this hand.
+const savedSeat = (state, seatIdx) => Object.values(state.pendingMoves || {}).includes(seatIdx);
+
+// Just before a deal, players the host moved during the last hand take their
+// new seats (if they're still at the table and the seat is still free).
+function applyPendingMoves(state) {
+  const moves = state.pendingMoves;
+  if (!moves) return state;
+  delete state.pendingMoves;
+  Object.entries(moves).forEach(([playerId, to]) => {
+    const from = seatOf(state, playerId);
+    if (from < 0 || from === to || state.seats[to]) return;
+    state.seats[to] = state.seats[from];
+    state.seats[from] = null;
+  });
+  return state;
+}
+
 // At the end of a hand, chip changes the host made during it land.
 function applyPendingChips(state) {
   const pending = state.pendingChips;
@@ -408,6 +499,7 @@ export function startHand(state, rng = Math.random) {
   // Seats that were leaving go now, busted bots take a fresh stack, then
   // everyone with chips is dealt in.
   next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
+  applyPendingMoves(next);
   next.seats.forEach(s => { if (s && s.bot && s.chips <= 0) s.chips = next.settings.startingStack; });
   const n = next.seats.length;
   const inHand = (i) => dealable(next.seats[i]);
@@ -721,7 +813,7 @@ export function tableForHandoff(state, departingId, rename = (id) => id) {
   next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
   const me = seatOf(next, departingId);
   if (me >= 0) { next.seats[me].away = true; next.seats[me].sittingOut = true; }
-  delete next.lastRebuy; delete next.lastAdjust; delete next.lastSettings;
+  delete next.lastRebuy; delete next.lastAdjust; delete next.lastSettings; delete next.lastMove; delete next.pendingMoves;
   const keyed = (obj) => obj && Object.fromEntries(Object.entries(obj).map(([id, v]) => [rename(id), v]));
   next.seats = next.seats.map(s => s && (s.bot ? s : { ...s, playerId: rename(s.playerId) }));
   if (next.banked) next.banked = keyed(next.banked);
@@ -780,6 +872,8 @@ export function viewFor(state, playerId) {
       name: s.name, avatar: s.avatar, look: s.look || {}, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot,
       // A chip change from the host that lands when the hand ends.
       pendingChips: state.pendingChips?.[s.playerId] || 0,
+      // The seat the host is moving them to when this hand ends, if any.
+      movingTo: state.pendingMoves?.[s.playerId] ?? null,
     }),
     dealer: state.dealer,
     handNum: state.handNum,
@@ -790,6 +884,7 @@ export function viewFor(state, playerId) {
     myBanked: playerId && state.banked && playerId in state.banked ? state.banked[playerId] : null,
     lastAdjust: state.lastAdjust || null,
     lastSettings: state.lastSettings || null,
+    lastMove: state.lastMove || null,
     nextSettings: state.nextSettings || null,
     hand: null,
     legal: null,
