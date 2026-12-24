@@ -15,6 +15,10 @@ const chip = on => `rounded-md px-2 py-1 text-[11px] font-semibold border ${on ?
 
 export default function TableSetup({ setup, onChange, money }) {
   const [perSeat, setPerSeat] = useState(() => Object.keys(setup.stacks || {}).length > 0);
+  // A hand opened with its own stacks per seat (a saved hand, or one sent from
+  // the Bots table) shows them, even while this screen is already open.
+  const hasSeatStacks = Object.keys(setup.stacks || {}).length > 0;
+  useEffect(() => { if (hasSeatStacks) setPerSeat(true); }, [hasSeatStacks]);
   const seats = preflopOrder(setup.players);
   const set = (patch) => onChange(s => ({ ...s, ...patch }));
   const setPlayers = (n) => onChange(s => {

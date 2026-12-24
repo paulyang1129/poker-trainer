@@ -53,5 +53,9 @@ ok(buildSpot(early).done === 'folded', 'and ends with the fold');
 ok(handToSpot({ ...record, players: [{ id: 'player', position: 'HJ', start: 1 }, { id: 1, position: 'BB', start: 1 }] }) === null, 'an unknown seat layout is left out');
 ok(handToSpot(null) === null, 'no record, no setup');
 
+// Everyone on the same stack: one stack for all, no per-seat list.
+const even = handToSpot({ ...record, players: record.players.map(p => ({ ...p, start: 100000 })) });
+ok(even.stackBB === 100 && Object.keys(even.stacks).length === 0, 'equal stacks read as one stack for everyone');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
