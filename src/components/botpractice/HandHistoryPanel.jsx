@@ -5,6 +5,8 @@ import Card from '../shared/Card';
 import { loadHandHistory, clearHandHistory } from '../../platform/storage';
 import { fmt } from '../../engine/constants';
 import { bigHandKind, netInBigBlinds, BIG_HAND_BB } from '../../engine/handHistory';
+import { handToSpot } from '../../engine/handToSpot';
+import { sendToReview } from '../../ui/reviewHandoff';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -79,7 +81,7 @@ function handGradeInfo(record) {
 const STREETS_ORDER = ['preflop', 'flop', 'turn', 'river'];
 const STREET_LABEL_MAP = { preflop: 'PREFLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER' };
 
-function DetailView({ record, onBack, onReplay }) {
+function DetailView({ record, onBack, onReplay, onReview }) {
   const board = record.board || [];
   const playerFolded = record.actions?.some(a => a.actor === 'player' && a.action === 'fold');
   // A hand where everyone else folded never reached a showdown — label it "Result".
@@ -87,6 +89,9 @@ function DetailView({ record, onBack, onReplay }) {
   const atShowdown   = !playerFolded && !allFolded && (record.result?.won !== undefined);
   const net          = record.result?.playerNet ?? 0;
   const bigKind      = safeBigKind(record);
+  // The same hand set up in Review a hand (null when it can't be).
+  let reviewSetup = null;
+  try { reviewSetup = handToSpot(record); } catch { reviewSetup = null; }
 
   return (
     <div className="flex flex-col h-full" data-testid="history-detail">
@@ -117,6 +122,16 @@ function DetailView({ record, onBack, onReplay }) {
         >
           ▶ Replay this hand
         </button>
+        {onReview && reviewSetup && (
+          <button
+            type="button"
+            onClick={() => onReview(reviewSetup)}
+            data-testid="history-review-btn"
+            className="mt-2 w-full h-10 rounded-xl text-sm font-semibold text-white bg-white/10 hover:bg-white/15 transition-colors"
+          >
+            Review this hand: the right move at each decision
+          </button>
+        )}
       </div>
 
       {/* Scrollable content */}
@@ -470,7 +485,7 @@ export default function HandHistoryPanel({ open, onClose }) {
         {detailRecord && replaying ? (
           <HandReplayer record={detailRecord} onExit={() => setReplaying(false)} />
         ) : detailRecord ? (
-          <DetailView record={detailRecord} onBack={handleBack} onReplay={() => setReplaying(true)} />
+          <DetailView record={detailRecord} onBack={handleBack} onReplay={() => setReplaying(true)} onReview={(setup) => { onClose(); sendToReview(setup); }} />
         ) : (
           <div className="flex flex-col" style={{ maxHeight: '85vh' }}>
             {/* List header */}
