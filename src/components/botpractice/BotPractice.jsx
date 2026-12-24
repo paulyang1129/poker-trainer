@@ -32,7 +32,7 @@ import {
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
-import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
+import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
@@ -106,11 +106,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     () => fitSeatLayout({
       containerW: room.width, botCount: bots.length, availH: room.availH,
       heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
-      ...(desk && !side ? { maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD, maxAspect: DESK_TABLE_ASPECT, roundEnds: true } : {}),
+      ...(desk && !side ? { maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD, maxAspect: DESK_TABLE_ASPECT, roundEnds: true, bigCards: true } : {}),
     }),
     [room, side, desk, bots.length],
   );
-  const boardSize = boardCardSize(seatLayout.tableH);
+  const boardSize = seatLayout.boardSize;
   const spots = feltSpots(seatLayout.tableH, BOARD_CARD_H[boardSize]);
   const seatLayoutRef = useRef(seatLayout);
   seatLayoutRef.current = seatLayout;
@@ -1904,6 +1904,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         avatarColor="#34d399"
         avatarBg={HERO_AVATAR.bg}
         cards={playerHoleCards}
+        cardSize={desk && !side ? 'lg' : 'md'}
         faceDown={false}
         dealKey={dealKey}
         seatId="player"

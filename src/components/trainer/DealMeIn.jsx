@@ -56,9 +56,9 @@ const PLAYER_BET_X = -84;
 // for 220px with md cards; a taller table moves the board and pot down to stay
 // centred, and bigger cards push them apart (half the extra height each way).
 const TRAINER_TABLE = {
-  phone: { height: 220, card: 'md', slot: { w: 46, h: 66 }, cardH: 70 },
-  desk:  { height: 260, card: 'md', slot: { w: 46, h: 66 }, cardH: 70 },
-  tall:  { height: 300, card: 'lg', slot: { w: 62, h: 92 }, cardH: 96 },
+  phone: { height: 220, card: 'md', slot: { w: 46, h: 66 }, cardH: 70, hero: 'md' },
+  desk:  { height: 260, card: 'lg', slot: { w: 62, h: 92 }, cardH: 96, hero: 'lg' },
+  tall:  { height: 300, card: 'xl', slot: { w: 78, h: 112 }, cardH: 116, hero: 'xl' },
 };
 function trainerSpots(t) {
   const shift = (t.height - 220) / 2, extra = (t.cardH - 70) / 2;
@@ -1143,6 +1143,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
         variant="hero"
         avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} look={playerLook} />}
         cards={game.holeCards}
+        cardSize={tableLook.hero}
         faceDown={false}
         dealKey={dealKey}
         seatId="player"

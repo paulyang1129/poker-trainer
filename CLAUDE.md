@@ -225,8 +225,10 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   checks every table at phone sizes upright and sideways, tablet and desktop.
 - Computer screens (`DESK_QUERY` in useTableFit.js: at least 1024px wide and 600px tall, mirrored in index.css):
   the page widens to up to 1600px, `.desk-cols` puts a screen's two parts side by side (Trainer start and review,
-  Bots setup, Friends lobby, Evaluator), `.desk-hand` puts the Trainer's situation story beside the table, the Bots
-  and Friends tables grow to `DESK_TABLE_MAX_W` x `DESK_TABLE_HS` (seatLayout.js) with md board cards from 280px tall
+  Bots setup, Friends lobby, Evaluator), `.desk-hand` puts the Trainer's situation story in a narrow column on the left (an empty one the same width on the right keeps the table centred), the Bots
+  and Friends tables grow to `DESK_TABLE_MAX_W` x `DESK_TABLE_HS` (seatLayout.js) with bigger cards than a phone
+  (`bigCards`: board md from 240px tall, lg 64x96 from 300px; your own cards lg; the Trainer's board and your cards lg,
+  xl 80x116 on a tall window)
   (feltSpots keeps board and pot centred) but never wider than `DESK_TABLE_ASPECT` (2.2) x their height, with fully
   round ends (`maxAspect` / `roundEnds` in fitSeatLayout; the Trainer table too), so every computer-screen table is a
   centred oval rather than a strip across the page, and the action buttons stay 760px wide. Phones never match it.

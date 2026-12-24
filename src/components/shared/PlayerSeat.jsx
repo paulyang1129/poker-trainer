@@ -92,6 +92,7 @@ export default function PlayerSeat({
   avatarColor = '#6366f1',
   avatarBg = null,
   cards = [],
+  cardSize = 'md',   // hero only: your two cards (a computer screen shows them bigger)
   faceDown = false,
   dealKey = 0,
   seatId = 0,
@@ -154,7 +155,7 @@ export default function PlayerSeat({
                 <Card
                   card={cards[i] ?? null}
                   faceDown={faceDown || !cards[i]}
-                  size="md"
+                  size={cardSize}
                   animDelay={folded ? undefined : i * 150}
                 />
               </div>
@@ -163,7 +164,7 @@ export default function PlayerSeat({
                   className="card-toss-back"
                   style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', animationDelay: `${i * 50}ms` }}
                 >
-                  <Card card={null} faceDown size="md" />
+                  <Card card={null} faceDown size={cardSize} />
                 </div>
               )}
             </div>

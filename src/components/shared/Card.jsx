@@ -23,7 +23,8 @@ function CardEdge() {
 // Deep navy / gold-diamond card back — Bot Practice visual standard.
 // line: the pattern's color as 'r,g,b' (a card design from the item shop), gold by default.
 function BackFace({ size, line = '198,161,40' }) {
-  const r = size === 'md' ? 7 : 6;
+  const r = (DIMS[size] || DIMS.lg).r;
+  const roomy = size !== 'sm';
   const c = (a) => `rgba(${line},${a})`;
   return (
     <>
@@ -36,13 +37,13 @@ function BackFace({ size, line = '198,161,40' }) {
       }} />
       <div style={{
         position: 'absolute',
-        inset: size === 'md' ? 4 : 3,
+        inset: roomy ? 4 : 3,
         borderRadius: r - 2,
         border: `1px solid ${c(0.35)}`,
         pointerEvents: 'none',
       }} />
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <svg width={size === 'md' ? 22 : 16} height={size === 'md' ? 22 : 16} viewBox="0 0 22 22">
+        <svg width={size === 'xl' ? 30 : roomy ? 22 : 16} height={size === 'xl' ? 30 : roomy ? 22 : 16} viewBox="0 0 22 22">
           <path d="M11 1 L21 11 L11 21 L1 11 Z" fill="none" stroke={c(0.65)} strokeWidth="1.25" />
           <path d="M11 5 L17 11 L11 17 L5 11 Z" fill={c(0.12)} stroke={c(0.45)} strokeWidth="0.75" />
           <circle cx="11" cy="11" r="1.5" fill={c(0.6)} />
@@ -62,6 +63,7 @@ const DIMS = {
   sm: { w: 36, h: 52, r: 6 },
   md: { w: 48, h: 70, r: 7 },
   lg: { w: 64, h: 96, r: 9 },
+  xl: { w: 80, h: 116, r: 10 }, // computer screens: your cards and the Trainer's board on a tall window
 };
 
 // Face sizes: corner rank and suit, and the centre symbol, per card size.
@@ -69,11 +71,12 @@ const FACE = {
   sm: { pad: [3, 4], rank: 9, suit: 7.5, mid: 16 },
   md: { pad: [3, 4], rank: 11, suit: 9, mid: 26 },
   lg: { pad: [5, 6], rank: 14, suit: 11, mid: 34 },
+  xl: { pad: [6, 7], rank: 18, suit: 14, mid: 44 },
 };
 
 // card: { rank, suit } object, or null
 // faceDown: show the card back even if card is provided
-// size: 'sm' | 'md' | 'lg'
+// size: 'sm' | 'md' | 'lg' | 'xl'
 // animDelay (ms): deal slide-in animation; undefined = no deal animation
 // flipIn: face-up reveal flip animation (showdown / community card reveal)
 // disabled, active, onClick: picker/slot interaction states

@@ -15,7 +15,7 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
 import { botLook } from '../../ui/botLook';
-import { fitSeatLayout, feltSpots, boardCardSize, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
+import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
@@ -113,9 +113,9 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
   const layout = useMemo(() => fitSeatLayout({
     containerW: room.width, botCount: n - 1, tableHs: desk ? DESK_FELT_HS : FRIEND_FELT_HS, availH: room.availH,
     heroH: side ? 0 : room.heroH, heroHalfW: side ? 0 : room.heroHalfW,
-    ...(desk ? { maxTableW: DESK_TABLE_MAX_W, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD, maxAspect: DESK_TABLE_ASPECT, roundEnds: true } : {}),
+    ...(desk ? { maxTableW: DESK_TABLE_MAX_W, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD, maxAspect: DESK_TABLE_ASPECT, roundEnds: true, bigCards: true } : {}),
   }), [room, side, desk, n]);
-  const boardSize = boardCardSize(layout.tableH);
+  const boardSize = layout.boardSize;
   const spots = feltSpots(layout.tableH, BOARD_CARD_H[boardSize]);
   const layoutIndex = (seat) => others.indexOf(seat);
 
@@ -242,6 +242,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
         variant="hero"
         avatarNode={<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>}
         cards={myP.hole || []}
+        cardSize={desk ? 'lg' : 'md'}
         faceDown={false}
         dealKey={h.num}
         seatId="player"
