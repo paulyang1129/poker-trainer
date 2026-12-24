@@ -333,7 +333,31 @@ async function friends(vp) {
     await guests[1].getByTestId('friends-chat-input').fill('That river was brutal, I really thought my flush was good there. Next one is mine though!');
     await guests[1].getByTestId('friends-chat-send').click();
     await host.bringToFront();
-    await host.getByTestId('friends-chat-bubble').waitFor({ timeout: 5_000 }).catch(() => {});
+    // Each message pops up from its sender's avatar (and one from the host's own):
+    // no bubble may cover a card, the action bar or another bubble.
+    await host.getByTestId('friends-chat-open').click();
+    await host.getByTestId('friends-chat-quick-gl').click();
+    await host.getByTestId('friends-chat-close').click();
+    await host.locator('[data-testid="friends-seat-bubble"][data-placed="true"]').nth(2).waitFor({ timeout: 5_000 }).catch(() => {});
+    await host.waitForTimeout(450);
+    const clash = await host.evaluate(() => {
+      const box = (n) => n.getBoundingClientRect();
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const bubbles = [...document.querySelectorAll('[data-testid="friends-seat-bubble"][data-placed="true"]')];
+      const things = [...document.querySelectorAll('[data-card], [data-testid="action-bar"]')];
+      const out = [`${bubbles.length} bubbles`];
+      bubbles.forEach((b, i) => {
+        const r = box(b);
+        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) out.push(`bubble ${b.dataset.seat} runs off the screen`);
+        things.forEach(t => { if (hit(r, box(t))) out.push(`bubble ${b.dataset.seat} covers ${t.dataset.testid || 'a card'}`); });
+        bubbles.slice(i + 1).forEach(o => { if (hit(r, box(o))) out.push(`bubbles ${b.dataset.seat} and ${o.dataset.seat} overlap`); });
+      });
+      return out;
+    });
+    console.log(`${label} chat bubbles: ${clash.join('; ')}`);
+    // A bubble with nowhere clear to go isn't shown (the message stays in the chat), so fewer than 3 is allowed.
+    if (clash[0] === '0 bubbles') problems.push(`${label}: no chat bubbles showed`);
+    clash.slice(1).forEach(c => problems.push(`${label}: ${c}`));
     await shot(host, `${label}-chat-bubble.png`);
     await host.getByTestId('friends-chat-open').click();
     await host.getByTestId('friends-chat-panel').waitFor();

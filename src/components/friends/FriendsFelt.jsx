@@ -79,6 +79,9 @@ function BotTag({ seat, canRemove, send }) {
   );
 }
 
+// Where a seat's chat bubble points from (TableChat.jsx SeatChatBubbles finds it on screen).
+const ChatAnchor = ({ seat, children }) => <span data-chat-anchor={seat} style={{ display: 'flex' }}>{children}</span>;
+
 const POSITION = (h, seat) => (!h ? null : h.dealer === seat ? 'BTN' : h.sb === seat ? 'SB' : h.bb === seat ? 'BB' : null);
 const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
 
@@ -237,7 +240,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     hero = myP ? (
       <PlayerSeat
         variant="hero"
-        avatarNode={<SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} />}
+        avatarNode={<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>}
         cards={myP.hole || []}
         faceDown={false}
         dealKey={h.num}
@@ -253,7 +256,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     ) : (
       // Seated but not in this hand (or no hand yet): no cards to show.
       <div className="flex flex-col items-center gap-1">
-        <SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} />
+        <ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>
         <span key={flash || 'none'} data-testid="chip-player" style={CHIP_TEXT.lg}
           className={flash === 'win' ? 'chip-flash-win' : flash === 'lose' ? 'chip-flash-lose' : ''}>{fmt(me.chips)}</span>
         <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
@@ -267,7 +270,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     // A full table, watching: the seat at the bottom belongs to someone else.
     const ap = h?.players?.[anchor];
     hero = (
-      <PlayerSeat variant="opp" avatarNode={<Avatar seat={anchorSeat} size={46} />}
+      <PlayerSeat variant="opp" avatarNode={<ChatAnchor seat={anchor}><Avatar seat={anchorSeat} size={46} /></ChatAnchor>}
         cards={ap?.hole || []} faceDown={!ap?.hole} dealKey={h?.num ?? 0} seatId={anchor}
         chips={chipsAt(anchor)} name={anchorSeat.name} />
     );
@@ -317,7 +320,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                   {s.bot && botTags && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variants[i]}
-                    avatarNode={<Avatar seat={s} size={SMALL_AVATAR[layout.variants[i]]} folded={!!p?.folded} />}
+                    avatarNode={<ChatAnchor seat={seat}><Avatar seat={s} size={SMALL_AVATAR[layout.variants[i]]} folded={!!p?.folded} /></ChatAnchor>}
                     cards={p?.hole || []}
                     faceDown={!p?.hole}
                     showCards={!!p}

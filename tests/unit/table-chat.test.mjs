@@ -13,6 +13,7 @@ import {
   QUICK_MESSAGES, CHAT_MAX_LEN, CHAT_LOG_MAX, CHAT_BURST, CHAT_WINDOW_MS, ChatError, MUTED_MSG, SEAT_TO_CHAT_MSG, SLOW_DOWN_MSG,
 } from '../../src/engine/tableChat.js';
 import { HostSession, GuestSession } from '../../src/components/friends/friendSession.js';
+import { placeBubble } from '../../src/ui/chatBubble.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -70,6 +71,45 @@ await test('the log keeps the newest lines; a screen merges lines without repeat
   // A quick line shows the app's own words, whatever text came with it.
   assert.equal(cleanChatLine({ id: 'q', seat: 1, name: 'B', quick: 'bluff', text: 'something else' }).text, 'Good bluff');
   assert.equal(cleanChatLine({ id: 'n', note: true, text: 'The host muted B.' }).note, true);
+});
+
+await test('a seat bubble goes above the avatar when that is clear, and moves off cards and buttons when not', () => {
+  const R = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h });
+  const screen = { vw: 375, vh: 667, minTop: 50 };
+  const av = R(100, 300, 30, 30);
+  // Nothing in the way: straight above, the pointer under the avatar's middle.
+  const up = placeBubble(av, 100, 24, screen);
+  assert.equal(up.side, 'top');
+  assert.equal(up.top + 24, 300 - 8);
+  assert.equal(up.left + up.tail, 115);
+  // Cards above it: it goes beside or below, never over them.
+  const cards = [R(60, 240, 120, 55)];
+  const s2 = placeBubble(av, 100, 24, { ...screen, hard: cards });
+  const box = { left: s2.left, top: s2.top, right: s2.left + 100, bottom: s2.top + 24 };
+  assert.notEqual(s2.side, 'top');
+  assert.equal(Math.max(0, Math.min(box.bottom, 295) - Math.max(box.top, 240)) * Math.max(0, Math.min(box.right, 180) - Math.max(box.left, 60)), 0);
+  // Near the top under the header and at the screen edge it stays on screen.
+  const s3 = placeBubble(R(2, 52, 24, 24), 140, 36, screen);
+  assert.ok(s3.top >= 54 && s3.left >= 4 && s3.left + 140 <= 371);
+  // No room by the avatar or the seat: a banner with the name, at the nearest clear place.
+  const s4 = placeBubble(av, 100, 24, { ...screen, seat: R(95, 295, 90, 80), hard: [R(0, 140, 375, 159), R(0, 331, 375, 336), R(0, 299, 99, 32), R(131, 299, 244, 32)] });
+  assert.equal(s4.side, 'banner');
+  assert.equal(s4.hardHit, 0);
+  assert.ok(s4.top >= 54 && s4.top + s4.h <= 140);
+  // Cards everywhere: nothing clear, so the screen shows no bubble at all.
+  const s7 = placeBubble(av, 100, 24, { ...screen, hard: [R(0, 0, 375, 667)] });
+  assert.ok(s7.hardHit > 0);
+  // Beside the whole seat when beside the avatar is cards.
+  const seatBox = R(100, 300, 90, 70);
+  const s5 = placeBubble(av, 60, 24, { ...screen, seat: seatBox, hard: [R(132, 300, 58, 70), R(60, 250, 140, 48), R(40, 300, 58, 70), R(60, 334, 140, 60)] });
+  assert.equal(s5.hardHit, 0);
+  assert.equal(s5.side, 'right');
+  assert.equal(s5.left, 198);
+  // A chip count by the avatar: half hiding it for a moment beats moving away from the player.
+  const s6 = placeBubble(av, 100, 24, { ...screen, seat: R(100, 300, 200, 40), soft: [R(90, 270, 30, 12)], hard: [R(132, 300, 58, 30), R(60, 334, 140, 40)] });
+  assert.equal(s6.side, 'top');
+  assert.equal(s6.hardHit, 0);
+  assert.ok(s6.score > 0 && s6.score < 600);
 });
 
 // ── Through the host ─────────────────────────────────────────────────────────

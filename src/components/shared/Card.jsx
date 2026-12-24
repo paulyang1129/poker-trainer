@@ -116,7 +116,7 @@ export default function Card({
   if (isBack) {
     return (
       <div
-        className={containerCls}
+        data-card="" className={containerCls}
         style={{
           ...baseLayout,
           background: look?.back?.bg || 'linear-gradient(145deg, #0d1f45 0%, #071228 100%)',
@@ -174,7 +174,7 @@ export default function Card({
   );
 
   return (
-    <div className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? designId : undefined}>
+    <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? designId : undefined}>
       {inset > 0 && (
         <div aria-hidden="true" style={{
           position: 'absolute', inset, borderRadius: Math.max(2, r - inset), border: `1px solid ${face.frame}`, pointerEvents: 'none',

@@ -98,6 +98,13 @@ body {
 }
 
 /* ── Hand History panel slide-up ─────────────────────────────────────────── */
+/* A chat bubble popping up from a player's avatar (friends/TableChat.jsx). */
+@keyframes chat-pop {
+  from { opacity: 0; transform: scale(0.6); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { [data-testid="friends-seat-bubble"] { animation: none !important; } }
+
 @keyframes slide-up {
   from { transform: translateY(100%); opacity: 0.6; }
   to   { transform: translateY(0);    opacity: 1;   }

@@ -14,7 +14,7 @@ import RebuyDialog from './RebuyDialog';
 import LeaveConfirm from '../shared/LeaveConfirm';
 import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
-import { ChatButton, ChatPanel, ChatBubble, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
+import { ChatButton, ChatPanel, ChatBubble, SeatChatBubbles, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
 import { mergeChat } from '../../engine/tableChat';
 import { HostSession, GuestSession, preActionMove, closeNeedsConfirm } from './friendSession';
 import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
@@ -413,18 +413,28 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const lastLine = chat.at(-1);
   useEffect(() => { if (chatOpen && lastLine) setSeenId(lastLine.id); }, [chatOpen, lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const unread = chatOpen ? 0 : unreadCount(chat, seenId, view.mySeat);
-  // A new line from someone else shows over the table for a few seconds while
-  // the panel is closed (not the backlog you get when you join).
+  // A new message pops up in a bubble from the sender's avatar at the table
+  // (yours too) for a few seconds; the table's own notes, and a message from a
+  // seat that isn't on screen, show over the table bar instead while the panel
+  // is closed. Not the backlog you get when you join.
   const [bubble, setBubble] = useState(null);
+  const [seatBubbles, setSeatBubbles] = useState({});   // seat → line
   const bubbleFrom = useRef(undefined);
   useEffect(() => {
     const prevId = bubbleFrom.current;
     bubbleFrom.current = lastLine?.id ?? null;
     if (!lastLine || lastLine.id === prevId) return;
     if (prevId === undefined && chat.length > 1) return;
-    if (chatOpen || (!lastLine.note && lastLine.seat === view.mySeat) || !chatPopupsOn()) return;
-    setBubble(lastLine);
-    setTimeout(() => setBubble(b => (b?.id === lastLine.id ? null : b)), CHAT_BUBBLE_MS);
+    if (!chatPopupsOn()) return;
+    const line = lastLine;
+    if (!line.note && document.querySelector(`[data-chat-anchor="${line.seat}"]`)) {
+      setSeatBubbles(b => ({ ...b, [line.seat]: line }));
+      setTimeout(() => setSeatBubbles(b => (b[line.seat]?.id === line.id ? (({ [line.seat]: _, ...rest }) => rest)(b) : b)), CHAT_BUBBLE_MS);
+      return;
+    }
+    if (chatOpen || (!line.note && line.seat === view.mySeat)) return;
+    setBubble(line);
+    setTimeout(() => setBubble(b => (b?.id === line.id ? null : b)), CHAT_BUBBLE_MS);
   }, [lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (chatOpen) setBubble(null); }, [chatOpen]);
   const iMuted = view.mySeat >= 0 && !!meta.chatMuted?.[view.mySeat];
@@ -722,6 +732,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         <ChatPanel lines={chat} mySeat={view.mySeat} canChat={view.mySeat >= 0} muted={iMuted} send={send} onClose={() => setChatOpen(false)} />
       )}
       {!chatOpen && <ChatBubble line={bubble} below={noteUp} />}
+      <SeatChatBubbles bubbles={seatBubbles} stamp={stamp} />
       {confirmClose && meta.isHost && (
         <LeaveConfirm
           title="Close this table?"
