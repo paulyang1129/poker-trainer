@@ -66,7 +66,7 @@ for (const [containerW, availH] of [[1232, 420], [1232, 520], [1392, 560], [1392
     const L = fitSeatLayout({
       containerW, botCount: n, availH, heroH: 150, heroHalfW: 90,
       maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD,
-      maxAspect: DESK_TABLE_ASPECT, roundEnds: true,
+      maxAspect: DESK_TABLE_ASPECT, roundEnds: true, bigCards: true,
     });
     const tag = `desk ${containerW}x${availH}/${n} (table ${L.tableW}x${L.tableH})`;
     check(L.tableW <= L.tableH * DESK_TABLE_ASPECT + 0.5, `${tag}: no wider than ${DESK_TABLE_ASPECT}x its height`);
