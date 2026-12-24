@@ -92,7 +92,9 @@ export function offsetToPotFromEdge(mode, edge, edgePx, pileH = 24) {
   if (tr.width === 0 && tr.height === 0) return null;
   const pot = potCentre(table);
   const s = sceneScaleOf(table);
-  const y = edge === 'top' ? tr.top + (edgePx + pileH / 2) * s : tr.bottom - (edgePx + pileH / 2) * s;
+  // edgePx is from the inside of the rail (top/bottom of the table's padding box).
+  const inset = (table.clientTop || 0) + edgePx + pileH / 2;
+  const y = edge === 'top' ? tr.top + inset * s : tr.bottom - inset * s;
   return { dx: 0, dy: Math.round((pot.y - y) / s) };
 }
 
