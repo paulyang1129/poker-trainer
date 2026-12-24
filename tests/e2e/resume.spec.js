@@ -385,8 +385,11 @@ test('RS-15 · Bots: the hand in progress comes back at each turn, saved to hist
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__POKER_STATE__?.phase && window.__POKER_STATE__.phase !== 'setup', null, { timeout: 10_000 });
   await page.waitForTimeout(500);
+  // The result shows again (RS-14) and is not saved a second time.
   expect(await historyCount(page)).toBe(hist + 1);
-  expect((await botsState(page)).handNum).toBe(before.handNum + 1);
+  const shown = await botsState(page);
+  expect(shown.handNum).toBe(before.handNum);
+  expect(shown.phase).toBe('result');
 });
 
 test('RS-16 · Bots: a reload while the bots answer your all-in keeps their answers', async ({ page }) => {
