@@ -46,6 +46,12 @@ export function useDesktop() {
   return useMedia(DESK_QUERY);
 }
 
+// A computer screen taller than the short-screen layout (index.css, max-height
+// 780px): room for your own cards at the bigger size without the table scrolling.
+export function useRoomyDesktop() {
+  return useMedia(`${DESK_QUERY} and (min-height: 781px)`);
+}
+
 // A computer screen with room for a taller Trainer table (and the story beside it).
 export function useTallDesktop() {
   return useMedia(`${DESK_QUERY} and (min-height: 860px)`);

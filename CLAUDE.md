@@ -227,8 +227,8 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   the page widens to up to 1600px, `.desk-cols` puts a screen's two parts side by side (Trainer start and review,
   Bots setup, Friends lobby, Evaluator), `.desk-hand` puts the Trainer's situation story in a narrow column on the left (an empty one the same width on the right keeps the table centred), the Bots
   and Friends tables grow to `DESK_TABLE_MAX_W` x `DESK_TABLE_HS` (seatLayout.js) with bigger cards than a phone
-  (`bigCards`: board md from 240px tall, lg 64x96 from 300px; your own cards lg; the Trainer's board and your cards lg,
-  xl 80x116 on a tall window)
+  (`bigCards`: board md from 240px tall, lg 64x96 from 300px; your own cards lg once the window is over 780px tall
+  (`useRoomyDesktop`; shorter windows keep md so the table still fits); the Trainer's board lg, xl 80x116 on a tall window)
   (feltSpots keeps board and pot centred) but never wider than `DESK_TABLE_ASPECT` (2.2) x their height, with fully
   round ends (`maxAspect` / `roundEnds` in fitSeatLayout; the Trainer table too), so every computer-screen table is a
   centred oval rather than a strip across the page, and the action buttons stay 760px wide. Phones never match it.

@@ -16,7 +16,7 @@ import { SeatAvatar } from '../shared/PlayerAvatars';
 import { HERO_AVATAR, CHIP_TEXT, botAvatarStyle } from '../../ui/theme';
 import { botLook } from '../../ui/botLook';
 import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
-import { useDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
+import { useDesktop, useRoomyDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { fmt } from '../../engine/constants';
@@ -107,6 +107,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
   // ── Seat layout (same fit as the Bots table) ──────────────────────────────
   const side = useSideLayout();
   const desk = useDesktop() && !side;
+  const roomy = useRoomyDesktop() && !side; // your cards bigger, when the window isn't short
   // dealtIn: the record at your seat is yours, not the last player's in a seat you just took.
   const inHand = !!h?.dealtIn;
   const { room, areaRef, blockRef, heroRef } = useTableRoom({ side, heroKey: `${view.mySeat}:${inHand}:${h?.num ?? ''}` });
@@ -242,7 +243,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
         variant="hero"
         avatarNode={<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>}
         cards={myP.hole || []}
-        cardSize={desk ? 'lg' : 'md'}
+        cardSize={roomy ? 'lg' : 'md'}
         faceDown={false}
         dealKey={h.num}
         seatId="player"

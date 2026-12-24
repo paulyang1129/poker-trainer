@@ -46,7 +46,7 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
-import { useDesktop, useSideLayout, useTallDesktop } from '../shared/useTableFit';
+import { useDesktop, useRoomyDesktop, useSideLayout, useTallDesktop } from '../shared/useTableFit';
 
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
@@ -90,6 +90,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // Computer screens: the story beside the table, and a bigger table.
   const desk = useDesktop() && !side;
   const tall = useTallDesktop() && !side;
+  const roomy = useRoomyDesktop() && !side; // your cards bigger, when the window isn't short
   const tableLook = tall ? TRAINER_TABLE.tall : desk ? TRAINER_TABLE.desk : TRAINER_TABLE.phone;
   const tableSpots = trainerSpots(tableLook);
   const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
@@ -1143,7 +1144,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
         variant="hero"
         avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} look={playerLook} />}
         cards={game.holeCards}
-        cardSize={tableLook.hero}
+        cardSize={roomy ? tableLook.hero : 'md'}
         faceDown={false}
         dealKey={dealKey}
         seatId="player"

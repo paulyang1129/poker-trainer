@@ -201,6 +201,13 @@ async function bots(vp, n, withRaise) {
       const confirm = page.locator('[data-testid="raise-confirm"]');
       if (await confirm.count() && !(await confirm.isVisible())) problems.push(`${label}: the raise menu's confirm button is off the screen`);
       await shot(page, `${label}-raise-menu.png`);
+    } else if (vp.name.startsWith('desktop')) {
+      // Computer screens: the flop on the felt, for the board cards' size beside the bets and the pot.
+      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /^(Call|Check)/ }).first().click();
+      await page.waitForFunction(() => ['flop', 'turn', 'river'].includes(window.__POKER_STATE__?.phase) && !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+      await page.waitForTimeout(1200);
+      await check(page, `${label}-flop`, 'bots', '[data-testid^="bot-seat-"]', '[data-testid^="bet-chip-"]');
+      await shot(page, `${label}-flop.png`);
     }
   } catch (e) {
     problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
