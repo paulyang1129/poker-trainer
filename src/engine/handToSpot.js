@@ -29,6 +29,8 @@ export function handToSpot(record) {
 
   const stacks = {};
   for (const p of seats) stacks[p.position] = toBB(Number(p.start) || 0);
+  // Everyone the same: one stack for all (the setup's "Everyone" box), not one per seat.
+  const allSame = Object.values(stacks).every(v => v === stacks[hero]);
 
   // Moves: blinds are posted by the builder; every other action becomes
   // fold / check / call / raise-to, counted from each seat's bet this street.
@@ -65,7 +67,7 @@ export function handToSpot(record) {
 
   const setup = {
     ...defaultSetup(n),
-    players: n, hero, stackBB: stacks[hero], stacks, ante: 0,
+    players: n, hero, stackBB: stacks[hero], stacks: allSame ? {} : stacks, ante: 0,
     units: 'chips', blinds: { sb, bb },
     heroCards: heroCards.map(c => ({ rank: c.rank, suit: c.suit })),
     board, oppCards, actions,

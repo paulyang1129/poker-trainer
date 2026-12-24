@@ -1118,7 +1118,10 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot;
   await page.addInitScript(() => {
     localStorage.removeItem('poker-trainer-botpractice-chips');
     localStorage.setItem('poker-trainer-tab', 'bots');
-    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200 };
+    // 100 BB at the table and the rest of the bank in reserve: calling every street
+    // can bust the player, and since busting opens the buy-back window (no longer
+    // the end of the table) the loop below buys back in and keeps playing.
+    window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, defaultBuyInBB: 100 };
   });
   await goToBots(page);
   await startGame(page, 3);
@@ -1175,6 +1178,11 @@ test('W — no stray chips on the result screen; collect ghosts land on the pot;
     const s = await gs(page);
     if (s?.phase === 'result' && lastPhase !== 'result') results++;
     lastPhase = s?.phase;
+    const buyBack = page.locator('[data-testid="buyback-buy"]');
+    if (await buyBack.isEnabled({ timeout: 50 }).catch(() => false)) {
+      await buyBack.click({ timeout: 1500 }).catch(() => {});
+      continue;
+    }
     const main = page.locator('[data-testid="main-action-buttons"]');
     const fold = main.locator('button', { hasText: 'Fold' });
     if (await fold.isEnabled({ timeout: 50 }).catch(() => false)) {
