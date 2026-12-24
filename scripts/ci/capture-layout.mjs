@@ -132,8 +132,10 @@ async function check(page, label, mode, seatSel, chipSel) {
     // radius less the rail (100 on phones; a computer screen's oval has round ends).
     const felt = table && (() => {
       const t = r(table);
-      const radius = Math.min(parseFloat(getComputedStyle(table).borderTopLeftRadius) || 100, t.height / 2, t.width / 2);
-      return { x: t.x + 20, y: t.y + 20, width: t.width - 40, height: t.height - 40, radius: radius - 20 };
+      // A computer screen draws the scene larger (SceneScale): CSS sizes times k on screen.
+      const k = table.offsetWidth ? t.width / table.offsetWidth : 1;
+      const radius = Math.min((parseFloat(getComputedStyle(table).borderTopLeftRadius) || 100) * k, t.height / 2, t.width / 2);
+      return { x: t.x + 20 * k, y: t.y + 20 * k, width: t.width - 40 * k, height: t.height - 40 * k, radius: radius - 20 * k };
     })();
     return {
       vw: innerWidth, vh: innerHeight,
@@ -201,6 +203,13 @@ async function bots(vp, n, withRaise) {
       const confirm = page.locator('[data-testid="raise-confirm"]');
       if (await confirm.count() && !(await confirm.isVisible())) problems.push(`${label}: the raise menu's confirm button is off the screen`);
       await shot(page, `${label}-raise-menu.png`);
+    } else if (vp.name.startsWith('desktop')) {
+      // Computer screens: the flop on the felt, for the board cards' size beside the bets and the pot.
+      await page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /^(Call|Check)/ }).first().click();
+      await page.waitForFunction(() => ['flop', 'turn', 'river'].includes(window.__POKER_STATE__?.phase) && !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+      await page.waitForTimeout(1200);
+      await check(page, `${label}-flop`, 'bots', '[data-testid^="bot-seat-"]', '[data-testid^="bet-chip-"]');
+      await shot(page, `${label}-flop.png`);
     }
   } catch (e) {
     problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);

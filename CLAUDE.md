@@ -232,11 +232,14 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   checks every table at phone sizes upright and sideways, tablet and desktop.
 - Computer screens (`DESK_QUERY` in useTableFit.js: at least 1024px wide and 600px tall, mirrored in index.css):
   the page widens to up to 1600px, `.desk-cols` puts a screen's two parts side by side (Trainer start and review,
-  Bots setup, Friends lobby, Evaluator), `.desk-hand` puts the Trainer's situation story beside the table, the Bots
-  and Friends tables grow to `DESK_TABLE_MAX_W` x `DESK_TABLE_HS` (seatLayout.js) with md board cards from 280px tall
+  Bots setup, Friends lobby, Evaluator), `.desk-hand` puts the Trainer's situation story in a narrow column on the left (an empty one the same width on the right keeps the table centred), the Bots
+  and Friends tables grow to `DESK_TABLE_MAX_W` x `DESK_TABLE_HS` (seatLayout.js), board md from 240px tall (`bigCards`)
   (feltSpots keeps board and pot centred) but never wider than `DESK_TABLE_ASPECT` (2.2) x their height, with fully
   round ends (`maxAspect` / `roundEnds` in fitSeatLayout; the Trainer table too), so every computer-screen table is a
-  centred oval rather than a strip across the page, and the action buttons stay 760px wide. Phones never match it.
+  centred oval rather than a strip across the page. The whole table scene (table, seats, chips, cards, your seat) is
+  drawn larger by `SceneScale` (a CSS transform, `useDeskScale`: 1.15 over 780px tall, 1.3 from 900, 1.4 from 1050,
+  1 on short windows) so everything keeps the phone's proportions; measured chip flights divide by `sceneScaleOf`
+  (ui/sceneScale.js) and useTableRoom gives the fit the height in the scene's own pixels, and the action buttons stay 760px wide. Phones never match it.
 - `index.css` for design tokens (CSS custom properties), keyframe animations, and custom scrollbar styles
 - Inline `style={{}}` only for dynamic values (e.g., percentage widths)
 - No CSS modules

@@ -183,10 +183,11 @@ function heightOf(l, heroH, heroGap = HERO_GAP) {
 //              computer screen); the share above is then of the widest the
 //              tallest height allows
 //   roundEnds: fully round ends (corner radius half the height), an oval
+//   bigCards:  a computer screen's board cards step up sooner (boardCardSize)
 export function fitSeatLayout({
   containerW, botCount, tableH = TABLE_H, tableHs = null,
   availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W, minShare = 0, seatPad = 2,
-  maxAspect = Infinity, roundEnds = false,
+  maxAspect = Infinity, roundEnds = false, bigCards = false,
 }) {
   const heights = tableHs ?? [tableH];
   const maxW = Math.min(maxTableW, Math.floor(containerW));
@@ -207,8 +208,8 @@ export function fitSeatLayout({
           if (l.overlaps || l.halfSpan > limit) continue;
           const total = heightOf(l, heroH);
           const tucked = heightOf(l, heroH, HERO_TUCK);
-          const fit = total <= availH ? toPixels(l, total, true, HERO_GAP)
-            : tucked <= availH ? toPixels(l, tucked, true, HERO_TUCK) : null;
+          const fit = total <= availH ? toPixels(l, total, true, HERO_GAP, bigCards)
+            : tucked <= availH ? toPixels(l, tucked, true, HERO_TUCK, bigCards) : null;
           if (fit) {
             if (w >= wideEnough) return fit;
             if (!small) small = fit;
@@ -221,19 +222,20 @@ export function fitSeatLayout({
     }
   }
   if (small) return small;
-  if (best) return toPixels(best.l, best.total, false, HERO_TUCK);
+  if (best) return toPixels(best.l, best.total, false, HERO_TUCK, bigCards);
   // Nothing fits the width either (very narrow screen): smallest table, narrow seats.
   const lastH = heights[heights.length - 1];
   const l = seatLayoutFor({ tableW: Math.min(TABLE_MIN_W, maxW), tableH: lastH, botCount, variant: 'side', heroHalfW, radius: radiusFor(lastH) });
-  return toPixels(l, heightOf(l, heroH), false);
+  return toPixels(l, heightOf(l, heroH), false, HERO_GAP, bigCards);
 }
 
-function toPixels(l, total, fitsHeight, heroGap = HERO_GAP) {
+function toPixels(l, total, fitsHeight, heroGap = HERO_GAP, bigCards = false) {
   const ox = l.tableW / 2, oy = l.tableH / 2;
   return {
     tableW: l.tableW,
     tableH: l.tableH,
     radius: l.radius,
+    boardSize: boardCardSize(l.tableH, bigCards),
     variant: l.variant,
     variants: l.variants,
     padTop: Math.ceil(l.above) + 4,
@@ -253,7 +255,7 @@ function toPixels(l, total, fitsHeight, heroGap = HERO_GAP) {
 // Where the board, the pot and your bet pile sit on a table of height tableH (the
 // layout zones in PokerTable.jsx are for 220px; a taller table moves them down to
 // stay centred). cardH: the board cards' height (Card sm 52, md 70).
-export const BOARD_CARD_H = { sm: 52, md: 70 };
+export const BOARD_CARD_H = { sm: 52, md: 70, lg: 96 };
 export function feltSpots(tableH, cardH = BOARD_CARD_H.sm) {
   const shift = (tableH - TABLE_H) / 2;
   const extra = Math.max(0, (cardH - BOARD_CARD_H.sm) / 2);
@@ -266,5 +268,7 @@ export function feltSpots(tableH, cardH = BOARD_CARD_H.sm) {
   };
 }
 
-// Board cards: the bigger size once the table is tall enough for them.
-export const boardCardSize = (tableH) => (tableH >= 280 ? 'md' : 'sm');
+// Board cards: the bigger size once the table is tall enough for them. A computer
+// screen (big) steps up sooner, so the board stays easy to read (the whole table
+// is drawn larger there, SceneScale, so md already reads as a big card).
+export const boardCardSize = (tableH, big = false) => (tableH >= (big ? 240 : 280) ? 'md' : 'sm');

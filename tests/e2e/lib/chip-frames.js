@@ -50,7 +50,7 @@ export function installSampler() {
     if (table) {
       const tr = table.getBoundingClientRect();
       const pill = table.querySelector('[data-testid="pot-display"]');
-      const potY = pill ? (() => { const r = pill.getBoundingClientRect(); return r.top + r.height / 2; })() : tr.top + Number(table.dataset.potTop ?? 118) + 13;
+      const potY = pill ? (() => { const r = pill.getBoundingClientRect(); return r.top + r.height / 2; })() : tr.top + (Number(table.dataset.potTop ?? 118) + 13) * (table.offsetHeight ? tr.height / table.offsetHeight : 1); // a computer screen draws the scene larger (SceneScale)
       const piles = [];
       const stacks = new Set();
       table.querySelectorAll('svg').forEach(svg => {

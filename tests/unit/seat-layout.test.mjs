@@ -66,11 +66,12 @@ for (const [containerW, availH] of [[1232, 420], [1232, 520], [1392, 560], [1392
     const L = fitSeatLayout({
       containerW, botCount: n, availH, heroH: 150, heroHalfW: 90,
       maxTableW: DESK_TABLE_MAX_W, tableHs: DESK_TABLE_HS, minShare: DESK_MIN_SHARE, seatPad: DESK_SEAT_PAD,
-      maxAspect: DESK_TABLE_ASPECT, roundEnds: true,
+      maxAspect: DESK_TABLE_ASPECT, roundEnds: true, bigCards: true,
     });
     const tag = `desk ${containerW}x${availH}/${n} (table ${L.tableW}x${L.tableH})`;
     check(L.tableW <= L.tableH * DESK_TABLE_ASPECT + 0.5, `${tag}: no wider than ${DESK_TABLE_ASPECT}x its height`);
     check(L.radius === L.tableH / 2, `${tag}: round ends`);
+    check(L.boardSize === (L.tableH >= 240 ? 'md' : 'sm'), `${tag}: board cards step up sooner (${L.boardSize})`);
     L.seats.forEach((p, i) => {
       const sz = SEAT_SIZES[L.variants[i]];
       check(!boxHitsRoundedRect(p.x, p.y, sz.w / 2, sz.h / 2, L.tableW, L.tableH, L.radius, SEAT_GAPS[L.variants[i]] - 0.5), `${tag}: seat ${i} clears the rail`);

@@ -50,7 +50,8 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
-import { useDesktop, useSideLayout, useTallDesktop } from '../shared/useTableFit';
+import { useDesktop, useDeskScale, useSideLayout, useTallDesktop } from '../shared/useTableFit';
+import SceneScale from '../shared/SceneScale';
 
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
@@ -107,6 +108,9 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // Computer screens: the story beside the table, and a bigger table.
   const desk = useDesktop() && !side;
   const tall = useTallDesktop() && !side;
+  // A computer screen draws the table scene larger (SceneScale): the table, both
+  // seats, chips and cards together, so they keep their proportions.
+  const deskScale = useDeskScale();
   const tableLook = tall ? TRAINER_TABLE.tall : desk ? TRAINER_TABLE.desk : TRAINER_TABLE.phone;
   const tableSpots = trainerSpots(tableLook);
   const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
@@ -1323,9 +1327,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const tableColumn = (
     <>
       {/* Up against the table's top rail, so the table and buttons fit short screens. */}
-      <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
-      {table}
-      {heroSeat}
+      <SceneScale scale={desk ? deskScale : 1} className="space-y-2">
+        <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
+        {table}
+        {heroSeat}
+      </SceneScale>
       {streetRow}
       {actionBar}
     </>

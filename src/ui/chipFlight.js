@@ -8,6 +8,12 @@
 // Each game mode lives in an element with data-mode (App.jsx), and both modes
 // can be mounted at once, so lookups stay inside the node's own mode.
 
+import { sceneScaleOf } from './sceneScale.js';
+
+// Inside a scene drawn larger on a computer screen (SceneScale), measurements are in
+// screen pixels and the offsets set back as styles are in the scene's own pixels, so
+// every measured offset is divided by the scene's scale (1 on phones).
+
 function root(node) {
   return node?.closest?.('[data-mode]') ?? document;
 }
@@ -18,8 +24,9 @@ function centre(el) {
 }
 
 function setVars(node, from, to, xVar, yVar) {
-  node.style.setProperty(xVar, `${Math.round(to.x - from.x)}px`);
-  node.style.setProperty(yVar, `${Math.round(to.y - from.y)}px`);
+  const s = sceneScaleOf(node);
+  node.style.setProperty(xVar, `${Math.round((to.x - from.x) / s)}px`);
+  node.style.setProperty(yVar, `${Math.round((to.y - from.y) / s)}px`);
 }
 
 // Offset from the node's static anchor (its parent, which isn't animated) to
@@ -51,7 +58,7 @@ function modeRoot(mode) {
 function potCentre(table) {
   const tr = table.getBoundingClientRect();
   const pill = table.querySelector('[data-testid="pot-display"]');
-  const y = pill ? centre(pill).y : tr.top + Number(table.dataset.potTop ?? 118) + 13;
+  const y = pill ? centre(pill).y : tr.top + (Number(table.dataset.potTop ?? 118) + 13) * sceneScaleOf(table);
   return { x: tr.left + tr.width / 2, y };
 }
 
@@ -65,7 +72,8 @@ export function offsetToPotFrom(el) {
   if (r.width === 0 && r.height === 0) return null;
   const pot = potCentre(table);
   const c = centre(el);
-  return { dx: Math.round(pot.x - c.x), dy: Math.round(pot.y - c.y) };
+  const s = sceneScaleOf(table);
+  return { dx: Math.round((pot.x - c.x) / s), dy: Math.round((pot.y - c.y) / s) };
 }
 
 // Same, for the pile with this data-testid (e.g. "bet-chip-player") in this mode;
@@ -83,8 +91,11 @@ export function offsetToPotFromEdge(mode, edge, edgePx, pileH = 24) {
   const tr = table.getBoundingClientRect();
   if (tr.width === 0 && tr.height === 0) return null;
   const pot = potCentre(table);
-  const y = edge === 'top' ? tr.top + edgePx + pileH / 2 : tr.bottom - edgePx - pileH / 2;
-  return { dx: 0, dy: Math.round(pot.y - y) };
+  const s = sceneScaleOf(table);
+  // edgePx is from the inside of the rail (top/bottom of the table's padding box).
+  const inset = (table.clientTop || 0) + edgePx + pileH / 2;
+  const y = edge === 'top' ? tr.top + inset * s : tr.bottom - inset * s;
+  return { dx: 0, dy: Math.round((pot.y - y) / s) };
 }
 
 // Ref callback for a sweep ghost (the element carrying .chip-collect-to-pot): aims
@@ -116,7 +127,8 @@ export function rememberPotPile(node) {
   const t = table.getBoundingClientRect();
   const r = node.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return;
-  potPiles.set(table, { x: r.left + r.width / 2 - t.left, y: r.top - t.top });
+  const s = sceneScaleOf(table);
+  potPiles.set(table, { x: (r.left + r.width / 2 - t.left) / s, y: (r.top - t.top) / s });
 }
 
 // Sets xVar/yVar on the flying pile to the offset from its anchor to the pot pile
@@ -128,6 +140,7 @@ export function startAtPotPile(node, xVar, yVar) {
   if (!anchor || !p) return;
   const t = table.getBoundingClientRect();
   const a = anchor.getBoundingClientRect();
-  node.style.setProperty(xVar, `${Math.round(t.left + p.x - (a.left + a.width / 2))}px`);
-  node.style.setProperty(yVar, `${Math.round(t.top + p.y - a.top)}px`);
+  const s = sceneScaleOf(table);
+  node.style.setProperty(xVar, `${Math.round(p.x - (a.left + a.width / 2 - t.left) / s)}px`);
+  node.style.setProperty(yVar, `${Math.round(p.y - (a.top - t.top) / s)}px`);
 }

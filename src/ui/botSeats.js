@@ -1,4 +1,5 @@
 import { feltSpots, boardCardSize, BOARD_CARD_H } from './seatLayout.js';
+import { sceneScaleOf } from './sceneScale.js';
 // Where each bot's seat and bet chips sit on the Bots table, as CSS styles,
 // and offsets used by the chip-flight animations.
 // ── Seat model ───────────────────────────────────────────────────────────────────
@@ -29,7 +30,7 @@ export function seatStyleFrom(layout, botIndex) {
 export function layoutOffsetToPot(layout, botIndex) {
   const p = layout?.chips?.[botIndex];
   if (!p) return { dx: 0, dy: 110 };
-  const potY = feltSpots(layout.tableH, BOARD_CARD_H[boardCardSize(layout.tableH)]).potTop + 13 - layout.tableH / 2; // pot centre, from the table's centre
+  const potY = feltSpots(layout.tableH, BOARD_CARD_H[layout.boardSize ?? boardCardSize(layout.tableH)]).potTop + 13 - layout.tableH / 2; // pot centre, from the table's centre
   return { dx: -(p.x - layout.tableW / 2), dy: potY - (p.y - layout.tableH / 2) };
 }
 
@@ -50,8 +51,9 @@ export function getBotSeatOffset(botId) {
   if (!tableEl || !seatEl) return { dx: 0, dy: -60 };
   const tr = tableEl.getBoundingClientRect();
   const sr = seatEl.getBoundingClientRect();
+  const s  = sceneScaleOf(tableEl); // screen pixels -> the scene's own (SceneScale)
   return {
-    dx: (sr.left + sr.width  / 2) - (tr.left + tr.width  / 2),
-    dy: (sr.top  + sr.height / 2) - (tr.top  + Number(tableEl.dataset.potTop ?? 118)),
+    dx: ((sr.left + sr.width  / 2) - (tr.left + tr.width  / 2)) / s,
+    dy: ((sr.top  + sr.height / 2) - tr.top) / s - Number(tableEl.dataset.potTop ?? 118),
   };
 }
