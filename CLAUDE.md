@@ -250,6 +250,16 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   (`tests/unit/engine-portable.test.mjs` enforces this). Use `.js` extensions on engine imports.
 - Test hooks: read overrides only through `testOverrides()`; it returns `{}` in production builds.
 - All saved data goes through `src/platform/storage.js` (one file to swap for native storage).
+- A reload comes back to where you were. The tab is saved (`poker-trainer-tab`, and per browser tab in sessionStorage);
+  each screen keeps a note for this browser tab with `loadResume`/`saveResume` (storage.js, sessionStorage keys
+  `poker-trainer-resume-*`): Review's Odds and Hand strength cards (`odds`, `hand-strength`; Review a hand has its own pref);
+  the Trainer spot (`trainer`: each spot is dealt from a seed with `seededRng`, so `{ deal, review, leak }` re-deals the same
+  cards at your decision, or reopens a finished hand's review without counting it again); the Bots table (`bots`: level,
+  bots with their brains and hand-start stacks, button, reserve, sitting count, Sit & Go state; a reload deals the next hand,
+  the hand that was on counts as a fold for you, and a Sit & Go with all your chips in the pot finishes you); a Friends table
+  (`friends`: code; a guest knocks again for up to 10s and is back in the seat the table kept; a host alone with bots is
+  told the table closed). Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
+  `resumeOn`); tests/e2e/resume.spec.js covers it.
 - Pure visual math (seat positions, colors) goes in `src/ui/`.
 
 ### Practice situations (Trainer)
