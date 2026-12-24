@@ -89,16 +89,27 @@ export class TableSession {
     return seats;
   }
 
-  emit() {
+  // Hands the screen the latest view. Presence alone (who's online) only
+  // redraws when someone came or went, and the clocks are counted down from
+  // when the server sent them, so a redraw never restarts the turn clock.
+  emit(onlyIfOnlineChanged = false) {
     if (!this.view) return;
     const online = this.onlineSeats();
     if (this.view.mySeat >= 0) online.add(this.view.mySeat);
     const connected = this.view.seats.map((s, i) => !!s && (!!s.bot || online.has(i)));
-    this.onView(this.view, { ...this.meta, connected });
+    const key = connected.join();
+    if (onlyIfOnlineChanged && key === this.connectedKey) return;
+    this.connectedKey = key;
+    const gone = Date.now() - (this.metaAt || Date.now());
+    const left = (ms) => (ms > 0 ? Math.max(1, ms - gone) : ms);
+    this.onView(this.view, {
+      ...this.meta, connected,
+      turnMsLeft: left(this.meta?.turnMsLeft), nextHandMsLeft: left(this.meta?.nextHandMsLeft),
+    });
   }
 
   presenceChanged() {
-    this.emit();
+    this.emit(true);
     // Whoever goes first at ticking may have changed.
     this.scheduleTick();
   }
