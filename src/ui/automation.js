@@ -6,3 +6,11 @@
 export function isAutomatedBrowser() {
   return typeof navigator !== 'undefined' && !!navigator.webdriver;
 }
+
+// Coming back to where you were after a reload (platform/storage.js loadResume)
+// is for people; the end-to-end suite reloads and re-opens pages expecting a
+// fresh screen, so there it's on only with the `resume` test override.
+import { testOverrides } from '../engine/testOverrides.js';
+export function resumeOn() {
+  return !isAutomatedBrowser() || !!testOverrides().resume;
+}

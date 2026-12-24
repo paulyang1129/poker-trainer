@@ -9,7 +9,21 @@ import CardPicker from '../evaluator/CardPicker';
 import PlayerHand from './PlayerHand';
 import PotOddsPanel from './PotOddsPanel';
 import { calcEquity, checkInputs, MAX_PLAYERS } from '../../engine/oddsCalculator';
-import { evaluateBestHand } from '../../engine/handEvaluator';
+import { evaluateBestHand, RANKS, SUITS } from '../../engine/handEvaluator';
+import { loadResume, saveResume } from '../../platform/storage';
+import { resumeOn } from '../../ui/automation';
+
+// What you typed comes back after a reload (cards as the picker made them).
+const RESUME_KEY = 'odds';
+const okCard = c => c == null || (typeof c === 'object' && RANKS.includes(c.rank) && SUITS.includes(c.suit));
+function resumed() {
+  if (!resumeOn()) return null;
+  const r = loadResume(RESUME_KEY);
+  const hands = Array.isArray(r?.players) && r.players.length >= 2 && r.players.length <= MAX_PLAYERS
+    && r.players.every(h => Array.isArray(h) && h.length === 2 && h.every(okCard));
+  const boardOk = Array.isArray(r?.board) && r.board.length === 5 && r.board.every(okCard);
+  return hands && boardOk ? r : null;
+}
 
 const BOARD_NAMES = ['first flop card', 'second flop card', 'third flop card', 'turn card', 'river card'];
 const emptyHand = () => [null, null];
@@ -44,11 +58,13 @@ function slotName(slot) {
 }
 
 export default function OddsCalculator({ incoming = null, onBack = null }) {
-  const [players, setPlayers] = useState(startPlayers);
-  const [board, setBoard] = useState(startBoard);
-  const [activeSlot, setActiveSlot] = useState({ kind: 'p', p: 0, i: 0 });
-  const [pot, setPot] = useState('');
-  const [toCall, setToCall] = useState('');
+  const [saved] = useState(resumed);
+  const [players, setPlayers] = useState(() => saved?.players ?? startPlayers());
+  const [board, setBoard] = useState(() => saved?.board ?? startBoard());
+  const [activeSlot, setActiveSlot] = useState(() => (saved ? null : { kind: 'p', p: 0, i: 0 }));
+  const [pot, setPot] = useState(() => (typeof saved?.pot === 'string' ? saved.pot : ''));
+  const [toCall, setToCall] = useState(() => (typeof saved?.toCall === 'string' ? saved.toCall : ''));
+  useEffect(() => { saveResume(RESUME_KEY, { players, board, pot, toCall }); }, [players, board, pot, toCall]);
   // The last answer, tagged with the inputs it was for (so a stale one shows dimmed).
   const [calc, setCalc] = useState({ key: '', result: null });
 

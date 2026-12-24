@@ -22,7 +22,8 @@ import {
   fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
 } from '../../engine/friendTable';
 import { BIG_BLIND, fmt } from '../../engine/constants';
-import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand } from '../../platform/storage';
+import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, loadResume, saveResume } from '../../platform/storage';
+import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
 import { testOverrides } from '../../engine/testOverrides';
 
@@ -31,6 +32,11 @@ const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
 
 // What the host typed in the stack box: digits only, shown with commas.
 const stackDigits = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+
+// The note this browser tab keeps of the table you're at, and how long a reload
+// keeps knocking to get back in.
+const RESUME_KEY = 'friends';
+const REJOIN_MS = 10_000;
 
 // Who you are at a table, kept so a reload puts you back in your seat. With
 // ?net=local every tab is its own player, so the id lives in the tab instead.
@@ -180,7 +186,48 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   };
 
   // Close the table cleanly when this screen goes away.
-  useEffect(() => () => sessionRef.current?.stop(), []);
+  const goneRef = useRef(false);
+  useEffect(() => () => { goneRef.current = true; sessionRef.current?.stop(); }, []);
+
+  // A reload puts you back at the table you were at: the table keeps your seat
+  // (sitting out) for you, so this browser tab notes the code and knocks again.
+  // A host's table moves to a friend's browser when the page goes, so a host
+  // comes back as a player there; a host alone with bots has no one to hand the
+  // table to, and it closes.
+  const withOthers = phase === 'table' && !!view && (!meta?.isHost
+    || view.seats.some((st, i) => !!st && !st.bot && i !== view.mySeat));
+  useEffect(() => {
+    if (phase === 'table' && meta?.code) saveResume(RESUME_KEY, { code: meta.code, withOthers });
+    else if (phase !== 'connecting') saveResume(RESUME_KEY, null);
+  }, [phase, meta?.code, withOthers]);
+  // (An invite link to another table wins; the link you came in by is the same table.)
+  const [resumeNote] = useState(() => {
+    const r = resumeOn() ? loadResume(RESUME_KEY) : null;
+    return r && (!invited || r.code === joinCode) ? r : null;
+  });
+  useEffect(() => {
+    const r = resumeNote;
+    if (!r || !isTableCode(r.code)) return;
+    if (!r.withOthers) { showNote('Your table closed when the page reloaded.'); return; }
+    (async () => {
+      const code = r.code;
+      setJoinCode(code);
+      setPhase('connecting');
+      setChat([]);
+      // A host's table can take a few seconds to open in a friend's browser.
+      const until = Date.now() + REJOIN_MS;
+      while (!goneRef.current) {
+        const s = new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
+        sessionRef.current = s;
+        try { await s.start(); lastCodeRef.current = code; return; } catch { if (sessionRef.current === s) sessionRef.current = null; }
+        if (Date.now() >= until) break;
+        await new Promise(ok => setTimeout(ok, 800));
+      }
+      if (goneRef.current) return;
+      setPhase('lobby');
+      showError('That table has closed.');
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A host closing the tab: the table carries on in a friend's browser. Say so
   // to them now (best effort: the page may be gone before it's sent; then they
