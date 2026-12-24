@@ -11,7 +11,7 @@ import {
 } from '../../src/engine/situations.js';
 import { dealSpot, gradeMultiwayDecision, multiwayActionLog } from '../../src/engine/multiwaySpots.js';
 import { GENERATED } from '../../src/engine/situationsGenerated.data.js';
-import { GENERATED_COUNTS, describeHand } from '../../src/engine/situationsGenerated.js';
+import { GENERATED_COUNTS, describeHand, replayLine } from '../../src/engine/situationsGenerated.js';
 import { adviseSpot } from '../../src/engine/spotAdvisor.js';
 import { spotCatalog } from '../../src/engine/leakFinder.js';
 import { seededRng } from '../../src/engine/botBrain/rng.js';
@@ -108,6 +108,27 @@ for (const tpl of GEN) {
       if (v.best.includes('raise') && v.size) ok(!!g.sizing && g.sizing.to > d.oppStreetBet, `${name}: a size is suggested`);
     }
   }
+}
+
+// Facing a bet that leaves the bettor a sliver behind (a quarter of the pot or
+// less), raising them all in is only a call: it's never the one right answer.
+{
+  let n = 0;
+  for (const t of GENERATED) t.depths.forEach((d, di) => {
+    const rp = replayLine(t.n, t.hero, d.st, d.mv);
+    if (rp.toCall <= 0 || rp.othersAllIn) return;
+    const put = {};
+    for (const m of rp.moves) put[m.pos] = (put[m.pos] || 0) + (m.add || 0);
+    const blind = t.n === 2 ? { BTN: 0.5, BB: 1 } : { SB: 0.5, BB: 1 };
+    const behind = rp.live.map(p => d.st[p] - (put[p] || 0) - (blind[p] || 0));
+    if (Math.max(...behind) > 0.25 * (rp.pot + rp.toCall)) return;
+    for (const sp of t.spots.filter(x => x[0] === di)) {
+      const best = d.mv.split(' / ').length === 1 ? sp[2] : sp[3];
+      ok(!best.includes('r'), `${t.id}@${d.bb}: a raise is never best against a nearly all-in bet (${sp[1]})`);
+      n++;
+    }
+  });
+  ok(n > 50, `checked ${n} hands against a nearly all-in bet`);
 }
 
 // ── Still what the advisor says ─────────────────────────────────────────────
