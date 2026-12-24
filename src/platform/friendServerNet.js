@@ -125,6 +125,13 @@ const testTiming = () => {
   } catch { return null; }
 };
 
+// Kept open: a channel closed straight after posting can lose the message.
+const outChannels = new Map();
+function outChannel(topic) {
+  if (!outChannels.has(topic)) outChannels.set(topic, new BroadcastChannel(topic));
+  return outChannels.get(topic);
+}
+
 export async function localHandle(req, now = Date.now()) {
   return withLock(async () => {
     let code = req.code;
@@ -142,11 +149,7 @@ export async function localHandle(req, now = Date.now()) {
     const res = handleRequest(record, { ...req, code, testTiming: testTiming() }, { now, rng, allowTestTiming: true });
     if (res.closed) localStorage.removeItem(STORE + code);
     else if (res.changed) localStorage.setItem(STORE + code, JSON.stringify(res.record));
-    for (const p of res.pushes) {
-      const ch = new BroadcastChannel(await playerTopic(code, p.to));
-      ch.postMessage(p.msg);
-      ch.close();
-    }
+    for (const p of res.pushes) outChannel(await playerTopic(code, p.to)).postMessage(p.msg);
     return res.reply;
   });
 }

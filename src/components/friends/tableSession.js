@@ -20,6 +20,9 @@ import { NetError } from '../../platform/friendNet.js';
 
 const TICK_SLACK_MS = 60;        // a little after the deadline, so the server sees it as due
 const TICK_STAGGER_MS = 1_200;   // each browser further down the line waits this much longer
+// A push can go missing (a dropped connection). While a hand is on and nothing
+// has come from the table for this long, ask for it again.
+const QUIET_RESYNC_MS = 12_000;
 
 export class TableSession {
   constructor({ net, me, onView, onError, onClosed, onChat, onNote }) {
@@ -53,7 +56,7 @@ export class TableSession {
     this.topic = await playerTopic(this.code, this.me.playerId);
     this.unlisten = this.net.listen(this.topic, (m) => this.take(m), () => this.resync());
     this.pres = this.net.presence(this.code, () => this.presenceChanged());
-    this.awayTimer = setInterval(() => this.checkAway(), 5_000);
+    this.awayTimer = setInterval(() => { this.checkAway(); this.checkQuiet(); }, 4_000);
     // Back from the background (a phone): pushes may have been missed.
     this.onVisible = () => { if (document.visibilityState === 'visible') this.resync(); };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisible);
@@ -70,7 +73,7 @@ export class TableSession {
       // The same table again (a tick that found nothing due yet): don't ask again straight away.
       this.sameRev = typeof m.rev === 'number' && m.rev === this.rev;
       this.rev = typeof m.rev === 'number' ? m.rev : this.rev;
-      this.view = m.view; this.meta = m.meta; this.metaAt = Date.now();
+      this.view = m.view; this.meta = m.meta; this.metaAt = Date.now(); this.heardAt = Date.now();
       this.pres?.set({ seat: m.view?.mySeat ?? -1 });
       this.emit();
       this.scheduleTick();
@@ -128,16 +131,23 @@ export class TableSession {
     if (report.length) { report.forEach(i => this.missing.set(i, now)); this.request({ op: 'away', m: { seats: report } }, true); }
   }
 
+  checkQuiet() {
+    const h = this.view?.hand;
+    if (this.done || !h || h.result || this.inFlight) return;
+    if (Date.now() - (this.heardAt || 0) >= QUIET_RESYNC_MS) { this.heardAt = Date.now(); this.request({ op: 'tick' }, true); }
+  }
+
   resync() { if (!this.done && this.code) this.request({ op: 'hello', ...this.me }, true); }
 
   async request(req, quiet = false) {
     if (this.done) return;
+    this.inFlight = (this.inFlight || 0) + 1;
     try {
       const reply = await this.net.call({ ...req, code: this.code, playerId: this.me.playerId });
       this.take(reply);
     } catch (e) {
       if (!quiet) this.onError?.(e?.message || 'Could not reach the table service.');
-    }
+    } finally { this.inFlight -= 1; }
   }
 
   // A move or a host button (the server checks which you may do).
