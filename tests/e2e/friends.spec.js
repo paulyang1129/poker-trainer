@@ -56,7 +56,11 @@ async function checkDown(pages, steps = 40) {
       const call = p.getByTestId('friends-screen').getByTestId('action-call');
       // The turn can move on between the look and the click (the turn clock), so a
       // click that can't land in 2s just means "look again", not a hang.
-      const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, () => false);
+      const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, (e) => {
+        // Say why a click couldn't land (helps when a run is slow).
+        console.log(`checkDown: click didn't land: ${String(e.message).split('\n').filter(l => /waiting|not stable|intercept|detached|disabled|visible/i.test(l)).slice(-3).join(' | ')}`);
+        return false;
+      });
       // While it isn't your turn the buttons show too, greyed out under the
       // "queue next action" strip, so only an enabled button is a turn.
       if (await check.isVisible() && await check.isEnabled()) { acted = await tap(check); break; }
