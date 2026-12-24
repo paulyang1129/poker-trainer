@@ -112,6 +112,7 @@ export class HostSession {
   constructor({
     transport, me, settings, onView, onError, now = () => Date.now(), botDelay = botThinkMs, runoutDelay = RUNOUT_STREET_MS, rng = Math.random, turnMs = TURN_MS,
     code = null, handoff = null, onNote, onSwitch, onClosed, onChat, hashRounds = HANDOFF_ID_ROUNDS, resumeHoldMs = RESUME_HOLD_MS,
+    restore = null,
   }) {
     this.transport = transport;
     this.me = me;                    // { playerId, name, avatar }
@@ -144,6 +145,18 @@ export class HostSession {
     this.chatSeq = 0;
     this.chatTimes = new Map();      // player id → when their recent messages came (flood guard)
     this.muted = new Set(handoff?.muted || []);   // player ids the host muted
+    // The same browser opening its own table again after a reload (hostSnapshot):
+    // the whole table, the hand being played included, carries on under its code.
+    this.restore = restore && restore.state && Array.isArray(restore.state.seats) ? restore : null;
+    if (this.restore) this.epoch = (Number(this.restore.epoch) || 0) + 1;
+  }
+
+  // What a reload needs to open this table again in the same browser.
+  snapshot() {
+    return {
+      state: this.state, running: this.running, brains: this.brains, reads: this.reads,
+      chat: this.chat, chatSeq: this.chatSeq, muted: [...this.muted], epoch: this.epoch, settings: this.settings,
+    };
   }
 
   async start() {
@@ -162,6 +175,16 @@ export class HostSession {
       }
     }
     if (!this.code) throw new NetError('Could not open a table. Try again.');
+    if (this.restore) {
+      const r = this.restore;
+      this.state = r.state;
+      this.running = !!r.running;
+      this.brains = r.brains && typeof r.brains === 'object' ? r.brains : {};
+      this.reads = r.reads && typeof r.reads === 'object' && r.reads.players ? r.reads : createReads();
+      this.chat = Array.isArray(r.chat) ? r.chat : [];
+      this.chatSeq = Number(r.chatSeq) || 0;
+      this.muted = new Set(Array.isArray(r.muted) ? r.muted : []);
+    }
     if (this.handoff) {
       this.state = this.handoff.table;
       this.running = this.handoff.running;
@@ -174,6 +197,7 @@ export class HostSession {
     this.link.onRival?.(() => this.becomeGuest('Someone else is running this table now, so you are back as a player.'));
     // While the host's phone is offline friends can't find the table: say so on the host's screen.
     this.link.onStatus?.((online) => { this.offline = !online; this.publish(); });
+    if (this.restore) this.schedule();
     this.publish();
     return this.code;
   }

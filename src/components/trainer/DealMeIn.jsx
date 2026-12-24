@@ -648,13 +648,13 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const opp = drillOppRef.current;
     extraRef.current = {
       turn: {
-        phase, playerChips, oppChips, pot, playerSB, oppSB, oppAction, decisions, playerActedFirst,
+        phase, playerChips, oppChips, pot, playerSB, oppSB, oppAction, decisions, playerActedFirst, raiseOpen: showRaiseMenu,
         opp: opp ? { brain: opp.brain, log: opp.history } : null,
       },
       then: null,
     };
     writeNote();
-  }, [handTurn, phase, playerChips, oppChips, pot, playerSB, oppSB, oppAction, decisions, playerActedFirst]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [handTurn, phase, playerChips, oppChips, pot, playerSB, oppSB, oppAction, decisions, playerActedFirst, showRaiseMenu]); // eslint-disable-line react-hooks/exhaustive-deps
   // Your move from that table: kept so a reload plays it again.
   const noteMove = (then) => {
     if (!extraRef.current.turn) return;
@@ -670,11 +670,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     if (!drill?.resumeArgs) { baseNoteRef.current = null; saveResume(RESUME_KEY, null); return; }
     const leak = leakFocus ? { focus: leakFocus, score: focusScore } : null;
     const review = handOutcome
-      ? { decisions, handOutcome, chipDelta, handEndPhase, others: mwResult?.others ?? null }
+      ? { decisions, handOutcome, chipDelta, handEndPhase, others: mwResult?.others ?? null, setDone }
       : null;
     baseNoteRef.current = { deal: drill.resumeArgs, review, leak };
     writeNote();
-  }, [drill, handOutcome, decisions, chipDelta, handEndPhase, mwResult, leakFocus, focusScore]);
+  }, [drill, handOutcome, decisions, chipDelta, handEndPhase, mwResult, leakFocus, focusScore, setDone]);
 
   // After a reload: the same spot again at your decision, or its review. Read
   // before any effect runs (the one above clears the note while nothing's dealt).
@@ -701,6 +701,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setChipDelta(Number(rv.chipDelta) || 0);
       setHandEndPhase(rv.handEndPhase ?? null);
       setMwResult(rv.others ? { others: rv.others } : null);
+      if (rv.setDone && typeof rv.setDone === 'object') setSetDone(rv.setDone);
       setShowingOutcome(true);
       setPhase('showdown');
       return;
@@ -720,6 +721,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setOppAction(t.oppAction ?? null);
       setDecisions(Array.isArray(t.decisions) ? t.decisions : []);
       setPlayerActedFirst(!!t.playerActedFirst);
+      setShowRaiseMenu(!!t.raiseOpen && !r.then);
       extraRef.current = { turn: t, then: r.then ?? null };
       if (r.then?.action) setReplay(r.then);
     }

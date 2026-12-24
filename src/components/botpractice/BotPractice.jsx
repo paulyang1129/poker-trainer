@@ -75,7 +75,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const [playerStreetBet, setPlayerStreetBet] = useState(0);
   const [dealKey, setDealKey]                 = useState(0);
   const [showRaiseMenu, setShowRaiseMenu]     = useState(false);
-  const [showHistory,  setShowHistory]        = useState(false);
+  // The setup screen as you left it (buy-in, Play now or every choice, the last
+  // sitting's summary, hand history open) comes back after a reload.
+  const [setupNote0] = useState(() => (resumeOn() ? loadResume('bots-setup') : null) || {});
+  const [showHistory,  setShowHistory]        = useState(() => setupNote0.showHistory === true);
   const [result, setResult]                   = useState(null);
   const [chipFlash, setChipFlash]             = useState(null);
   const [winBanner, setWinBanner]             = useState(null); // { handName, amount } during a showdown win
@@ -144,7 +147,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const [confirmLeave, setConfirmLeave] = useState(false);
   // This sitting's running totals, shown as a summary after Stand Up.
   const sessionRef = useRef(null);
-  const [lastSession, setLastSession] = useState(null);
+  const [lastSession, setLastSession] = useState(() => (setupNote0.lastSession && typeof setupNote0.lastSession === 'object' ? setupNote0.lastSession : null));
   const handLive = ['preflop', 'flop', 'turn', 'river'].includes(phase) && !heroFolding;
   useEffect(() => { onHandActiveChange?.(handLive); }, [handLive]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onHandActiveChange?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -186,7 +189,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // from its schedule and rise between hands; the stacks are tournament chips,
   // not bank chips (the entry was paid from the bank at the start).
   // Cash setup: false = the Play now card with your last table, true = every choice.
-  const [fullSetup, setFullSetup] = useState(() => !quickSeatFirst());
+  const [fullSetup, setFullSetup] = useState(() => (typeof setupNote0.fullSetup === 'boolean' ? setupNote0.fullSetup : !quickSeatFirst()));
   const [tableMode, setTableMode] = useState(() => (loadPref('poker-trainer-botMode', 'cash') === 'sng' ? 'sng' : 'cash'));
   const [sngSpeed, setSngSpeed]   = useState(() => speedById(loadPref('poker-trainer-sngSpeed', DEFAULT_SNG_SPEED)).id);
   const [sng, setSng]             = useState(null);
@@ -204,8 +207,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const TABLE_MAX  = tableMax(bigBlind);   // 500 BB (no cap in automated test browsers)
   const levelRef   = useRef(level);
   levelRef.current = level;
-  const [buyIn, setBuyIn]  = useState(() => defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb));
-  const [buyInText, setBuyInText] = useState(() => defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb).toLocaleString());
+  const [buyIn, setBuyIn]  = useState(() => (Number.isFinite(setupNote0.buyIn) && setupNote0.buyIn > 0 ? setupNote0.buyIn
+    : defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb)));
+  const [buyInText, setBuyInText] = useState(() => (Number.isFinite(setupNote0.buyIn) && setupNote0.buyIn > 0 && typeof setupNote0.buyInText === 'string'
+    ? setupNote0.buyInText : defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb).toLocaleString()));
+  useEffect(() => {
+    saveResume('bots-setup', { showHistory, lastSession, fullSetup, buyIn, buyInText });
+  }, [showHistory, lastSession, fullSetup, buyIn, buyInText]);
   // Switch the setup screen to a level and start its buy-in on the usual pick.
   const chooseLevel = (id, bank) => {
     const L = levelById(id);
@@ -1093,6 +1101,22 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     saveResume(RESUME_KEY, noteRef.current);
   };
 
+  // A finished Sit & Go's result (or a cleared table) stays on screen after a reload.
+  const prevPhaseRef = useRef(phase);
+  useEffect(() => {
+    if (!keepNote) return;
+    if (phase === 'gameover') saveResume('bots-over', { sng: sng?.finish ? sng : null, playerChips });
+    else if (phase !== 'setup' || prevPhaseRef.current === 'gameover') saveResume('bots-over', null);
+    prevPhaseRef.current = phase;
+  }, [phase, sng, playerChips]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [overNote0] = useState(() => (resumeOn() ? loadResume('bots-over') : null));
+  useEffect(() => {
+    const o = overNote0;
+    if (!o || resumeNote) return;
+    if (o.sng?.finish) { sngRef.current = o.sng; setSng(o.sng); setPhase('gameover'); }
+    else if (Number.isFinite(o.playerChips)) { setPlayerChips(o.playerChips); setPhase('gameover'); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!keepNote) return; // automated test browsers: nothing to come back to
     if (phase === 'setup' || phase === 'gameover' || !bots.length) { noteRef.current = null; saveResume(RESUME_KEY, null); return; }
@@ -1112,11 +1136,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         streetRaiseCount, streetLastRaise, heroCallOnly, raiseLocked, lastActions, playerActedThisStreet,
         round: { pending: [...rr.pending], raiseCount: rr.raiseCount, lastRaise: rr.lastRaise, callOnly: [...rr.callOnly] },
         dealer: currentDealerIdxRef.current, position: playerPositionRef.current,
-        handStart: handStartChipsRef.current, record: handRecordRef.current,
+        handStart: handStartChipsRef.current, record: handRecordRef.current, raiseOpen: showRaiseMenu,
       },
       then: null,
     });
-  }, [heroTurn, phase, bots, pot, tableBet, playerStreetBet, playerChips, raiseLocked, heroCallOnly, streetLastRaise, lastActions]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [heroTurn, phase, bots, pot, tableBet, playerStreetBet, playerChips, raiseLocked, heroCallOnly, streetLastRaise, lastActions, showRaiseMenu]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read once, before the effect above clears it at the setup screen.
   const [resumeNote] = useState(() => (resumeOn() ? loadResume(RESUME_KEY) : null));
@@ -1213,7 +1237,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setPlayerActedThisStreet(!!s.playerActedThisStreet);
       setRevealed(false); setResult(null); setResultBoardStreet('river'); setWinBanner(null); setChipFlash(null);
       setHeroFolding(false); setWatching(false); setHandEnding(false); setBotActing(false); setBotRevealStep(null);
-      setShowRaiseMenu(false); setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
+      setShowRaiseMenu(!!s.raiseOpen && !r.then); setPreAction(null); setPreActionCallCost(0); setPreActionTableBet(0);
       setOutgoingBets(null); setPotWinAnim(null);
       setDealKey(k => k + 1);
       setPhase(s.phase);
@@ -1271,10 +1295,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     }
     // Cash table: your stack is what the bank holds beyond the reserve left behind.
     const stack = bank - reserve;
-    if (stack < L.bb) return; // nothing left to play with: the setup screen
-    startSession(stack);
     tableBots = tableBots.filter(b => b.chips > 0); // busted bots leave, as between hands
     if (!tableBots.length) return;
+    if (stack <= 0 && hero <= 0) {
+      // You had busted: back at the table with the buy-back offer open.
+      startSession(0);
+      setBots(tableBots);
+      setPlayerChips(0);
+      setPlayerHoleCards([]); setFullBoard([]); setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
+      setPhase('busted');
+      return;
+    }
+    if (stack < L.bb) return; // nothing left to play with: the setup screen
+    startSession(stack);
     setBots(tableBots);
     dealHand(tableBots, stack, { sb: L.sb, bb: L.bb });
   };

@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import { GradeBadge, GradeAdvice } from './gradeView';
 import HandReplayer from './HandReplayer';
 import Card from '../shared/Card';
-import { loadHandHistory, clearHandHistory } from '../../platform/storage';
+import { loadHandHistory, clearHandHistory, loadResume, saveResume } from '../../platform/storage';
+import { resumeOn } from '../../ui/automation';
 import { fmt } from '../../engine/constants';
 import { bigHandKind, netInBigBlinds, BIG_HAND_BB } from '../../engine/handHistory';
 import { handToSpot } from '../../engine/handToSpot';
@@ -395,6 +396,25 @@ export default function HandHistoryPanel({ open, onClose }) {
   const [bigOnly,      setBigOnly]      = useState(false);
   const [replaying,    setReplaying]    = useState(false);
   const listRef = useRef(null);
+  // The hand you had open (and whether it was replaying) and the filters come
+  // back after a reload, found again by the hand's time and number.
+  const [note0] = useState(() => (resumeOn() ? loadResume('hand-history') : null));
+  const reopenRef = useRef(note0);
+  useEffect(() => { if (note0) { setMistakesOnly(!!note0.mistakesOnly); setBigOnly(!!note0.bigOnly); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!open) return;
+    saveResume('hand-history', {
+      mistakesOnly, bigOnly, replaying,
+      detail: detailRecord ? { ts: detailRecord.timestamp ?? null, n: detailRecord.handNum ?? null } : null,
+    });
+  }, [open, detailRecord, replaying, mistakesOnly, bigOnly]);
+  useEffect(() => {
+    const r = reopenRef.current;
+    if (!open || !records || !r) return;
+    reopenRef.current = null;
+    const rec = r.detail && records.find(x => (x.timestamp ?? null) === r.detail.ts && (x.handNum ?? null) === r.detail.n);
+    if (rec) { setDetailRecord(rec); setReplaying(!!r.replaying); }
+  }, [open, records]);
 
   // Both filters can be on at once (big hands that were also mistakes).
   const keepRow = (r) =>

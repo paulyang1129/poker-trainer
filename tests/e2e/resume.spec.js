@@ -17,7 +17,10 @@
  * RS-08 Bots: a move made just before the reload is played again (the hand moves on)
  * RS-09 Trainer: a reload later in the hand (the turn, after your graded call)
  *       brings back that street, not the start of the spot
- * RS-10 Trainer multiway: the table comes back exactly, at the same player's turn
+ * RS-10 Trainer multiway: the table comes back exactly
+ * RS-11 the shop comes back open on its tab; closed stays closed
+ * RS-12 Bots hand history: the open hand and the sitting summary come back
+ * RS-13 Friends host alone with bots: the table and the hand in progress come back, at the same player's turn
  */
 import { test, expect } from '@playwright/test';
 
@@ -237,4 +240,54 @@ test('RS-10 · Trainer multiway: the table comes back exactly', async ({ page })
   const after = await page.evaluate(() => window.__MULTIWAY_STATE__);
   for (const k of ['total', 'street', 'toAct', 'heroSeat', 'hole', 'board', 'players']) expect(after[k], k).toEqual(before[k]);
   await expect(page.locator('[data-testid="multiway-status"]')).toContainText('Your turn');
+});
+
+test('RS-11 · the shop comes back open on the tab you were on', async ({ page }) => {
+  await openWith(page);
+  await page.getByTestId('add-chips').click();
+  await page.getByTestId('shop-tab-items').click();
+  await page.getByTestId('item-kind-title').click();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('item-kind-title')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('chip-shop-close').click();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('chip-shop')).toHaveCount(0);
+});
+
+test('RS-12 · Bots hand history: the hand you had open comes back', async ({ page }) => {
+  await openWith(page, { botActionDelay: 10, commitResultDelay: 0 });
+  await page.getByRole('button', { name: 'Bots', exact: true }).first().click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await waitBots(page, () => window.__POKER_STATE__?.heroTurn === true);
+  await page.getByTestId('main-action-buttons').locator('button', { hasText: 'Fold' }).click();
+  await waitBots(page, () => ['result', 'preflop'].includes(window.__POKER_STATE__?.phase) && window.__POKER_STATE__.handNum >= 1);
+  await page.getByTestId('stand-up-btn').click();
+  const confirm = page.getByTestId('leave-confirm');
+  if (await confirm.isVisible().catch(() => false)) await confirm.getByRole('button', { name: 'Fold and leave' }).click();
+  await page.getByTestId('session-review-btn').click();
+  await page.getByTestId('history-row').first().click();
+  await expect(page.getByTestId('history-detail')).toBeVisible();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('history-detail')).toBeVisible();
+  // The sitting's summary is still under it.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('session-summary')).toBeVisible();
+});
+
+test('RS-13 · Friends host alone with bots: the table and the hand come back', async ({ page }) => {
+  await openWith(page, { friendBotDelay: 600_000 }, '/?net=local');
+  await page.getByRole('button', { name: 'Friends', exact: true }).first().click();
+  await page.getByTestId('friends-name').fill('Paul');
+  await page.getByTestId('friends-host-btn').click();
+  const code = (await page.getByTestId('friends-table-code').textContent()).trim();
+  await page.getByTestId('friends-add-bot').click();
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
+  const cards = await page.getByTestId('friends-my-cards').textContent();
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('friends-table-code')).toHaveText(code, { timeout: 15_000 });
+  await expect(page.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
+  expect(await page.getByTestId('friends-my-cards').textContent()).toBe(cards);
 });

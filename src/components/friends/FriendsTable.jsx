@@ -81,13 +81,17 @@ function useCountdown(msLeft, stamp) {
 
 export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange }) {
   const [phase, setPhase] = useState('lobby');       // lobby | connecting | table | closed
-  const [name, setName] = useState(playerName || '');
+  // What you typed in the lobby comes back after a reload.
+  const [lobby0] = useState(() => (resumeOn() ? loadResume('friends-lobby') : null) || {});
+  const [name, setName] = useState(() => (typeof lobby0.name === 'string' && lobby0.name ? lobby0.name : playerName || ''));
   const [joinCode, setJoinCode] = useState(() => {
     if (typeof window === 'undefined') return '';
-    return cleanTableCode(new URLSearchParams(window.location.search).get('table'));
+    return cleanTableCode(new URLSearchParams(window.location.search).get('table'))
+      || (typeof lobby0.joinCode === 'string' ? cleanTableCode(lobby0.joinCode) : '');
   });
-  const [invited] = useState(() => isTableCode(joinCode));
-  const [stackText, setStackText] = useState(String(FRIEND_DEFAULT_STACK));
+  const [invited] = useState(() => typeof window !== 'undefined' && isTableCode(cleanTableCode(new URLSearchParams(window.location.search).get('table'))));
+  const [stackText, setStackText] = useState(() => (typeof lobby0.stackText === 'string' && lobby0.stackText ? lobby0.stackText : String(FRIEND_DEFAULT_STACK)));
+  useEffect(() => { saveResume('friends-lobby', { name, joinCode, stackText }); }, [name, joinCode, stackText]);
   const [view, setView] = useState(null);
   const [meta, setMeta] = useState(null);
   const [stamp, setStamp] = useState(0);
@@ -191,16 +195,22 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   // A reload puts you back at the table you were at: the table keeps your seat
   // (sitting out) for you, so this browser tab notes the code and knocks again.
   // A host's table moves to a friend's browser when the page goes, so a host
-  // comes back as a player there; a host alone with bots has no one to hand the
-  // table to, and it closes.
+  // comes back as a player there (the hand that was on is called off: its cards
+  // lived only in this browser). A host alone with bots keeps the whole table in
+  // the note and opens it again, the hand being played included.
   const mySeatNow = phase === 'table' && view && view.mySeat >= 0 ? view.seats[view.mySeat] : null;
   const mePlaying = !!mySeatNow && !mySeatNow.sittingOut && !mySeatNow.away;
   const withOthers = phase === 'table' && !!view && (!meta?.isHost
     || view.seats.some((st, i) => !!st && !st.bot && i !== view.mySeat));
   useEffect(() => {
-    if (phase === 'table' && meta?.code) saveResume(RESUME_KEY, { code: meta.code, withOthers, playing: mePlaying });
-    else if (phase !== 'connecting') saveResume(RESUME_KEY, null);
-  }, [phase, meta?.code, withOthers, mePlaying]);
+    const sess = sessionRef.current;
+    if (phase === 'table' && meta?.code) {
+      saveResume(RESUME_KEY, {
+        code: meta.code, withOthers, playing: mePlaying,
+        host: meta.isHost && !withOthers && sess instanceof HostSession ? sess.snapshot() : null,
+      });
+    } else if (phase !== 'connecting') saveResume(RESUME_KEY, null);
+  }, [phase, meta?.code, withOthers, mePlaying, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   // Losing the connection sits you out; a reload isn't you stepping away, so if
   // you were playing you're dealt in again as soon as the table has you back.
   const backRef = useRef(false);
@@ -218,7 +228,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   useEffect(() => {
     const r = resumeNote;
     if (!r || !isTableCode(r.code)) return;
-    if (!r.withOthers) { showNote('Your table closed when the page reloaded.'); return undefined; }
+    if (!r.withOthers && !r.host?.state) { showNote('Your table closed when the page reloaded.'); return undefined; }
     // Started just after mounting: React's development double mount runs this
     // twice in a row, and only the second run may knock.
     let cancelled = false;
@@ -228,10 +238,16 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       setJoinCode(code);
       setPhase('connecting');
       setChat([]);
-      // A host's table can take a few seconds to open in a friend's browser.
+      // A host's table can take a few seconds to open in a friend's browser (or,
+      // for your own table, for the old page's hold on the code to lapse).
       const until = Date.now() + REJOIN_MS;
       while (!cancelled) {
-        const s = new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
+        const s = r.host?.state && !r.withOthers
+          ? new HostSession({
+            transport: pickTransport(), me: me(), ...hooks, settings: r.host.settings, code, restore: r.host,
+            ...(testOverrides().friendBotDelay != null ? { botDelay: testOverrides().friendBotDelay } : {}),
+          })
+          : new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
         sessionRef.current = s;
         try { await s.start(); lastCodeRef.current = code; return; } catch { if (sessionRef.current === s) sessionRef.current = null; }
         if (Date.now() >= until) break;

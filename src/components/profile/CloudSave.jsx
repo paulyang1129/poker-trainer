@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import {
   onCloudState, sendSignInLink, verifySignInCode, signInWithGoogle, signOutCloud, googleSignInOn, push,
 } from '../../platform/cloudSync';
+import { loadResume, saveResume } from '../../platform/storage';
+import { resumeOn } from '../../ui/automation';
 
 const box = {
   width: '100%', background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8,
@@ -38,9 +40,13 @@ const plainError = (e) => {
 
 export default function CloudSave() {
   const [cloud, setCloud] = useState(null);
-  const [email, setEmail] = useState('');
+  // A sign-in under way (the email typed, the link sent) comes back after a
+  // reload, so you can still type the code from the email. The code isn't kept.
+  const [note0] = useState(() => (resumeOn() ? loadResume('cloud-sign-in') : null) || {});
+  const [email, setEmail] = useState(() => (typeof note0.email === 'string' ? note0.email : ''));
   const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(() => note0.sent === true && typeof note0.email === 'string' && !!note0.email);
+  useEffect(() => { saveResume('cloud-sign-in', email || sent ? { email, sent } : null); }, [email, sent]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [, tick] = useState(0);

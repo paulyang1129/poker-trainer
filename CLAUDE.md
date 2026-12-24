@@ -261,8 +261,14 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   betting-round state, hand record) plus `then`, your move from it, replayed; `dealt` = the cards just dealt, dealt again via
   dealHand's `fixed` cards; `between` = the next hand at the same table, with `settle` while the last pot is still moving so
   that hand is paid as it ended); a Friends table
-  (`friends`: code; a guest knocks again for up to 10s and is back in the seat the table kept; a host alone with bots is
-  told the table closed). Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
+  (`friends`: code; a guest knocks again for up to 10s, is back in the seat the table kept and is dealt in again (`back`); a
+  host alone with bots keeps `HostSession.snapshot()` and opens the same table again with `restore`, the hand included; a
+  host with friends there comes back as a player, the hand called off). Also kept: the open profile and shop with its tab
+  (`overlay`), the page's scroll (`scroll`), Review a hand's pick at your decision (`review-hand`), Odds opened from a review
+  (`odds-from-review`), the Trainer's set summary, the Bots setup screen (`bots-setup`: buy-in, Play now or full setup, last
+  sitting's summary, hand history open), the hand open in Hand History and its replayer (`hand-history`), a busted cash table
+  (back with the buy-back offer), a finished Sit & Go's result (`bots-over`), a cloud sign-in waiting for its code
+  (`cloud-sign-in`, never the code) and the Friends lobby's typing (`friends-lobby`). Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
   `resumeOn`); tests/e2e/resume.spec.js covers it.
 - Pure visual math (seat positions, colors) goes in `src/ui/`.
 

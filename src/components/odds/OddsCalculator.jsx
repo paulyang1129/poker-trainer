@@ -70,7 +70,7 @@ export default function OddsCalculator({ incoming = null, onBack = null }) {
 
   // A decision handed over from a hand review replaces what's here.
   useEffect(() => {
-    if (!incoming) return;
+    if (!incoming || incoming.restored) return;
     setPlayers(incoming.players.map(h => [h[0] || null, h[1] || null]));
     setBoard(incoming.board.map(c => c || null));
     setPot(incoming.pot > 0 ? String(incoming.pot) : '');

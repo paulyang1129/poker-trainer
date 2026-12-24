@@ -19,8 +19,10 @@ function ChipDot({ chip }) {
   );
 }
 
-export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, view: startView = 'chips', items = null }) {
-  const [view, setView] = useState(startView);
+// onView: the tab open, Free chips or Items (the app keeps it for a reload).
+export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, view: startView = 'chips', items = null, onView }) {
+  const [view, setViewState] = useState(startView);
+  const setView = (v) => { setViewState(v); onView?.(v); };
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
