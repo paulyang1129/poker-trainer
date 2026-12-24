@@ -15,7 +15,8 @@ const ok = (cond, name) => { if (cond) pass++; else { fail++; if (failures.lengt
 
 const key = c => c.rank + c.suit;
 // Multiway spots play on a full table: tests/unit/multiway-spots.test.mjs covers them.
-const HU = SITUATIONS.filter(s => !s.multiway);
+// The hand-written heads-up spots (generated ones: tests/unit/generated-situations.test.mjs).
+const HU = SITUATIONS.filter(s => !s.multiway && !s.generated);
 const ACTIONS = ['fold', 'check', 'call', 'raise'];
 
 // Every group except Mix has at least two situations; ids are unique.
@@ -156,7 +157,7 @@ for (const sit of HU) {
     const s2 = pickSituation('preflop', [], rng, 'deep', 'hu');
     ok(dealSituation(s2, { rng, stack: 'deep' }).effBB >= 100, `deep filter deals deep stacks (${s2.id})`);
   }
-  ok(situationsInGroup('river', 'short').length === 0 && pickSituation('river', [], rng, 'short').group === 'river', 'no short river spots: the group still deals');
+  ok(situationsInGroup('river', 'short', 'multi').length === 0 && pickSituation('river', [], rng, 'short', 'multi').group === 'river', 'no short multiway river spots: the group still deals');
   ok(STACK_FILTERS.map(f => f.id).join() === 'any,short,deep', 'stack filters');
   // Short spots: all-in sizing names the depth; the 3-bet spot at 25 BB shoves.
   const tb = SITUATIONS.find(s => s.id === 'pf-face-3bet');

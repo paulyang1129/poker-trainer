@@ -115,11 +115,17 @@ export function spotCatalog() {
   for (const sit of SITUATIONS) {
     sit.variants.forEach((v, vi) => {
       const spot = spotOf(sit, v);
-      // A multiway spot's bet to face comes from playing its set-up on a table.
-      const st = sit.multiway ? dealMultiway(sit, { rng: seededRng(vi + 1), variantIndex: vi }) : buildState(spot);
-      const facing = st.oppStreetBet > st.playerStreetBet;
+      // A generated spot knows whether there's a bet to face; a hand-written
+      // multiway spot's comes from playing its set-up on a table.
+      let facing, bb;
+      if (spot.generated) { facing = !!spot.facing; bb = spot.effBB; }
+      else {
+        const st = sit.multiway ? dealMultiway(sit, { rng: seededRng(vi + 1), variantIndex: vi }) : buildState(spot);
+        facing = st.oppStreetBet > st.playerStreetBet;
+        bb = sit.multiway ? spot.effBB : st.effBB;
+      }
       catalog.push({
-        id: sit.id, vi, group: sit.group, bb: sit.multiway ? spot.effBB : st.effBB, facing,
+        id: sit.id, vi, group: sit.group, bb, facing,
         best: uniq(v.best.map(a => norm(a, facing))),
         ok: uniq((v.ok ?? []).map(a => norm(a, facing))),
       });

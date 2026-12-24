@@ -22,7 +22,9 @@ const failures = [];
 const ok = (cond, name) => { if (cond) pass++; else { fail++; if (failures.length < 40) failures.push(name); } };
 const key = c => c.rank + c.suit;
 const VISIBLE = { preflop: 0, flop: 3, turn: 4, river: 5 };
-const MW = SITUATIONS.filter(s => s.multiway);
+// The hand-written multiway spots (generated ones: tests/unit/generated-situations.test.mjs).
+const MW = SITUATIONS.filter(s => s.multiway && !s.generated);
+const ALL_MW = SITUATIONS.filter(s => s.multiway);
 
 // There are multiway spots on every street, with three to six players.
 ok(MW.length >= 6, `at least six multiway spots (${MW.length})`);
@@ -172,7 +174,7 @@ for (const tpl of MW) {
 {
   ok(PLAYER_FILTERS.map(f => f.id).join() === 'any,hu,multi', 'player filters');
   ok(knownPlayers('nope') === 'any' && knownPlayers('multi') === 'multi', 'unknown saved filter means any');
-  ok(situationsInGroup('mix', 'any', 'multi').every(s => s.multiway) && situationsInGroup('mix', 'any', 'multi').length === MW.length, 'multiway filter');
+  ok(situationsInGroup('mix', 'any', 'multi').every(s => s.multiway) && situationsInGroup('mix', 'any', 'multi').length === ALL_MW.length, 'multiway filter');
   ok(situationsInGroup('mix', 'any', 'hu').every(s => !s.multiway), 'heads-up filter');
   const rng = seededRng(8);
   for (let i = 0; i < 40; i++) {

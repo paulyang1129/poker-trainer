@@ -61,6 +61,24 @@ function preflopWeight(pct, width) {
   return 1 / (1 + Math.exp(-x));
 }
 
+// One hand for an opponent, drawn the way the equity sampler draws them: from
+// the top `width` of starting hands with a soft edge, weighted toward hands
+// that would take their line on this board. used: Uint8Array(52) of dealt ids.
+// Returns [id, id] or null.
+export function sampleRangeHand({ width = 1, line = null } = {}, used, board, rng, tries = 400) {
+  const limit = comboLimit(width);
+  let fallback = null;
+  for (let t = 0; t < tries; t++) {
+    const [a, b, pct] = COMBOS[Math.floor(rng() * limit)];
+    if (used[a] || used[b]) continue;
+    fallback = fallback || [a, b];
+    let w = preflopWeight(pct, width);
+    if (w > 0.02 && board.length && line) w *= lineWeight(readHand([a, b], board).bucket, line);
+    if (rng() < w) return [a, b];
+  }
+  return fallback;
+}
+
 export function estimateEquity(args) {
   return estimateEquityDetailed(args).equity;
 }
