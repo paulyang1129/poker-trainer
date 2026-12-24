@@ -45,8 +45,10 @@ function ItemArt({ item, avatarId }) {
   );
 }
 
-export default function ItemShop({ collection, look, spendable, bank, avatarId, playerName, onBuy, onEquip }) {
-  const [kind, setKind] = useState('frame');
+// kind / onKind: the tab open (kept by the app so a reload comes back to it).
+export default function ItemShop({ collection, look, spendable, bank, avatarId, playerName, onBuy, onEquip, kind: startKind = 'frame', onKind }) {
+  const [kind, setKindState] = useState(() => (ITEM_KINDS.some(k => k.id === startKind) ? startKind : 'frame'));
+  const setKind = (k) => { setKindState(k); onKind?.(k); };
   const [confirming, setConfirming] = useState(null);
   const worn = collection.equipped[kind] || null;
   const held = Math.max(0, bank - spendable);

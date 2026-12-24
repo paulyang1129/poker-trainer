@@ -32,16 +32,21 @@ const BOT_MS_FOLDED = [220, 380];
 const RUNOUT_MS = 1200;
 const HOLD_MS = 2600;
 
-export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playerLook = null, onFinished }) {
+// deal.resume: the table, your decisions and the bots' brains as they were
+// before a reload, so the hand carries on from there. onSnapshot gets the same
+// after every change (the Trainer keeps it for a reload).
+export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playerLook = null, onFinished, onSnapshot }) {
   const heroSeat = deal.heroSeat;
+  const resume = deal.resume?.table?.hand ? deal.resume : null;
   const [table, setTable] = useState(() => {
+    if (resume) return resume.table;
     // Your seat shows your avatar and your position ("BTN (you)").
     const t = { ...deal.table, seats: deal.table.seats.map((s, i) => (i === heroSeat ? { ...s, name: deal.seats[i].pos, avatar: playerAvatar, look: cleanLook(playerLook) } : s)) };
     return t;
   });
   const [stamp, setStamp] = useState(0);
   const [raising, setRaising] = useState(false);
-  const decisionsRef = useRef([]);
+  const decisionsRef = useRef(Array.isArray(resume?.decisions) ? resume.decisions : []);
   const doneRef = useRef(false);
   const tableRef = useRef(table);
   tableRef.current = table;
@@ -51,9 +56,17 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
   // One brain per bot, and table reads they share (as at a friends table).
   const bots = useMemo(() => {
     const brains = {};
-    deal.table.seats.forEach(s => { if (s.bot) brains[s.playerId] = createBrain(); });
-    return { brains, reads: createReads() };
+    deal.table.seats.forEach(s => {
+      if (!s.bot) return;
+      const saved = resume?.brains?.[s.playerId];
+      brains[s.playerId] = saved && typeof saved === 'object' && saved.traits ? saved : createBrain();
+    });
+    const reads = resume?.reads && typeof resume.reads === 'object' && resume.reads.players ? resume.reads : createReads();
+    return { brains, reads };
   }, [deal]);
+  useEffect(() => {
+    onSnapshot?.({ table, decisions: decisionsRef.current, brains: bots.brains, reads: bots.reads });
+  }, [table]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (t) => { setTable(t); setStamp(x => x + 1); };
 
@@ -97,6 +110,8 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
     window.__MULTIWAY_STATE__ = {
       total: totalChips(table), start: startTotal, street: table.hand.street, toAct: table.hand.toAct,
       heroSeat, over: !!table.hand.result, players: table.seats.length,
+      hole: JSON.stringify(table.hand.players[heroSeat]?.hole ?? null), board: JSON.stringify(table.hand.board),
+      decisions: decisionsRef.current.length,
     };
   });
 

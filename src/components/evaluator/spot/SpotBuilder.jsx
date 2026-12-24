@@ -16,7 +16,8 @@ import {
 } from '../../../engine/spotBuilder.js';
 import { adviseSpot, adviceBlocker, gradeMove } from '../../../engine/spotAdvisor.js';
 import { heroDecisions, decisionKey, reviewDecision, reviewSummary, handTitle } from '../../../engine/handReview.js';
-import { loadPref, savePref } from '../../../platform/storage';
+import { loadPref, savePref, loadResume, saveResume } from '../../../platform/storage';
+import { resumeOn } from '../../../ui/automation';
 import { REVIEW_EVENT, takeReview } from '../../../ui/reviewHandoff';
 import CardPicker from '../CardPicker';
 import TableSetup from './TableSetup';
@@ -82,7 +83,13 @@ function useReviews(setup) {
 export default function SpotBuilder({ onOpenOdds }) {
   const [setup, setSetup] = useState(() => loadSetup() || defaultSetup(6));
   const [slot, setSlot] = useState(() => (setup.heroCards[0] ? null : { kind: 'hero', i: 0 }));
-  const [guess, setGuess] = useState(null);     // { at, move } or { at, reveal: true } for your current decision
+  // { at, move } or { at, reveal: true } for your current decision; kept for a
+  // reload (it only shows while `at` still matches the hand).
+  const [guess, setGuess] = useState(() => {
+    const g = resumeOn() ? loadResume('review-hand')?.guess : null;
+    return g && typeof g === 'object' && Number.isFinite(g.at) ? g : null;
+  });
+  useEffect(() => { saveResume('review-hand', { guess }); }, [guess]);
   const [note, setNote] = useState(null);
   const [advice, setAdvice] = useState(null);
   const [saved, setSaved] = useState(loadSaved);

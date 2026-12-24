@@ -11,7 +11,8 @@ import { useEffect, useState } from 'react';
 import { REVIEW_EVENT } from '../../ui/reviewHandoff';
 import SpotBuilder from './spot/SpotBuilder';
 import OddsCalculator from '../odds/OddsCalculator';
-import { loadPref, savePref } from '../../platform/storage';
+import { loadPref, savePref, loadResume, saveResume } from '../../platform/storage';
+import { resumeOn } from '../../ui/automation';
 
 export const MODES = [
   { id: 'spot', label: 'Review a hand' },
@@ -25,7 +26,13 @@ export default function EvaluatorTab({ strength }) {
   const [mode, setMode] = useState(() => { const m = loadPref(MODE_PREF, 'spot'); return known(m) ? m : 'spot'; });
   const [seen, setSeen] = useState(() => ({ [mode]: true }));
   // A decision handed over from the review: { players, board, pot, toCall, nonce }.
-  const [incoming, setIncoming] = useState(null);
+  // Kept for a reload so Odds still offers the way back to the review (marked
+  // restored: Odds keeps the cards as you left them, not as they were handed over).
+  const [incoming, setIncoming] = useState(() => {
+    const r = resumeOn() ? loadResume('odds-from-review') : null;
+    return r && Array.isArray(r.players) && Array.isArray(r.board) ? { ...r, restored: true } : null;
+  });
+  useEffect(() => { saveResume('odds-from-review', incoming); }, [incoming]);
   const pick = (id) => { setMode(id); setSeen(s => ({ ...s, [id]: true })); savePref(MODE_PREF, id); };
   // A hand sent from a table opens in Review a hand.
   useEffect(() => {

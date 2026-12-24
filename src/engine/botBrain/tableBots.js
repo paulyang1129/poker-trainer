@@ -92,8 +92,9 @@ export function finishHandForBrains({ bots, record, reads, bigBlind, shown = {},
 // keeps the opponent's brain, the table reads on the player and the hand's
 // action log in one place.
 
-export function createTrainerOpponent({ rng = defaultRng, bigBlind = 1000, styleId } = {}) {
-  let brain = createBrain(styleId, rng);
+// brain: an opponent's saved brain (a reload brings the same opponent back).
+export function createTrainerOpponent({ rng = defaultRng, bigBlind = 1000, styleId, brain: savedBrain = null } = {}) {
+  let brain = savedBrain && typeof savedBrain === 'object' && savedBrain.traits ? savedBrain : createBrain(styleId, rng);
   const reads = createReads();
   let log = [];
   let hand = null;            // { oppPos, playerPos, hole }

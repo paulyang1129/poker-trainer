@@ -219,7 +219,9 @@ export default function App() {
   const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
   const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
-  const [profileOpen, setProfileOpen] = useState(false);
+  // An open profile or shop comes back after a reload (this browser tab's note).
+  const [overlay0] = useState(() => (resumeOn() ? loadResume('overlay') : null) || {});
+  const [profileOpen, setProfileOpen] = useState(() => overlay0.profile === true);
   const profileRef = useRef(null);
   const profileSheetRef = useRef(null);
   // Items from the item shop: what you own and wear. playerLook goes to every
@@ -310,7 +312,36 @@ export default function App() {
 
   // + Chips opens the chip shop (free play-money packages and chip codes).
   // Every change reads the saved bank first, so chips won at an open table count.
-  const [shopOpen, setShopOpen] = useState(false); // false | 'chips' | 'items'
+  const [shopOpen, setShopOpen] = useState(() => (['chips', 'items'].includes(overlay0.shop) ? overlay0.shop : false)); // false | 'chips' | 'items'
+  const [itemKind, setItemKind] = useState(() => (typeof overlay0.itemKind === 'string' ? overlay0.itemKind : 'frame'));
+  useEffect(() => {
+    saveResume('overlay', { profile: profileOpen, shop: shopOpen, itemKind });
+  }, [profileOpen, shopOpen, itemKind]);
+
+  // How far down the page you were: a reload scrolls back there once the
+  // screens have come back (they're restored just after the first draw).
+  useEffect(() => {
+    if (!resumeOn()) return undefined;
+    try { window.history.scrollRestoration = 'manual'; } catch {}
+    const saved = loadResume('scroll');
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; saveResume('scroll', { y: Math.round(window.scrollY) }); });
+    };
+    // Stops as soon as you touch, scroll or type yourself.
+    let touched = false;
+    const touch = () => { touched = true; };
+    const timers = saved && saved.y > 0
+      ? [120, 400, 900].map(ms => setTimeout(() => { if (!touched && window.scrollY < saved.y - 4) window.scrollTo(0, saved.y); }, ms))
+      : [];
+    window.addEventListener('scroll', onScroll, { passive: true });
+    ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(e => window.addEventListener(e, touch, { passive: true }));
+    return () => {
+      timers.forEach(clearTimeout); window.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame);
+      ['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(e => window.removeEventListener(e, touch));
+    };
+  }, []);
   // Saved claims, with any made while the clock ran ahead counted as made now.
   const loadClaims = () => {
     const saved = loadShopClaims();
@@ -646,7 +677,9 @@ export default function App() {
           onCodeGrant={handleCodeGrant}
           onClose={() => setShopOpen(false)}
           view={shopOpen}
+          onView={setShopOpen}
           items={{
+            kind: itemKind, onKind: setItemKind,
             collection: items, look: playerLook, spendable: spendableChips(headerChips),
             avatarId: playerAvatar, playerName, onBuy: handleBuyItem, onEquip: handleEquipItem,
           }}

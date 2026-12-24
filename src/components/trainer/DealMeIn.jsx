@@ -555,13 +555,16 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   // Puts a dealt spot on the table: the same args (seed included) always deal
   // the same cards, which is how a reload brings the spot back.
-  const startSpot = (args) => {
+  // mw: a multiway hand's saved table (a reload puts it back as it was).
+  const startSpot = (args, mw = null) => {
+    extraRef.current = {}; // a new spot: no hand state saved for it yet
     const sit = SITUATION_BY_ID[args.sitId];
     const dealt = sit && dealSpot(sit, {
       variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, kind: args.kind, rng: seededRng(args.seed),
     });
     if (!dealt) return false;
-    const d = { ...dealt, resumeArgs: args, ...(args.leakId ? { leakId: args.leakId, leakTitle: args.leakTitle } : {}) };
+    const d = { ...dealt, resumeArgs: args, ...(args.leakId ? { leakId: args.leakId, leakTitle: args.leakTitle } : {}),
+      ...(dealt.multiway && mw?.table ? { resume: mw } : {}) };
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
     if (!savedChipsRef.current) savedChipsRef.current = { p: playerChips, o: oppChips };
@@ -583,12 +586,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       return true;
     }
 
-    const opp = createTrainerOpponent({ bigBlind: BIG_BLIND });
-    const heroBTN = d.position === 'BTN';
-    opp.newHand({ oppPos: heroBTN ? 'BB' : 'BTN', hole: d.oppHoleCards,
-      oppPosted: heroBTN ? BIG_BLIND : SMALL_BLIND, playerPosted: heroBTN ? SMALL_BLIND : BIG_BLIND });
-    opp.setHistory(d.history);
-    drillOppRef.current = opp;
+    drillOppRef.current = spotOpponent(d);
     oppStackRef.current = d.oppStackStart ?? d.stackStart;
     drillRef.current = d;
     setDrill(d);
@@ -621,17 +619,68 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     return true;
   };
 
+  // The spot's opponent: a new one, or (after a reload) the same brain with the
+  // hand's action so far.
+  const spotOpponent = (d, saved = null) => {
+    const opp = createTrainerOpponent({ bigBlind: BIG_BLIND, brain: saved?.brain ?? null });
+    const heroBTN = d.position === 'BTN';
+    opp.newHand({ oppPos: heroBTN ? 'BB' : 'BTN', hole: d.oppHoleCards,
+      oppPosted: heroBTN ? BIG_BLIND : SMALL_BLIND, playerPosted: heroBTN ? SMALL_BLIND : BIG_BLIND });
+    opp.setHistory(Array.isArray(saved?.log) ? saved.log : d.history);
+    return opp;
+  };
+
+  // The hand in progress, kept with the note: { turn } is the table when it was
+  // last your move (cards, bets, stacks, the opponent's read of the hand), then
+  // is the move you made from there (played again after a reload, so you never
+  // decide twice), mw is a multiway hand's whole table.
+  const extraRef = useRef({});
+  const baseNoteRef = useRef(null);
+  const writeNote = () => {
+    if (!baseNoteRef.current) return;
+    const base = baseNoteRef.current;
+    saveResume(RESUME_KEY, base.review ? base : { ...base, ...extraRef.current });
+  };
+  const handTurn = !!drill && !drill.multiway && !!game && STREETS.includes(phase) && !handOutcome && !showingOutcome
+    && !isOppThinking && !isResolvingRef.current && finishedIdRef.current !== handIdRef.current;
+  useEffect(() => {
+    if (!handTurn) return;
+    const opp = drillOppRef.current;
+    extraRef.current = {
+      turn: {
+        phase, playerChips, oppChips, pot, playerSB, oppSB, oppAction, decisions, playerActedFirst, raiseOpen: showRaiseMenu,
+        opp: opp ? { brain: opp.brain, log: opp.history } : null,
+      },
+      then: null,
+    };
+    writeNote();
+  }, [handTurn, phase, playerChips, oppChips, pot, playerSB, oppSB, oppAction, decisions, playerActedFirst, showRaiseMenu]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Your move from that table: kept so a reload plays it again.
+  const noteMove = (then) => {
+    if (!extraRef.current.turn) return;
+    extraRef.current = { ...extraRef.current, then };
+    writeNote();
+  };
+  const onMultiwaySnapshot = (mw) => { extraRef.current = { mw }; writeNote(); };
+  // A move queued for your next turn while the opponent thinks: kept with your move.
+  useEffect(() => {
+    if (!extraRef.current.turn || !extraRef.current.then) return;
+    extraRef.current = { ...extraRef.current, queued: preAction ? { preAction, callCost: preActionCallCost, oppSB: preActionOppSB } : null };
+    writeNote();
+  }, [preAction, preActionCallCost, preActionOppSB]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Keep the note of where you are: the spot being played, or its review once
   // the hand is over (from the moment it's decided, so a reload during the
   // win animation can't deal it again), and the leak being practised.
   useEffect(() => {
-    if (!drill?.resumeArgs) { saveResume(RESUME_KEY, null); return; }
+    if (!drill?.resumeArgs) { baseNoteRef.current = null; saveResume(RESUME_KEY, null); return; }
     const leak = leakFocus ? { focus: leakFocus, score: focusScore } : null;
     const review = handOutcome
-      ? { decisions, handOutcome, chipDelta, handEndPhase, others: mwResult?.others ?? null }
+      ? { decisions, handOutcome, chipDelta, handEndPhase, others: mwResult?.others ?? null, setDone }
       : null;
-    saveResume(RESUME_KEY, { deal: drill.resumeArgs, review, leak });
-  }, [drill, handOutcome, decisions, chipDelta, handEndPhase, mwResult, leakFocus, focusScore]);
+    baseNoteRef.current = { deal: drill.resumeArgs, review, leak };
+    writeNote();
+  }, [drill, handOutcome, decisions, chipDelta, handEndPhase, mwResult, leakFocus, focusScore, setDone]);
 
   // After a reload: the same spot again at your decision, or its review. Read
   // before any effect runs (the one above clears the note while nothing's dealt).
@@ -648,7 +697,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setLeakFocus(r.leak.focus);
       if (r.leak.score) setFocusScore(r.leak.score);
     }
-    if (!startSpot(r.deal)) { saveResume(RESUME_KEY, null); return; }
+    if (!startSpot(r.deal, r.review ? null : r.mw)) { saveResume(RESUME_KEY, null); return; }
     const rv = r.review;
     if (rv && Array.isArray(rv.decisions) && rv.handOutcome) {
       handIdRef.current += 1; // no timers from the deal
@@ -658,10 +707,44 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setChipDelta(Number(rv.chipDelta) || 0);
       setHandEndPhase(rv.handEndPhase ?? null);
       setMwResult(rv.others ? { others: rv.others } : null);
+      if (rv.setDone && typeof rv.setDone === 'object') setSetDone(rv.setDone);
       setShowingOutcome(true);
       setPhase('showdown');
+      return;
+    }
+    // Heads-up hand in progress: the table as it was at your move.
+    const t = r.turn;
+    if (t && STREETS.includes(t.phase) && Number.isFinite(t.playerChips) && Number.isFinite(t.pot)) {
+      const d = drillRef.current;
+      if (!d || d.multiway) return;
+      drillOppRef.current = spotOpponent(d, t.opp);
+      setPhase(t.phase);
+      setPlayerChips(t.playerChips);
+      setOppChips(t.oppChips);
+      setPot(t.pot);
+      setPlayerSB(t.playerSB || 0);
+      setOppSB(t.oppSB || 0);
+      setOppAction(t.oppAction ?? null);
+      setDecisions(Array.isArray(t.decisions) ? t.decisions : []);
+      setPlayerActedFirst(!!t.playerActedFirst);
+      setShowRaiseMenu(!!t.raiseOpen && !r.then);
+      extraRef.current = { turn: t, then: r.then ?? null };
+      if (r.then?.action) setReplay({ ...r.then, queued: r.queued ?? null });
     }
   };
+  // The move made just before the reload, played again once the table is back.
+  const [replay, setReplay] = useState(null);
+  useEffect(() => {
+    if (!replay || !handTurn) return;
+    const move = replay;
+    setReplay(null);
+    if (move.action === 'raise' && Number.isFinite(move.raiseTo)) handleRaise(move.raiseTo);
+    else if (['fold', 'call', 'check'].includes(move.action)) handleAction(move.action);
+    const q = move.queued;
+    if (q && ['fold', 'checkCall', 'raise'].includes(q.preAction) && move.action !== 'fold') {
+      setPreAction(q.preAction); setPreActionCallCost(Number(q.callCost) || 0); setPreActionOppSB(Number(q.oppSB) || 0);
+    }
+  }, [replay, handTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back to the Trainer's start screen from a situation: the starting stacks
   // come back.
@@ -722,6 +805,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
     if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
+    noteMove({ action });
     setShowRaiseMenu(false);
     const board  = getBoardAtStreet(game.board, phase);
     const toCall = Math.max(0, oppSB - playerSB);
@@ -850,6 +934,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   const handleRaise = (raiseTotal) => {
     if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
+    noteMove({ action: 'raise', raiseTo: raiseTotal });
     isResolvingRef.current = true;
     const board  = getBoardAtStreet(game.board, phase);
     const extra  = raiseTotal - playerSB;
@@ -1130,7 +1215,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   if (phase === 'multiway' && drill?.multiway) {
     return (
-      <MultiwaySpot key={handIdRef.current} deal={drill} banner={banner} playerAvatar={playerAvatar} playerLook={playerLook} onFinished={finishMultiway} />
+      <MultiwaySpot key={handIdRef.current} deal={drill} banner={banner} playerAvatar={playerAvatar} playerLook={playerLook} onFinished={finishMultiway}
+        onSnapshot={onMultiwaySnapshot} />
     );
   }
 

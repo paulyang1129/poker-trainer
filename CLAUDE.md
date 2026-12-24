@@ -254,11 +254,21 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   each screen keeps a note for this browser tab with `loadResume`/`saveResume` (storage.js, sessionStorage keys
   `poker-trainer-resume-*`): Review's Odds and Hand strength cards (`odds`, `hand-strength`; Review a hand has its own pref);
   the Trainer spot (`trainer`: each spot is dealt from a seed with `seededRng`, so `{ deal, review, leak }` re-deals the same
-  cards at your decision, or reopens a finished hand's review without counting it again); the Bots table (`bots`: level,
-  bots with their brains and hand-start stacks, button, reserve, sitting count, Sit & Go state; a reload deals the next hand,
-  the hand that was on counts as a fold for you, and a Sit & Go with all your chips in the pot finishes you); a Friends table
-  (`friends`: code; a guest knocks again for up to 10s and is back in the seat the table kept; a host alone with bots is
-  told the table closed). Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
+  cards; `turn` is the heads-up table at your last move, with the opponent's brain and log (`createTrainerOpponent({ brain })`),
+  and `then` the move you made from it, played again after the reload; `mw` is a multiway hand's whole friends-table state,
+  bot brains and reads, passed back to MultiwaySpot as `deal.resume`; a finished hand reopens its review without counting it
+  again); the Bots table and Sit & Go (`bots`, kinds: `turn` = the exact hand at your move (cards, board, bets, pot, stacks,
+  betting-round state, hand record) plus `then`, your move from it, replayed; `dealt` = the cards just dealt, dealt again via
+  dealHand's `fixed` cards; `between` = the next hand at the same table, with `settle` while the last pot is still moving so
+  that hand is paid as it ended); a Friends table
+  (`friends`: code; a guest knocks again for up to 10s, is back in the seat the table kept and is dealt in again (`back`); a
+  host alone with bots keeps `HostSession.snapshot()` and opens the same table again with `restore`, the hand included; a
+  host with friends there comes back as a player, the hand called off). Also kept: the open profile and shop with its tab
+  (`overlay`), the page's scroll (`scroll`), Review a hand's pick at your decision (`review-hand`), Odds opened from a review
+  (`odds-from-review`), the Trainer's set summary, the Bots setup screen (`bots-setup`: buy-in, Play now or full setup, last
+  sitting's summary, hand history open), the hand open in Hand History and its replayer (`hand-history`), a busted cash table
+  (back with the buy-back offer), a finished Sit & Go's result (`bots-over`), a cloud sign-in waiting for its code
+  (`cloud-sign-in`, never the code) and the Friends lobby's typing (`friends-lobby`). A Bots `between` note carries `show` (the result, cards, board) so the result shows again before the next deal (`countedRef` keeps it from counting twice); a move queued while bots or the Trainer's opponent act rides on the note as `queued` and is queued again after the replay. Bots `turn` notes have a `key` from table state, so a queued move played when the bots finish keeps its `then`. Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
   `resumeOn`); tests/e2e/resume.spec.js covers it.
 - Pure visual math (seat positions, colors) goes in `src/ui/`.
 
