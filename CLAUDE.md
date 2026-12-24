@@ -268,7 +268,7 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   (`odds-from-review`), the Trainer's set summary, the Bots setup screen (`bots-setup`: buy-in, Play now or full setup, last
   sitting's summary, hand history open), the hand open in Hand History and its replayer (`hand-history`), a busted cash table
   (back with the buy-back offer), a finished Sit & Go's result (`bots-over`), a cloud sign-in waiting for its code
-  (`cloud-sign-in`, never the code) and the Friends lobby's typing (`friends-lobby`). Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
+  (`cloud-sign-in`, never the code) and the Friends lobby's typing (`friends-lobby`). A Bots `between` note carries `show` (the result, cards, board) so the result shows again before the next deal (`countedRef` keeps it from counting twice); a move queued while bots or the Trainer's opponent act rides on the note as `queued` and is queued again after the replay. Bots `turn` notes have a `key` from table state, so a queued move played when the bots finish keeps its `then`. Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
   `resumeOn`); tests/e2e/resume.spec.js covers it.
 - Pure visual math (seat positions, colors) goes in `src/ui/`.
 

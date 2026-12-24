@@ -425,8 +425,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   }, [phase, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Count each finished hand into the sitting's summary.
+  const countedRef = useRef(false); // a result put back by a reload was counted already
   useEffect(() => {
     if (phase !== 'result' || !sessionRef.current) return;
+    if (countedRef.current) { countedRef.current = false; return; }
     const won = playerChips - (handStartChipsRef.current ?? playerChips);
     sessionRef.current.hands += 1;
     if (won > sessionRef.current.biggestWin) sessionRef.current.biggestWin = won;
@@ -912,7 +914,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     pendingSngSettleRef.current = sngRef.current ? () => settleSngHand(newPlayerChips, startChips, updatedBots) : null;
     // A reload while the pot is still moving: the hand is settled as it ended.
     writeNote({ kind: 'between', bots: packBots(updatedBots), heroChips: newPlayerChips,
-      settle: { handNum: handNumRef.current, heroStart: startChips } });
+      settle: { handNum: handNumRef.current, heroStart: startChips },
+      show: {
+        result: { message, sub, won }, hole: pCards, board,
+        revealed: (!playerFolded && activeBots.length > 0) || botShowdown,
+        boardStreet: ((playerFolded && !botShowdown) || activeBots.length === 0) ? endStreet : 'river',
+      } });
     const commitResult = () => {
       if (gen !== handGenRef.current) return;
       endingChipsRef.current = null;
@@ -1093,12 +1100,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     noteRef.current = n;
     saveResume(RESUME_KEY, n);
   };
-  // Your move from the table in the note: kept so a reload plays it again.
-  const noteMove = (then) => {
+  // A move queued for your next turn while the bots answer: kept with the move.
+  useEffect(() => {
     const n = noteRef.current;
-    if (!keepNote || n?.kind !== 'turn') return;
-    noteRef.current = { ...n, then };
+    if (!keepNote || n?.kind !== 'turn' || !n.then) return;
+    noteRef.current = { ...n, queued: preAction ? { preAction, callCost: preActionCallCost, tableBet: preActionTableBet } : null };
     saveResume(RESUME_KEY, noteRef.current);
+  }, [preAction, preActionCallCost, preActionTableBet]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Your move from the table in the note: kept so a reload plays it again.
+  // Called as your move starts, from the table it was made at (so a move queued
+  // earlier and played when the bots finished is kept from its own table too).
+  const noteMove = (then) => {
+    if (!keepNote || !heroTurnNow()) return;
+    writeNote({ kind: 'turn', key: turnKey(), turn: turnState(), then });
   };
 
   // A finished Sit & Go's result (or a cleared table) stays on screen after a reload.
@@ -1120,26 +1134,43 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   useEffect(() => {
     if (!keepNote) return; // automated test browsers: nothing to come back to
     if (phase === 'setup' || phase === 'gameover' || !bots.length) { noteRef.current = null; saveResume(RESUME_KEY, null); return; }
-    if (phase === 'result' || phase === 'busted') writeNote({ kind: 'between', bots: packBots(bots), heroChips: playerChips });
+    if (phase === 'result' || phase === 'busted') {
+      writeNote({
+        kind: 'between', bots: packBots(bots), heroChips: playerChips,
+        // The hand's result stays up for its moment after a reload, then the next hand deals.
+        show: phase === 'result' && result ? {
+          result, hole: playerHoleCards, board: fullBoard, revealed, boardStreet: resultBoardStreet, counted: true,
+        } : null,
+      });
+    }
   }, [phase, bots, playerChips, sng, levelId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Your move: everything on the table, exactly.
-  const heroTurn = STREETS.includes(phase) && bots.length > 0 && !botActing && !heroFolding && !handEnding
+  const heroTurnNow = () => STREETS.includes(phase) && bots.length > 0 && !botActing && !heroFolding && !handEnding
     && !heroFoldedRef.current && playerChips > 0 && !potWinAnim?.length && roundRef.current.pending.has(0);
+  const heroTurn = heroTurnNow();
+  // Which table this is (state only, so a move's note and the turn's agree).
+  const turnKey = () => [handNumRef.current, phase, pot, tableBet, playerStreetBet, playerChips,
+    bots.map(b => `${b.streetBet}:${b.folded ? 1 : 0}:${b.chips}`).join(',')].join('|');
+  const turnState = () => {
+    const rr = roundRef.current;
+    return {
+      phase, bots: packBots(bots), playerHoleCards, fullBoard, pot, streetPot, tableBet, playerStreetBet, playerChips,
+      streetRaiseCount, streetLastRaise, heroCallOnly, raiseLocked, lastActions, playerActedThisStreet,
+      round: { pending: [...rr.pending], raiseCount: rr.raiseCount, lastRaise: rr.lastRaise, callOnly: [...rr.callOnly] },
+      dealer: currentDealerIdxRef.current, position: playerPositionRef.current,
+      handStart: handStartChipsRef.current, raiseOpen: showRaiseMenu,
+      // A copy: the hand's record keeps growing after this moment.
+      record: handRecordRef.current ? JSON.parse(JSON.stringify(handRecordRef.current)) : null,
+    };
+  };
   useEffect(() => {
     if (!heroTurn || !keepNote) return;
-    const rr = roundRef.current;
-    writeNote({
-      kind: 'turn',
-      turn: {
-        phase, bots: packBots(bots), playerHoleCards, fullBoard, pot, streetPot, tableBet, playerStreetBet, playerChips,
-        streetRaiseCount, streetLastRaise, heroCallOnly, raiseLocked, lastActions, playerActedThisStreet,
-        round: { pending: [...rr.pending], raiseCount: rr.raiseCount, lastRaise: rr.lastRaise, callOnly: [...rr.callOnly] },
-        dealer: currentDealerIdxRef.current, position: playerPositionRef.current,
-        handStart: handStartChipsRef.current, record: handRecordRef.current, raiseOpen: showRaiseMenu,
-      },
-      then: null,
-    });
+    const key = turnKey();
+    // A move from this very table is already in the note (a queued one, played
+    // the moment the bots finished): keep it.
+    if (noteRef.current?.kind === 'turn' && noteRef.current.key === key && noteRef.current.then) return;
+    writeNote({ kind: 'turn', key, turn: turnState(), then: null });
   }, [heroTurn, phase, bots, pot, tableBet, playerStreetBet, playerChips, raiseLocked, heroCallOnly, streetLastRaise, lastActions, showRaiseMenu]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Read once, before the effect above clears it at the setup screen.
@@ -1158,6 +1189,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setReplay(null);
     if (move.action === 'raise' && Number.isFinite(move.raiseTo)) handleRaise(move.raiseTo);
     else if (['fold', 'call', 'check'].includes(move.action)) handleAction(move.action);
+    const q = move.queued;
+    if (q && ['fold', 'checkCall', 'raise'].includes(q.preAction) && move.action !== 'fold') {
+      setPreAction(q.preAction); setPreActionCallCost(Number(q.callCost) || 0); setPreActionTableBet(Number(q.tableBet) || 0);
+    }
   }, [replay, heroTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resumeTable = (r) => {
@@ -1242,7 +1277,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setDealKey(k => k + 1);
       setPhase(s.phase);
       noteRef.current = r;
-      if (r.then?.action) setReplay(r.then);
+      if (r.then?.action) setReplay({ ...r.then, queued: r.queued ?? null });
       return;
     }
 
@@ -1277,7 +1312,26 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         saveBotChips(bank, 'table');
       }
     }
+    const showResult = (stack) => {
+      const sh = r.show;
+      if (!sh || !sh.result || typeof sh.result.message !== 'string') return false;
+      startSession(stack);
+      countedRef.current = !!sh.counted;
+      setBots(savedBots.map(seat));
+      setPlayerChips(stack);
+      setPlayerHoleCards(Array.isArray(sh.hole) ? sh.hole : []);
+      setFullBoard(Array.isArray(sh.board) ? sh.board : []);
+      setRevealed(!!sh.revealed);
+      setResultBoardStreet(STREETS.includes(sh.boardStreet) ? sh.boardStreet : 'river');
+      setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
+      setResult(sh.result);
+      setChipFlash(null); setWinBanner(null); setHandEnding(false); setHeroFolding(false); setWatching(false);
+      heroFoldedRef.current = false;
+      setPhase('result');
+      return true;
+    };
     if (t) {
+      if (hero > 0 && showResult(hero)) return;
       if (hero <= 0) {
         // All your chips were in the hand you left: you're out, in the worst place open.
         const done = leaveSitAndGo(t);
@@ -1295,6 +1349,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     }
     // Cash table: your stack is what the bank holds beyond the reserve left behind.
     const stack = bank - reserve;
+    if (showResult(Math.max(0, stack))) return;
     tableBots = tableBots.filter(b => b.chips > 0); // busted bots leave, as between hands
     if (!tableBots.length) return;
     if (stack <= 0 && hero <= 0) {

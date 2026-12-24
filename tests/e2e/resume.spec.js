@@ -17,10 +17,11 @@
  * RS-08 Bots: a move made just before the reload is played again (the hand moves on)
  * RS-09 Trainer: a reload later in the hand (the turn, after your graded call)
  *       brings back that street, not the start of the spot
- * RS-10 Trainer multiway: the table comes back exactly
+ * RS-10 Trainer multiway: the table comes back exactly, at the same player's turn
  * RS-11 the shop comes back open on its tab; closed stays closed
  * RS-12 Bots hand history: the open hand and the sitting summary come back
- * RS-13 Friends host alone with bots: the table and the hand in progress come back, at the same player's turn
+ * RS-13 Friends host alone with bots: the table and the hand in progress come back
+ * RS-14 Bots: a hand's result shows again after a reload, then the next hand deals
  */
 import { test, expect } from '@playwright/test';
 
@@ -290,4 +291,23 @@ test('RS-13 · Friends host alone with bots: the table and the hand come back', 
   await expect(page.getByTestId('friends-table-code')).toHaveText(code, { timeout: 15_000 });
   await expect(page.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
   expect(await page.getByTestId('friends-my-cards').textContent()).toBe(cards);
+});
+
+test('RS-14 · Bots: a reload on a hand\'s result shows it again, then deals on', async ({ page }) => {
+  await openWith(page, { botActionDelay: 10, commitResultDelay: 0, nextHandDelay: 4000 });
+  await page.getByRole('button', { name: 'Bots', exact: true }).first().click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await waitBots(page, () => window.__POKER_STATE__?.heroTurn === true);
+  await page.getByTestId('main-action-buttons').locator('button', { hasText: 'Fold' }).click();
+  await waitBots(page, () => window.__POKER_STATE__?.phase === 'result');
+  const before = await botsState(page);
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitBots(page, () => window.__POKER_STATE__?.phase === 'result');
+  const after = await botsState(page);
+  expect(after.handNum).toBe(before.handNum);
+  expect(after.hole).toBe(before.hole);
+  expect(after.result?.message).toBe(before.result?.message);
+  expect(after.playerChips).toBe(before.playerChips);
+  // Then the next hand deals by itself.
+  await page.waitForFunction((n) => window.__POKER_STATE__?.handNum === n + 1, before.handNum, { timeout: 15_000 });
 });

@@ -662,6 +662,12 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     writeNote();
   };
   const onMultiwaySnapshot = (mw) => { extraRef.current = { mw }; writeNote(); };
+  // A move queued for your next turn while the opponent thinks: kept with your move.
+  useEffect(() => {
+    if (!extraRef.current.turn || !extraRef.current.then) return;
+    extraRef.current = { ...extraRef.current, queued: preAction ? { preAction, callCost: preActionCallCost, oppSB: preActionOppSB } : null };
+    writeNote();
+  }, [preAction, preActionCallCost, preActionOppSB]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the note of where you are: the spot being played, or its review once
   // the hand is over (from the moment it's decided, so a reload during the
@@ -723,7 +729,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setPlayerActedFirst(!!t.playerActedFirst);
       setShowRaiseMenu(!!t.raiseOpen && !r.then);
       extraRef.current = { turn: t, then: r.then ?? null };
-      if (r.then?.action) setReplay(r.then);
+      if (r.then?.action) setReplay({ ...r.then, queued: r.queued ?? null });
     }
   };
   // The move made just before the reload, played again once the table is back.
@@ -734,6 +740,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setReplay(null);
     if (move.action === 'raise' && Number.isFinite(move.raiseTo)) handleRaise(move.raiseTo);
     else if (['fold', 'call', 'check'].includes(move.action)) handleAction(move.action);
+    const q = move.queued;
+    if (q && ['fold', 'checkCall', 'raise'].includes(q.preAction) && move.action !== 'fold') {
+      setPreAction(q.preAction); setPreActionCallCost(Number(q.callCost) || 0); setPreActionOppSB(Number(q.oppSB) || 0);
+    }
   }, [replay, handTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back to the Trainer's start screen from a situation: the starting stacks
