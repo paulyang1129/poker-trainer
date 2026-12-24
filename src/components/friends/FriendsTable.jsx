@@ -355,7 +355,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       )}
 
       {phase === 'table' && view && meta && (
-        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat }} noteUp={!!(toast || note)}
+        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat, onOpenShop }} noteUp={!!(toast || note)}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -449,7 +449,7 @@ function StackField({ stackText, setStackText, input }) {
 
 // ── The table ────────────────────────────────────────────────────────────────
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
