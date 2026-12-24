@@ -152,7 +152,11 @@ test('RS-06 · without the override a reload starts fresh (the rest of the suite
 
 const waitBots = (page, fn, timeout = 15_000) => page.waitForFunction(fn, null, { timeout });
 
-test('RS-07 · Bots: a reload at your move brings back the exact hand', async ({ page }) => {
+// Paul plays on an iPhone: the Bots and Trainer hand tests run at its size too.
+const PHONE = { width: 390, height: 844 };
+
+for (const [label, size] of [['computer', null], ['phone', PHONE]]) test(`RS-07 · Bots: a reload at your move brings back the exact hand (${label})`, async ({ page }) => {
+  if (size) await page.setViewportSize(size);
   await openWith(page, { botActionDelay: 10, botCall: true });
   await page.getByRole('button', { name: 'Bots', exact: true }).first().click();
   await page.locator('button', { hasText: 'Start Playing' }).click();
@@ -202,7 +206,8 @@ test('RS-08 · Bots: a move made just before the reload is played again', async 
   expect(after.phase !== before.phase || after.pot > before.pot).toBeTruthy();
 });
 
-test('RS-09 · Trainer: a reload later in the hand brings back that street', async ({ page }) => {
+for (const [label, size] of [['computer', null], ['phone', PHONE]]) test(`RS-09 · Trainer: a reload later in the hand brings back that street (${label})`, async ({ page }) => {
+  if (size) await page.setViewportSize(size);
   await openWith(page, { trainerSituation: 'fl-face-cbet-draw#3' });
   await page.getByRole('button', { name: 'Trainer', exact: true }).first().click();
   await page.getByTestId('deal-situation').click();
