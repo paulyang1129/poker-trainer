@@ -1,6 +1,6 @@
 // Play with friends: a host and two friends at one table, in three tabs of one
 // browser. ?net=local runs the table's server code (engine/friendServer.js) in
-// the tabs against localStorage, with BroadcastChannel in place of Supabase
+// the tabs against IndexedDB, with BroadcastChannel in place of Supabase
 // Realtime, so these tests need no outside service.
 import { test, expect } from '@playwright/test';
 
