@@ -49,7 +49,8 @@ import WinBanner from '../shared/WinBanner';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
-import { useDesktop, useRoomyDesktop, useSideLayout, useTallDesktop } from '../shared/useTableFit';
+import { useDesktop, useDeskScale, useSideLayout, useTallDesktop } from '../shared/useTableFit';
+import SceneScale from '../shared/SceneScale';
 
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
@@ -59,9 +60,9 @@ const PLAYER_BET_X = -84;
 // for 220px with md cards; a taller table moves the board and pot down to stay
 // centred, and bigger cards push them apart (half the extra height each way).
 const TRAINER_TABLE = {
-  phone: { height: 220, card: 'md', slot: { w: 46, h: 66 }, cardH: 70, hero: 'md' },
-  desk:  { height: 260, card: 'lg', slot: { w: 62, h: 92 }, cardH: 96, hero: 'lg' },
-  tall:  { height: 300, card: 'xl', slot: { w: 78, h: 112 }, cardH: 116, hero: 'xl' },
+  phone: { height: 220, card: 'md', slot: { w: 46, h: 66 }, cardH: 70 },
+  desk:  { height: 260, card: 'md', slot: { w: 46, h: 66 }, cardH: 70 },
+  tall:  { height: 300, card: 'lg', slot: { w: 62, h: 92 }, cardH: 96 },
 };
 function trainerSpots(t) {
   const shift = (t.height - 220) / 2, extra = (t.cardH - 70) / 2;
@@ -93,7 +94,9 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // Computer screens: the story beside the table, and a bigger table.
   const desk = useDesktop() && !side;
   const tall = useTallDesktop() && !side;
-  const roomy = useRoomyDesktop() && !side; // your cards bigger, when the window isn't short
+  // A computer screen draws the table scene larger (SceneScale): the table, both
+  // seats, chips and cards together, so they keep their proportions.
+  const deskScale = useDeskScale();
   const tableLook = tall ? TRAINER_TABLE.tall : desk ? TRAINER_TABLE.desk : TRAINER_TABLE.phone;
   const tableSpots = trainerSpots(tableLook);
   const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
@@ -1167,7 +1170,6 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
         variant="hero"
         avatarNode={<SeatAvatar avatarId={playerAvatar} size={38} look={playerLook} />}
         cards={game.holeCards}
-        cardSize={roomy ? tableLook.hero : 'md'}
         faceDown={false}
         dealKey={dealKey}
         seatId="player"
@@ -1245,9 +1247,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const tableColumn = (
     <>
       {/* Up against the table's top rail, so the table and buttons fit short screens. */}
-      <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
-      {table}
-      {heroSeat}
+      <SceneScale scale={desk ? deskScale : 1} className="space-y-2">
+        <div className="relative" style={{ zIndex: 6, marginBottom: -10 }}>{oppSeat}</div>
+        {table}
+        {heroSeat}
+      </SceneScale>
       {streetRow}
       {actionBar}
     </>

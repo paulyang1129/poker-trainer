@@ -18,6 +18,7 @@
 // size, so the table doesn't shift when the action bar swaps the buttons for a
 // hand's result.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { sceneScaleOf } from '../../ui/sceneScale';
 
 const SIDE_QUERY = '(orientation: landscape) and (max-height: 500px)';
 // Computer screens (and tablets held sideways): wide and tall enough for the
@@ -46,10 +47,20 @@ export function useDesktop() {
   return useMedia(DESK_QUERY);
 }
 
-// A computer screen taller than the short-screen layout (index.css, max-height
-// 780px): room for your own cards at the bigger size without the table scrolling.
-export function useRoomyDesktop() {
-  return useMedia(`${DESK_QUERY} and (min-height: 781px)`);
+// How much larger a table scene (table, seats, chips, cards, your seat) is drawn on
+// a computer screen: the whole scene at once (SceneScale), so everything keeps the
+// phone's proportions. Short windows (the short-screen layout, max-height 780px)
+// stay at 1 so the table still fits without scrolling. 1 on phones.
+export const DESK_SCALES = [
+  { minH: 1050, scale: 1.4 },
+  { minH: 900, scale: 1.3 },
+  { minH: 781, scale: 1.15 },
+];
+export function useDeskScale() {
+  const xl = useMedia(`${DESK_QUERY} and (min-height: ${DESK_SCALES[0].minH}px)`);
+  const lg = useMedia(`${DESK_QUERY} and (min-height: ${DESK_SCALES[1].minH}px)`);
+  const md = useMedia(`${DESK_QUERY} and (min-height: ${DESK_SCALES[2].minH}px)`);
+  return xl ? DESK_SCALES[0].scale : lg ? DESK_SCALES[1].scale : md ? DESK_SCALES[2].scale : 1;
 }
 
 // A computer screen with room for a taller Trainer table (and the story beside it).
@@ -85,9 +96,12 @@ export function useTableRoom({ side, active = true, heroKey = '' }) {
     else afterMax.current.after = Math.max(afterMax.current.after, after);
     const top = b.top + window.scrollY;
     const hero = heroEl.current;
+    // Inside a scaled scene (SceneScale) the height left on screen is in screen
+    // pixels; the layout works in the scene's own (unscaled) pixels.
+    const scale = sceneScaleOf(block);
     const next = {
       width: area.clientWidth,
-      availH: Math.floor(vh - top - afterMax.current.after),
+      availH: Math.floor((vh - top - afterMax.current.after) / scale),
       heroH: hero ? Math.ceil(hero.offsetHeight) : 0,
       heroHalfW: hero ? Math.ceil(hero.offsetWidth / 2) : 0,
     };

@@ -33,7 +33,8 @@ import {
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
 import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
-import { useDesktop, useRoomyDesktop, useSideLayout, useTableRoom } from '../shared/useTableFit';
+import { useDesktop, useDeskScale, useSideLayout, useTableRoom } from '../shared/useTableFit';
+import SceneScale from '../shared/SceneScale';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
@@ -101,7 +102,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // On a computer screen (desk) the table may grow wider and taller to use the page.
   const side = useSideLayout();
   const desk = useDesktop();
-  const roomy = useRoomyDesktop(); // your cards bigger, when the window isn't short
+  // A computer screen draws the whole table scene larger (SceneScale), so seats,
+  // chips, cards and numbers all grow together.
+  const deskScale = useDeskScale();
   const { room, areaRef: tableAreaRef, blockRef: tableBlockRef, heroRef } = useTableRoom({ side, active: phase !== 'setup' });
   const seatLayout = useMemo(
     () => fitSeatLayout({
@@ -1951,7 +1954,6 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         avatarColor="#34d399"
         avatarBg={HERO_AVATAR.bg}
         cards={playerHoleCards}
-        cardSize={roomy && !side ? 'lg' : 'md'}
         faceDown={false}
         dealKey={dealKey}
         seatId="player"
@@ -2074,6 +2076,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       ) : (
         <div className="space-y-2">
           {topRow}
+          <SceneScale scale={desk ? deskScale : 1}>
           <div ref={tableBlockRef}>
             {tableArea}
             {/* At least as tall as the seats hanging below the table beside it, so the
@@ -2082,6 +2085,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
               <div ref={heroRef} className="w-fit mx-auto" style={{ pointerEvents: 'auto' }}>{heroSeat}</div>
             </div>
           </div>
+          </SceneScale>
           {actionBar}
         </div>
       )}

@@ -183,7 +183,7 @@ function heightOf(l, heroH, heroGap = HERO_GAP) {
 //              computer screen); the share above is then of the widest the
 //              tallest height allows
 //   roundEnds: fully round ends (corner radius half the height), an oval
-//   bigCards:  a computer screen's bigger board cards (boardCardSize)
+//   bigCards:  a computer screen's board cards step up sooner (boardCardSize)
 export function fitSeatLayout({
   containerW, botCount, tableH = TABLE_H, tableHs = null,
   availH = Infinity, heroH = 0, heroHalfW = HERO_HALF_W, maxTableW = TABLE_MAX_W, minShare = 0, seatPad = 2,
@@ -269,8 +269,6 @@ export function feltSpots(tableH, cardH = BOARD_CARD_H.sm) {
 }
 
 // Board cards: the bigger size once the table is tall enough for them. A computer
-// screen (big) steps up sooner and has a size bigger again (lg, 64x96) for a tall
-// table, so the board is easy to read across the room the page gives it.
-export const boardCardSize = (tableH, big = false) => (big
-  ? (tableH >= 300 ? 'lg' : tableH >= 240 ? 'md' : 'sm')
-  : (tableH >= 280 ? 'md' : 'sm'));
+// screen (big) steps up sooner, so the board stays easy to read (the whole table
+// is drawn larger there, SceneScale, so md already reads as a big card).
+export const boardCardSize = (tableH, big = false) => (tableH >= (big ? 240 : 280) ? 'md' : 'sm');
