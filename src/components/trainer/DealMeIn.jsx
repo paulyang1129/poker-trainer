@@ -30,7 +30,7 @@ import { DAILY_GOAL, practiceStatus, setSummary } from '../../engine/dailyPracti
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
   SITUATION_GROUPS, SITUATION_BY_ID, pickSituation,
-  gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers,
+  gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers, knownKind, knownPosition,
 } from '../../engine/situations.js';
 import {
   dealSpot, multiwayActionLog, multiwayDepthInfo, multiwayResult, multiwaySummary,
@@ -143,6 +143,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // written for them) unless a test sets the trainerPlayers override or saves a choice.
   const [drillPlayers, setDrillPlayers] = useState(() => knownPlayers(loadPref('poker-trainer-situation-players', null)
     ?? testOverrides().trainerPlayers ?? (isAutomatedBrowser() ? 'hu' : 'any')));
+  // What you face ('any' | 'first' | 'bet' | 'raise' | 'allin', KIND_FILTERS) and
+  // your seat ('any' | 'early' | 'late' | 'blinds', POSITION_FILTERS).
+  const [drillKind, setDrillKind] = useState(() => knownKind(loadPref('poker-trainer-situation-kind', 'any')));
+  const [drillPos, setDrillPos] = useState(() => knownPosition(loadPref('poker-trainer-situation-position', 'any')));
   // Leak finder: what you did in each graded spot, and the leak being practised
   // (Deal Hand then deals that leak's spots) with its score so far.
   const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
@@ -528,12 +532,13 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const focus = leakFocusRef.current;
     const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
-      ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack, drillPlayers);
+      ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack, drillPlayers, drillKind, drillPos);
     const args = {
       sitId: sit.id,
       variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
       stack: drillStack,
+      kind: drillKind,
       seed: newSeed(),
       ...(leakPick ? { leakId: focus.id, leakTitle: focus.title } : {}),
     };
@@ -546,7 +551,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const startSpot = (args) => {
     const sit = SITUATION_BY_ID[args.sitId];
     const dealt = sit && dealSpot(sit, {
-      variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, rng: seededRng(args.seed),
+      variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, kind: args.kind, rng: seededRng(args.seed),
     });
     if (!dealt) return false;
     const d = { ...dealt, resumeArgs: args, ...(args.leakId ? { leakId: args.leakId, leakTitle: args.leakTitle } : {}) };
@@ -704,6 +709,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
   const chooseStack = (st) => { setDrillStack(st); savePref('poker-trainer-situation-stack', st); };
   const choosePlayers = (pl) => { setDrillPlayers(pl); savePref('poker-trainer-situation-players', pl); };
+  const chooseKind = (k) => { setDrillKind(k); savePref('poker-trainer-situation-kind', k); };
+  const choosePos = (p) => { setDrillPos(p); savePref('poker-trainer-situation-position', p); };
 
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
@@ -995,7 +1002,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           {leakFocus
             ? <LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} />
             : <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack}
-                players={drillPlayers} onPlayers={choosePlayers} stats={drillStats} />}
+                players={drillPlayers} onPlayers={choosePlayers} kind={drillKind} onKind={chooseKind}
+                pos={drillPos} onPos={choosePos} stats={drillStats} />}
 
           <button
             data-testid="deal-situation"

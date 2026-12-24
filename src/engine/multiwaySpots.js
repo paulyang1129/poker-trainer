@@ -68,8 +68,8 @@ const foldedInScript = spot => new Set((spot.script ?? []).filter(a => a[2] === 
  *   (the bet to match), stackBB, oppStackBB, effBB,
  * }
  */
-export function dealMultiway(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any' } = {}) {
-  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack });
+export function dealMultiway(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any' } = {}) {
+  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack, kind });
   const v = sit.variants[vi];
   const spot = spotOf(sit, v);
   const players = seatOrder(spot.players);
@@ -181,7 +181,8 @@ export function potOddsText(d) {
  */
 export function gradeMultiwayDecision(deal, action, raiseTo = 0) {
   const g = gradeSituationDecision(deal, action, raiseTo);
-  const odds = potOddsText(deal);
+  // A generated spot where nobody has bet (an open) has no price to weigh.
+  const odds = deal.situation?.generated && deal.situation.kind === 'first' ? null : potOddsText(deal);
   const feedback = odds ? `${g.feedback} ${odds}` : g.feedback;
   return { ...g, feedback, shortFeedback: feedback, potOdds: odds, depth: multiwayDepthInfo(deal) };
 }
