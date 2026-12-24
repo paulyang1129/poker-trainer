@@ -11,6 +11,10 @@ function record(stats, group) {
   return { played, correct };
 }
 
+// One look for every chosen option, so the three rows read as one set of filters.
+const CHIP_ON  = 'bg-amber-500/15 border-amber-500/60 text-amber-200';
+const CHIP_OFF = 'bg-white/5 border-white/10 text-gray-400 hover:text-white';
+
 const depthOk = (d, stack) => !STACK_FILTERS.find(f => f.id === stack)?.test || STACK_FILTERS.find(f => f.id === stack).test(d.effBB);
 
 // players: the table-size filter ('any' | 'hu' | 'multi'), changed with onPlayers.
@@ -34,7 +38,7 @@ export default function SituationPicker({ group, onGroup, stack = 'any', onStack
               aria-pressed={on}
               onClick={() => onGroup(g.id)}
               className={`rounded-lg px-1 py-1.5 border text-xs font-semibold transition-colors
-                ${on ? 'bg-amber-500/15 border-amber-500/60 text-amber-300' : 'bg-white/5 border-white/10 text-gray-300 hover:text-white'}`}
+                ${on ? CHIP_ON : CHIP_OFF}`}
             >
               {g.label}
               <span className={`block text-[10px] font-medium tabular-nums ${on ? 'text-amber-400/80' : 'text-gray-500'}`}>
@@ -56,7 +60,7 @@ export default function SituationPicker({ group, onGroup, stack = 'any', onStack
                 aria-pressed={on}
                 onClick={() => onStack(f.id)}
                 className={`rounded-lg px-1 py-1 border text-[11px] font-semibold transition-colors
-                  ${on ? 'bg-sky-500/15 border-sky-400/60 text-sky-200' : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'}`}
+                  ${on ? CHIP_ON : CHIP_OFF}`}
               >
                 {f.label}
               </button>
@@ -76,7 +80,7 @@ export default function SituationPicker({ group, onGroup, stack = 'any', onStack
                 aria-pressed={on}
                 onClick={() => onPlayers(f.id)}
                 className={`rounded-lg px-1 py-1 border text-[11px] font-semibold transition-colors
-                  ${on ? 'bg-violet-500/15 border-violet-400/60 text-violet-200' : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'}`}
+                  ${on ? CHIP_ON : CHIP_OFF}`}
               >
                 {f.label}
               </button>
@@ -94,9 +98,17 @@ export default function SituationPicker({ group, onGroup, stack = 'any', onStack
           No {stack === 'short' ? 'short-stack' : 'deep-stack'} spots on this street yet, so these deal at their usual depth.
         </p>
       )}
-      <p data-testid="situation-list" className="text-[11px] leading-snug text-gray-500 px-1">
+      {/* The spots this choice deals, folded away so the Deal button sits close
+          under the filters; tap to see them. */}
+      <details className="group px-1">
+        <summary data-testid="situation-list-toggle" className="cursor-pointer select-none list-none text-[11px] font-semibold text-gray-400 hover:text-white">
+          <span className="inline-block transition-transform group-open:rotate-90 mr-1">›</span>
+          {spots.length} {spots.length === 1 ? 'spot' : 'spots'} to deal from
+        </summary>
+      <p data-testid="situation-list" className="mt-1 text-[11px] leading-snug text-gray-500">
         {spots.map(s => `${s.title}${s.multiway ? ` · ${s.players.length} players` : ''} (${s.depths.filter(d => fitting.length ? depthOk(d, stack) : true).map(d => d.effBB).sort((x, y) => x - y).join('/')} BB)`).join(' · ')}
       </p>
+      </details>
     </div>
   );
 }

@@ -13,7 +13,7 @@ import {
   fmt, BOT_STYLES,
 } from '../../engine/constants';
 import { levelById, playableLevelId, buyBackRange } from '../../engine/botLevels.js';
-import LevelPicker from './LevelPicker';
+import LevelPicker, { LevelChip } from './LevelPicker';
 import { createReads } from '../../engine/botBrain/index.js';
 import { finishHandForBrains } from '../../engine/botBrain/tableBots.js';
 import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
@@ -37,12 +37,12 @@ import { useDesktop, useRoomyDesktop, useSideLayout, useTableRoom } from '../sha
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
-import { tableMin, tableMax, BUY_IN_PICKS, defaultBuyIn, defaultLevelId } from './buyIn';
+import { tableMin, tableMax, BUY_IN_PICKS, defaultBuyIn, defaultLevelId, quickSeatFirst, shortChips } from './buyIn';
 import { STREET_RAISE_CAP, makeBot, makeBotDecider, actionText } from '../../engine/botTable.js';
 import { seatStyleFrom, layoutOffsetToPot, chipStyleFrom, getBotSeatOffset } from '../../ui/botSeats';
 import TableModeSwitch from './TableModeSwitch';
 import BuyBackDialog from './BuyBackDialog';
-import SitAndGoSetup from './SitAndGoSetup';
+import SitAndGoSetup, { SetupHistoryLink } from './SitAndGoSetup';
 import SitAndGoResult from './SitAndGoResult';
 import {
   SNG_START_STACK, DEFAULT_SNG_SPEED, blindsAt, sngEntry, createSitAndGo, afterHand, leaveSitAndGo, ordinal, speedById,
@@ -178,6 +178,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // Cash table or Sit & Go (engine/sitAndGo.js). In a Sit & Go the blinds come
   // from its schedule and rise between hands; the stacks are tournament chips,
   // not bank chips (the entry was paid from the bank at the start).
+  // Cash setup: false = the Play now card with your last table, true = every choice.
+  const [fullSetup, setFullSetup] = useState(() => !quickSeatFirst());
   const [tableMode, setTableMode] = useState(() => (loadPref('poker-trainer-botMode', 'cash') === 'sng' ? 'sng' : 'cash'));
   const [sngSpeed, setSngSpeed]   = useState(() => speedById(loadPref('poker-trainer-sngSpeed', DEFAULT_SNG_SPEED)).id);
   const [sng, setSng]             = useState(null);
@@ -1031,6 +1033,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   const returnToSetup = () => {
     const total = loadBotChips().player;
+    setFullSetup(!quickSeatFirst());
     setPlayerChips(total);
     // After a losing session the bank may no longer cover this level: step down.
     chooseLevel(playableLevelId(levelId, total), total);
@@ -1401,9 +1404,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   if (phase === 'setup' && tableMode === 'sng') {
     return (
-      <div className="space-y-4 py-4">
+      <div className="space-y-4 py-4 has-start-bar">
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
+
         <SitAndGoSetup
           bank={playerChips}
           levelId={level.id}
@@ -1414,6 +1418,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           onSpeed={(id) => { setSngSpeed(id); savePref('poker-trainer-sngSpeed', id); }}
           results={sngResults}
           onStart={startSng}
+          onHistory={() => setShowHistory(true)}
         />
       </div>
     );
@@ -1426,9 +1431,22 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const clampedBuyIn = Math.max(TABLE_MIN, Math.min(buyIn, buyInTop));
     const reserve      = savedChips - clampedBuyIn;
     const canPlay      = savedChips >= TABLE_MIN;
+    // Sit down at the table chosen above (Start Playing, or Play now).
+    const startCash = () => {
+              const amount = Math.max(TABLE_MIN, Math.min(buyIn, Math.min(savedChips, TABLE_MAX)));
+              reserveChipsRef.current = savedChips - amount;
+              sessionRef.current = { startStack: amount, buyIn: amount, hands: 0, biggestWin: 0, mistakes: 0 };
+              setLastSession(null);
+              const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));
+              readsRef.current = createReads(); // a new table hasn't seen anyone play yet
+              setBots(initialBots);
+              dealHand(initialBots, amount);
+      savePref('poker-trainer-botsPlayed', '1');
+    };
+    const quickSeat = !fullSetup && canPlay;
 
     return (
-      <div className="space-y-6 py-4">
+      <div className="space-y-6 py-4 has-start-bar">
         {lastSession && (
           <div
             data-testid="session-summary"
@@ -1475,13 +1493,48 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         )}
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
+
         <div className="text-center">
           <h2 className="text-xl font-bold text-white">Bot Practice</h2>
-          <p className="text-sm text-gray-500 mt-1">Casual play — no coaching, just poker.</p>
+          <p className="text-sm text-gray-500 mt-1">
+            Casual play — no coaching, just poker. <SetupHistoryLink onClick={() => setShowHistory(true)} />
+          </p>
         </div>
 
+        {/* Play now: your last table in one tap (like a lobby's quick seat). */}
+        {quickSeat && (
+          <section data-testid="quick-seat" className="rounded-2xl border p-4 space-y-4 desk-narrow"
+            style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.1)' }}>
+            <p className="text-[10px] uppercase tracking-widest text-gray-500">Your table</p>
+            <div className="flex items-center gap-3">
+              <LevelChip rim={level.chip.rim} ins={level.chip.ins} label={shortChips(TABLE_MIN)} />
+              <div className="min-w-0">
+                <p className="font-bold text-white">{level.name}</p>
+                <p className="text-xs text-gray-400" data-testid="quick-seat-detail">
+                  {botCount} {botCount === 1 ? 'bot' : 'bots'} · blinds {smallBlind.toLocaleString()}/{bigBlind.toLocaleString()} · buy-in {clampedBuyIn.toLocaleString()} ({Math.round(clampedBuyIn / bigBlind)} BB)
+                </p>
+              </div>
+            </div>
+            <button
+              data-testid="play-now"
+              onClick={startCash}
+              className="w-full text-white font-bold py-4 text-base tracking-widest uppercase transition-all duration-150 active:scale-95"
+              style={{ background: '#e03030', borderRadius: 8, boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' }}
+            >
+              ♠ Play now
+            </button>
+            <button
+              data-testid="change-table"
+              onClick={() => setFullSetup(true)}
+              className="w-full rounded-lg py-2 text-sm font-semibold text-gray-300 bg-white/5 hover:bg-white/10"
+            >
+              Change table
+            </button>
+          </section>
+        )}
+
         {/* On a computer the levels and the rest of the setup sit side by side (.desk-cols). */}
-        <div className="space-y-6 desk-cols">
+        {!quickSeat && <div className="space-y-6 desk-cols">
         {/* Table level: tougher bots at higher blinds. A level opens once the
             bank covers its minimum buy-in (100 big blinds). */}
         <LevelPicker
@@ -1649,19 +1702,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           )}
         </div>
 
-        <div className="text-center">
+        {/* setup-start: pinned above the tab bar on phones (index.css), so Start
+            is one tap away without scrolling past every level. */}
+        <div className="text-center setup-start">
           <button
             disabled={!canPlay}
-            onClick={() => {
-              const amount = Math.max(TABLE_MIN, Math.min(buyIn, Math.min(savedChips, TABLE_MAX)));
-              reserveChipsRef.current = savedChips - amount;
-              sessionRef.current = { startStack: amount, buyIn: amount, hands: 0, biggestWin: 0, mistakes: 0 };
-              setLastSession(null);
-              const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));
-              readsRef.current = createReads(); // a new table hasn't seen anyone play yet
-              setBots(initialBots);
-              dealHand(initialBots, amount);
-            }}
+            onClick={startCash}
             className="w-full text-white font-bold py-4 text-base tracking-widest uppercase
               transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
@@ -1674,7 +1720,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           </button>
         </div>
         </div>
-        </div>
+        </div>}
       </div>
     );
   }

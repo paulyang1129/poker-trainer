@@ -53,3 +53,12 @@ export function shortChips(n) {
   if (n >= 1_000) return short(n / 1_000, 'K');
   return String(n);
 }
+
+// Play now: once you've sat at a cash table, the setup opens on one Play now
+// button with your last table (level, opponents, buy-in), and the full setup
+// sits behind "Change table". The first visit shows the full setup. Automated
+// test browsers always get the full setup unless a test sets quickSeat.
+export function quickSeatFirst() {
+  if (isAutomatedBrowser()) return !!testOverrides().quickSeat;
+  return loadPref('poker-trainer-botsPlayed', '0') === '1';
+}

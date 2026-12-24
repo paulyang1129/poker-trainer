@@ -18,6 +18,7 @@ import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
 import { TitleTag } from './components/shared/Cosmetics';
 import { setCardDesign } from './ui/cardDesign';
+import { REVIEW_EVENT } from './ui/reviewHandoff';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -202,6 +203,7 @@ export default function App() {
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
+  const profileSheetRef = useRef(null);
   // Items from the item shop: what you own and wear. playerLook goes to every
   // table so your seat shows your frame and table item.
   const [items, setItems] = useState(() => loadItems());
@@ -225,7 +227,8 @@ export default function App() {
   useEffect(() => {
     if (!profileOpen) return;
     const handler = (e) => {
-      if (profileRef.current && !profileRef.current.contains(e.target)) {
+      const inside = [profileRef, profileSheetRef].some(r => r.current?.contains(e.target));
+      if (!inside) {
         setProfileOpen(false);
       }
     };
@@ -264,6 +267,15 @@ export default function App() {
     savePref('poker-trainer-tab', id);
     setHeaderChips(loadBotChips().player);
   };
+
+  // A hand sent to Review (Bots hand history) opens the Review tab on Review a hand.
+  const tabChangeRef = useRef(handleTabChange);
+  tabChangeRef.current = handleTabChange;
+  useEffect(() => {
+    const on = () => { savePref(MODE_PREF, 'spot'); tabChangeRef.current('evaluator'); window.scrollTo({ top: 0 }); };
+    window.addEventListener(REVIEW_EVENT, on);
+    return () => window.removeEventListener(REVIEW_EVENT, on);
+  }, []);
 
   const handleNameChange = (v) => {
     setPlayerName(v);
@@ -334,6 +346,106 @@ export default function App() {
   const freeChips = { amount: smallPackage.chips, readyAt: nextClaimAt(smallPackage, shopClaims) };
   const handleClaimSmallPackage = () => handleClaimPackage(smallPackage);
 
+  // What the profile shows: you, cloud save, the item shop, avatars, stats, the
+  // bank. A dropdown under the avatar on bigger screens, a full sheet on phones.
+  const profileBody = (
+    <>
+      {/* Profile header */}
+      <div style={{ padding: '16px 16px 12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+          <div style={{ paddingLeft: playerLook.table ? 18 : 0 }}>
+            <SeatAvatar avatarId={playerAvatar} size={56} look={playerLook} />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 700, color: '#fff', fontSize: 15, marginBottom: titleOf(playerLook) ? 2 : 6 }}>
+              {playerName || 'Guest'}
+            </div>
+            {titleOf(playerLook) && (
+              <div style={{ marginBottom: 6 }}><TitleTag title={titleOf(playerLook)} testId="profile-title" /></div>
+            )}
+            <input
+              type="text"
+              value={playerName}
+              maxLength={18}
+              placeholder="Display name…"
+              onChange={e => handleNameChange(e.target.value)}
+              style={{
+                width: '100%', background: 'rgba(0,0,0,0.35)',
+                border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8,
+                padding: '5px 10px', fontSize: 12, color: '#fff',
+                outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box',
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Cloud save near the top: signing in is what keeps everything below. */}
+      <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
+      <CloudSave />
+      <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px 12px' }} />
+      {/* Item shop: frames, titles and table items for chips */}
+      <div style={{ padding: '0 16px 12px' }}>
+        <button data-testid="open-item-shop" onClick={handleOpenItems}
+          style={{
+            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+            background: 'rgba(224,48,48,0.12)', border: '1px solid rgba(224,48,48,0.45)', borderRadius: 10,
+            padding: '8px 12px', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+          }}>
+          <span>Shop: frames, titles, cards and more</span>
+          <span style={{ color: '#fca5a5' }}>{items.owned.length ? `${items.owned.length} owned ›` : '›'}</span>
+        </button>
+      </div>
+
+      {/* Avatar picker */}
+      <div style={{ padding: '0 16px 12px' }}>
+        <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
+          Choose Avatar
+        </p>
+        {/* 8 avatars of 32px with 4px gaps fit the menu's 288px inside width (6px gaps overflowed it). */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
+          {PLAYER_AVATARS.map(av => (
+            <button
+              key={av.id}
+              onClick={() => handleAvatarChange(av.id)}
+              style={{
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
+                background: 'none', border: 'none', cursor: 'pointer', padding: 0,
+              }}
+              title={av.name}
+            >
+              <SeatAvatar avatarId={av.id} size={32} selected={playerAvatar === av.id} />
+              <span style={{ fontSize: 9, color: '#666', fontWeight: 600 }}>{av.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Divider */}
+      <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
+
+      {/* Lifetime stats: hands, win rate, play style (every table) */}
+      <ProfileStats />
+
+      {/* Chip count */}
+      <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <svg width="22" height="22" viewBox="0 0 12 12" fill="none">
+            <circle cx="6" cy="6" r="5" fill="#f0a500" opacity="0.9"/>
+            <circle cx="6" cy="6" r="5" stroke="rgba(0,0,0,0.3)" strokeWidth="0.8"/>
+            <ellipse cx="6" cy="5.5" rx="2.8" ry="2.8" fill="rgba(255,255,255,0.18)"/>
+            <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
+              fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
+          </svg>
+          <span style={{ color: '#ffffff', fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
+            ${headerChips.toLocaleString()}
+          </span>
+        </div>
+      </div>
+
+    </>
+  );
+
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
 
   return (
@@ -348,7 +460,7 @@ export default function App() {
           backdropFilter: 'blur(12px)',
         }}
       >
-        <div className="app-header-inner max-w-xl lg:max-w-2xl mx-auto px-3 py-2 flex items-center gap-2">
+        <div className="app-header-inner max-w-xl lg:max-w-5xl mx-auto px-3 py-2 flex items-center gap-2">
 
           {/* Left: logo mark */}
           <div
@@ -373,10 +485,11 @@ export default function App() {
             </span>
           </div>
 
-          {/* Center: pill tab navigation (phones use the bottom tab bar) */}
-          {!isPhone && <div className="flex flex-1 justify-center min-w-0">
+          {/* Center: tab navigation (phones use the bottom tab bar). Readable
+              labels with the phone bar's icons; icons from lg up, where there's room. */}
+          {!isPhone && <nav aria-label="Modes" className="flex flex-1 justify-center min-w-0">
             <div
-              className="flex gap-px p-0.5 rounded-full"
+              className="header-tabs flex gap-1 p-0.5 rounded-full"
               style={{ background: '#141416', border: '1px solid #1e1e24' }}
             >
               {TABS.map(({ id, label }) => (
@@ -384,29 +497,22 @@ export default function App() {
                   key={id}
                   onClick={() => handleTabChange(id)}
                   aria-current={tab === id ? 'page' : undefined}
-                  className="relative rounded-full font-semibold transition-all duration-150 active:scale-95"
-                  style={{
-                    fontSize: 11,
-                    padding: '5px clamp(6px, 1.6vw, 8px)', // tight so the chip balance keeps its room
-                    background: tab === id ? '#e03030' : 'transparent',
-                    color: tab === id ? '#fff' : '#555',
-                    letterSpacing: '0.02em',
-                    boxShadow: tab === id ? '0 2px 6px rgba(224,48,48,0.4)' : 'none',
-                  }}
+                  className={`header-tab relative flex items-center gap-1.5 rounded-full font-semibold transition-colors duration-150 active:scale-95 ${tab === id ? 'is-on' : ''}`}
                 >
+                  <span className="hidden lg:inline-flex"><TabIcon id={id} active={tab === id} size={16} onRed /></span>
                   {label}
                   {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
                     <span
                       data-testid={`tab-live-${id}`}
                       aria-label="hand in progress"
                       className="absolute rounded-full"
-                      style={{ top: 2, right: 2, width: 6, height: 6, background: '#f5c518' }}
+                      style={{ top: 3, right: 5, width: 7, height: 7, background: '#f5c518' }}
                     />
                   )}
                 </button>
               ))}
             </div>
-          </div>}
+          </nav>}
 
           {isPhone && <div className="flex-1" />}
 
@@ -469,8 +575,9 @@ export default function App() {
                 <SeatAvatar avatarId={playerAvatar} size={28} look={playerLook} showTable={false} />
               </button>
 
-              {profileOpen && (
+              {profileOpen && !isPhone && (
                 <div
+                  data-testid="profile-menu"
                   style={{
                     position: 'absolute', top: '100%', right: 0, marginTop: 8, width: 320,
                     background: '#1a1a1f', border: '1px solid #2a2a32', borderRadius: 12,
@@ -478,98 +585,7 @@ export default function App() {
                     maxHeight: 'calc(100vh - 80px)', overflowY: 'auto',
                   }}
                 >
-                  {/* Profile header */}
-                  <div style={{ padding: '16px 16px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                      <div style={{ paddingLeft: playerLook.table ? 18 : 0 }}>
-                        <SeatAvatar avatarId={playerAvatar} size={56} look={playerLook} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, color: '#fff', fontSize: 15, marginBottom: titleOf(playerLook) ? 2 : 6 }}>
-                          {playerName || 'Guest'}
-                        </div>
-                        {titleOf(playerLook) && (
-                          <div style={{ marginBottom: 6 }}><TitleTag title={titleOf(playerLook)} testId="profile-title" /></div>
-                        )}
-                        <input
-                          type="text"
-                          value={playerName}
-                          maxLength={18}
-                          placeholder="Display name…"
-                          onChange={e => handleNameChange(e.target.value)}
-                          style={{
-                            width: '100%', background: 'rgba(0,0,0,0.35)',
-                            border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8,
-                            padding: '5px 10px', fontSize: 12, color: '#fff',
-                            outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Item shop: frames, titles and table items for chips */}
-                  <div style={{ padding: '0 16px 12px' }}>
-                    <button data-testid="open-item-shop" onClick={handleOpenItems}
-                      style={{
-                        width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-                        background: 'rgba(224,48,48,0.12)', border: '1px solid rgba(224,48,48,0.45)', borderRadius: 10,
-                        padding: '8px 12px', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                      }}>
-                      <span>Shop: frames, titles, cards and more</span>
-                      <span style={{ color: '#fca5a5' }}>{items.owned.length ? `${items.owned.length} owned ›` : '›'}</span>
-                    </button>
-                  </div>
-
-                  {/* Avatar picker */}
-                  <div style={{ padding: '0 16px 12px' }}>
-                    <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
-                      Choose Avatar
-                    </p>
-                    {/* 8 avatars of 32px with 4px gaps fit the menu's 288px inside width (6px gaps overflowed it). */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
-                      {PLAYER_AVATARS.map(av => (
-                        <button
-                          key={av.id}
-                          onClick={() => handleAvatarChange(av.id)}
-                          style={{
-                            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
-                            background: 'none', border: 'none', cursor: 'pointer', padding: 0,
-                          }}
-                          title={av.name}
-                        >
-                          <SeatAvatar avatarId={av.id} size={32} selected={playerAvatar === av.id} />
-                          <span style={{ fontSize: 9, color: '#666', fontWeight: 600 }}>{av.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Divider */}
-                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-
-                  {/* Lifetime stats: hands, win rate, play style (every table) */}
-                  <ProfileStats />
-
-                  {/* Chip count */}
-                  <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                      <svg width="22" height="22" viewBox="0 0 12 12" fill="none">
-                        <circle cx="6" cy="6" r="5" fill="#f0a500" opacity="0.9"/>
-                        <circle cx="6" cy="6" r="5" stroke="rgba(0,0,0,0.3)" strokeWidth="0.8"/>
-                        <ellipse cx="6" cy="5.5" rx="2.8" ry="2.8" fill="rgba(255,255,255,0.18)"/>
-                        <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
-                          fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
-                      </svg>
-                      <span style={{ color: '#ffffff', fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
-                        ${headerChips.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Cloud save: sign in so progress follows you between devices */}
-                  <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-                  <CloudSave />
+                  {profileBody}
                 </div>
               )}
             </div>
@@ -579,6 +595,28 @@ export default function App() {
 
       {/* Keep this device's progress or the cloud save's (outside the header: its backdrop-filter traps fixed pop-ups) */}
       <CloudChoice />
+
+      {/* Phones: the profile as a sheet over the page (outside the header, whose
+          backdrop blur would trap a fixed sheet). Tap outside or Done to close. */}
+      {profileOpen && isPhone && (
+        <div className="shop-overlay fixed inset-0 z-[60] flex items-end justify-center"
+          style={{ background: 'rgba(0,0,0,0.6)' }}>
+          <div ref={profileSheetRef} data-testid="profile-menu" role="dialog" aria-label="Your profile"
+            className="profile-sheet shop-sheet w-full flex flex-col"
+            style={{ background: '#1a1a1f', borderTop: '1px solid #2a2a32', borderRadius: '16px 16px 0 0', boxShadow: '0 -8px 32px rgba(0,0,0,0.6)' }}>
+            <div className="flex items-center justify-between px-4 pt-3 pb-1">
+              <p className="text-[10px] uppercase tracking-[0.2em]" style={{ color: '#777' }}>Profile</p>
+              <button type="button" onClick={() => setProfileOpen(false)}
+                className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white bg-white/10 active:scale-95">
+                Done
+              </button>
+            </div>
+            <div className="shop-sheet-body overflow-y-auto pb-3">
+              {profileBody}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Outside the header: its backdrop blur would trap a fixed-position sheet. */}
       {shopOpen && (
@@ -648,9 +686,10 @@ export default function App() {
 }
 
 // Bottom-tab icons: a magnifier over a card (Review), a target (Trainer), a table (Bots), two people (Friends).
-function TabIcon({ id, active }) {
-  const c = active ? '#e03030' : 'currentColor';
-  const common = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+// onRed: drawn on the header's red pill, so the active icon stays white.
+function TabIcon({ id, active, size = 22, onRed = false }) {
+  const c = active && !onRed ? '#e03030' : 'currentColor';
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
   if (id === 'evaluator') return (
     <svg {...common}><rect x="4" y="3" width="11" height="15" rx="2" /><circle cx="15.5" cy="15.5" r="3.5" /><path d="M18 18l3 3" /></svg>
   );
