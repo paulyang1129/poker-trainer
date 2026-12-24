@@ -14,3 +14,6 @@ alter table public.friend_tables enable row level security;
 revoke all on public.friend_tables from anon, authenticated;
 
 create index if not exists friend_tables_updated_at on public.friend_tables (updated_at);
+
+-- New projects don't give the service role table rights by default: the function needs them.
+grant select, insert, update, delete on public.friend_tables to service_role;
