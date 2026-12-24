@@ -186,8 +186,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   };
 
   // Close the table cleanly when this screen goes away.
-  const goneRef = useRef(false);
-  useEffect(() => () => { goneRef.current = true; sessionRef.current?.stop(); }, []);
+  useEffect(() => () => sessionRef.current?.stop(), []);
 
   // A reload puts you back at the table you were at: the table keeps your seat
   // (sitting out) for you, so this browser tab notes the code and knocks again.
@@ -208,25 +207,29 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   useEffect(() => {
     const r = resumeNote;
     if (!r || !isTableCode(r.code)) return;
-    if (!r.withOthers) { showNote('Your table closed when the page reloaded.'); return; }
-    (async () => {
+    if (!r.withOthers) { showNote('Your table closed when the page reloaded.'); return undefined; }
+    // Started just after mounting: React's development double mount runs this
+    // twice in a row, and only the second run may knock.
+    let cancelled = false;
+    const timer = setTimeout(async () => {
       const code = r.code;
       setJoinCode(code);
       setPhase('connecting');
       setChat([]);
       // A host's table can take a few seconds to open in a friend's browser.
       const until = Date.now() + REJOIN_MS;
-      while (!goneRef.current) {
+      while (!cancelled) {
         const s = new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
         sessionRef.current = s;
         try { await s.start(); lastCodeRef.current = code; return; } catch { if (sessionRef.current === s) sessionRef.current = null; }
         if (Date.now() >= until) break;
         await new Promise(ok => setTimeout(ok, 800));
       }
-      if (goneRef.current) return;
+      if (cancelled) return;
       setPhase('lobby');
       showError('That table has closed.');
-    })();
+    }, 0);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A host closing the tab: the table carries on in a friend's browser. Say so

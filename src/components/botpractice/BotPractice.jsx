@@ -1039,7 +1039,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // next hand at the same table. The hand that was on counts as a fold for you
   // (the chips you had put in stay in that pot, as the bank already counted
   // them) and the bots get back what they had at its start.
+  const keepNote = useState(resumeOn)[0];
   useEffect(() => {
+    if (!keepNote) return; // automated test browsers: nothing to come back to
     if (phase === 'setup' || phase === 'gameover' || !bots.length) { saveResume(RESUME_KEY, null); return; }
     const midHand = STREETS.includes(phase);
     const t = sngRef.current;
@@ -1063,7 +1065,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // Read once, before the effect above clears it at the setup screen.
   const [resumeNote] = useState(() => (resumeOn() ? loadResume(RESUME_KEY) : null));
   useEffect(() => {
-    const r = resumeNote;
+    // Just after mounting: React's development double mount runs this twice in a
+    // row, and only one table may be dealt.
+    const timer = setTimeout(() => resumeTable(resumeNote), 0);
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const resumeTable = (r) => {
     if (!r || !Array.isArray(r.bots) || !r.bots.length) return;
     const L = levelById(r.levelId);
     if (L.id !== r.levelId) return;
@@ -1128,7 +1135,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (!seated.length) return;
     setBots(seated);
     dealHand(seated, stack, { sb: L.sb, bb: L.bb });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  };
 
   // ── Navigation helpers ────────────────────────────────────────────────────────
 

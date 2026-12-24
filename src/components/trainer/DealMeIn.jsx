@@ -625,7 +625,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // before any effect runs (the one above clears the note while nothing's dealt).
   const [resumeNote] = useState(resumedTrainer);
   useEffect(() => {
-    const r = resumeNote;
+    // Just after mounting (React's development double mount runs this twice).
+    const timer = setTimeout(() => resumeSpot(resumeNote), 0);
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const resumeSpot = (r) => {
     if (!r) return;
     if (r.leak?.focus?.id) {
       leakFocusRef.current = r.leak.focus;
@@ -645,7 +649,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setShowingOutcome(true);
       setPhase('showdown');
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  };
 
   // Back to the Trainer's start screen from a situation: the starting stacks
   // come back.
