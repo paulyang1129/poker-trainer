@@ -20,7 +20,8 @@ import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand,
-  loadSpotGrades, recordSpotGrade, loadPlayerStats, loadPracticeDays } from '../../platform/storage';
+  loadSpotGrades, recordSpotGrade, loadPlayerStats, loadPracticeDays, loadResume, saveResume } from '../../platform/storage';
+import { seededRng } from '../../engine/botBrain/rng.js';
 import { findLeaks, spotGradeEntry, pickLeakSpot } from '../../engine/leakFinder.js';
 import LeakFinder from './LeakFinder';
 import DailyGoal from './DailyGoal';
@@ -40,7 +41,7 @@ import StackBadge from './StackBadge';
 import SpotHistory, { SpotHistoryToggle } from './SpotHistory';
 import { spotActionLog } from '../../engine/spotHistory.js';
 import { testOverrides } from '../../engine/testOverrides.js';
-import { isAutomatedBrowser } from '../../ui/automation';
+import { isAutomatedBrowser, resumeOn } from '../../ui/automation';
 import SituationPicker from './SituationPicker';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { DESK_TABLE_ASPECT } from '../../ui/seatLayout';
@@ -83,6 +84,19 @@ function toOppAct(a, checkAmount = 0) {
   return a.action === 'bet'
     ? { action: 'bet', amount: a.amount, raisedPreflop: true }
     : { action: 'check', amount: checkAmount };
+}
+
+// A reload comes back to the spot you were on. Each spot is dealt from a seed,
+// so the note kept for this browser tab ({ deal, review }) re-deals the very
+// same cards at your decision. A hand that had finished comes back on its
+// review (nothing is counted again: results are saved only when a hand ends).
+const RESUME_KEY = 'trainer';
+const newSeed = () => (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+function resumedTrainer() {
+  if (!resumeOn()) return null;
+  const r = loadResume(RESUME_KEY);
+  if (!r?.deal || !SITUATION_BY_ID[r.deal.sitId] || !Number.isFinite(r.deal.seed)) return null;
+  return r;
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
@@ -212,6 +226,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       drill: drill?.situation.id ?? null, hand: handIdRef.current,
       drillVariant: drill?.variantIndex ?? null, leakFocus: leakFocus?.id ?? null,
       handEndPhase, multiway: !!drill?.multiway,
+      hole: game?.holeCards ? JSON.stringify(game.holeCards) : null,
+      board: game?.board ? JSON.stringify(game.board) : null,
     };
   });
 
@@ -513,14 +529,27 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
       ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack, drillPlayers);
-    const dealt = dealSpot(sit, {
+    const args = {
+      sitId: sit.id,
       variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
       stack: drillStack,
-    });
-    if (!dealt) return;
-    const d = leakPick ? { ...dealt, leakId: focus.id, leakTitle: focus.title } : dealt;
+      seed: newSeed(),
+      ...(leakPick ? { leakId: focus.id, leakTitle: focus.title } : {}),
+    };
+    if (!startSpot(args)) return;
     if (leakPick) recentLeakSpotsRef.current = [...recentLeakSpotsRef.current, `${leakPick.id}#${leakPick.vi}`].slice(-6);
+  };
+
+  // Puts a dealt spot on the table: the same args (seed included) always deal
+  // the same cards, which is how a reload brings the spot back.
+  const startSpot = (args) => {
+    const sit = SITUATION_BY_ID[args.sitId];
+    const dealt = sit && dealSpot(sit, {
+      variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, rng: seededRng(args.seed),
+    });
+    if (!dealt) return false;
+    const d = { ...dealt, resumeArgs: args, ...(args.leakId ? { leakId: args.leakId, leakTitle: args.leakTitle } : {}) };
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
     if (!savedChipsRef.current) savedChipsRef.current = { p: playerChips, o: oppChips };
@@ -539,7 +568,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setStoryOpen(false);
       setGame({ holeCards: d.holeCards, board: d.board, position: d.position, oppHoleCards: null });
       setPhase('multiway');
-      return;
+      return true;
     }
 
     const opp = createTrainerOpponent({ bigBlind: BIG_BLIND });
@@ -577,6 +606,49 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setDealKey(k => k + 1);
     setGame({ holeCards: d.holeCards, board: d.board, position: d.position, oppHoleCards: d.oppHoleCards });
     setPhase(d.street);
+    return true;
+  };
+
+  // Keep the note of where you are: the spot being played, or its review once
+  // the hand is over (from the moment it's decided, so a reload during the
+  // win animation can't deal it again), and the leak being practised.
+  useEffect(() => {
+    if (!drill?.resumeArgs) { saveResume(RESUME_KEY, null); return; }
+    const leak = leakFocus ? { focus: leakFocus, score: focusScore } : null;
+    const review = handOutcome
+      ? { decisions, handOutcome, chipDelta, handEndPhase, others: mwResult?.others ?? null }
+      : null;
+    saveResume(RESUME_KEY, { deal: drill.resumeArgs, review, leak });
+  }, [drill, handOutcome, decisions, chipDelta, handEndPhase, mwResult, leakFocus, focusScore]);
+
+  // After a reload: the same spot again at your decision, or its review. Read
+  // before any effect runs (the one above clears the note while nothing's dealt).
+  const [resumeNote] = useState(resumedTrainer);
+  useEffect(() => {
+    // Just after mounting (React's development double mount runs this twice).
+    const timer = setTimeout(() => resumeSpot(resumeNote), 0);
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const resumeSpot = (r) => {
+    if (!r) return;
+    if (r.leak?.focus?.id) {
+      leakFocusRef.current = r.leak.focus;
+      setLeakFocus(r.leak.focus);
+      if (r.leak.score) setFocusScore(r.leak.score);
+    }
+    if (!startSpot(r.deal)) { saveResume(RESUME_KEY, null); return; }
+    const rv = r.review;
+    if (rv && Array.isArray(rv.decisions) && rv.handOutcome) {
+      handIdRef.current += 1; // no timers from the deal
+      finishedIdRef.current = handIdRef.current;
+      setDecisions(rv.decisions);
+      setHandOutcome(rv.handOutcome);
+      setChipDelta(Number(rv.chipDelta) || 0);
+      setHandEndPhase(rv.handEndPhase ?? null);
+      setMwResult(rv.others ? { others: rv.others } : null);
+      setShowingOutcome(true);
+      setPhase('showdown');
+    }
   };
 
   // Back to the Trainer's start screen from a situation: the starting stacks

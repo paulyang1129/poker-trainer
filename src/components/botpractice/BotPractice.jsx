@@ -20,7 +20,8 @@ import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { setReserveReader } from '../../platform/tableChips';
-import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult } from '../../platform/storage';
+import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume } from '../../platform/storage';
+import { resumeOn } from '../../ui/automation';
 import { botsHandSummary } from '../../engine/playerStats.js';
 import { isAutomatedBrowser } from '../../ui/automation';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
@@ -47,6 +48,9 @@ import SitAndGoResult from './SitAndGoResult';
 import {
   SNG_START_STACK, DEFAULT_SNG_SPEED, blindsAt, sngEntry, createSitAndGo, afterHand, leaveSitAndGo, ordinal, speedById,
 } from '../../engine/sitAndGo.js';
+
+// A reload puts you back at your table (the note kept for this browser tab).
+const RESUME_KEY = 'bots';
 
 const RESULT_HOLD_MS = 1500; // how long a hand's result shows before the next hand deals itself
 
@@ -1026,6 +1030,111 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     sngRef.current = null;
     setSng(null);
     setSngNote(null);
+  };
+
+  // ── Coming back after a reload ────────────────────────────────────────────────
+  // While you sit at a table, a note of it is kept for this browser tab: the
+  // level, the bots (who they are, how they play, their stacks), the button,
+  // this sitting's count and, in a Sit & Go, the tournament. A reload deals the
+  // next hand at the same table. The hand that was on counts as a fold for you
+  // (the chips you had put in stay in that pot, as the bank already counted
+  // them) and the bots get back what they had at its start.
+  const keepNote = useState(resumeOn)[0];
+  useEffect(() => {
+    if (!keepNote) return; // automated test browsers: nothing to come back to
+    if (phase === 'setup' || phase === 'gameover' || !bots.length) { saveResume(RESUME_KEY, null); return; }
+    const midHand = STREETS.includes(phase);
+    const t = sngRef.current;
+    saveResume(RESUME_KEY, {
+      mode: t ? 'sng' : 'cash',
+      levelId,
+      reserve: reserveChipsRef.current,
+      heroChips: handEnding && endingChipsRef.current != null ? endingChipsRef.current : playerChips,
+      bots: bots.map(b => ({
+        id: b.id, name: b.name, avatar: b.avatar, brain: b.brain,
+        chips: midHand && !handEnding ? (b.handStartChips ?? b.chips) : b.chips,
+      })),
+      sng: t,
+      seats: lastSeatsRef.current,
+      dealerIdx: dealerIdxRef.current,
+      handNum: handNumRef.current,
+      session: sessionRef.current,
+    });
+  }, [phase, bots, playerChips, sng, levelId, handEnding]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Read once, before the effect above clears it at the setup screen.
+  const [resumeNote] = useState(() => (resumeOn() ? loadResume(RESUME_KEY) : null));
+  useEffect(() => {
+    // Just after mounting: React's development double mount runs this twice in a
+    // row, and only one table may be dealt.
+    const timer = setTimeout(() => resumeTable(resumeNote), 0);
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const resumeTable = (r) => {
+    if (!r || !Array.isArray(r.bots) || !r.bots.length) return;
+    const L = levelById(r.levelId);
+    if (L.id !== r.levelId) return;
+    const bank = loadBotChips().player;
+    const seat = (b) => {
+      const base = makeBot(Number(b.id) || 0, L.id);
+      return {
+        ...base,
+        ...(typeof b.name === 'string' ? { name: b.name } : {}),
+        ...(typeof b.avatar === 'string' ? { avatar: b.avatar } : {}),
+        ...(b.brain && typeof b.brain === 'object' && b.brain.traits ? { brain: b.brain } : {}),
+        chips: Math.max(0, Math.floor(Number(b.chips)) || 0),
+      };
+    };
+    const back = () => {
+      setLevelId(L.id);
+      lastSeatsRef.current = r.seats && Array.isArray(r.seats.ids) ? r.seats : null;
+      dealerIdxRef.current = Number(r.dealerIdx) || 0;
+      handNumRef.current = Number(r.handNum) || 0;
+      readsRef.current = createReads();
+    };
+
+    if (r.mode === 'sng') {
+      const t = r.sng;
+      if (!t || typeof t !== 'object' || t.finish || !Number.isFinite(t.handsPlayed)) return;
+      back();
+      reserveChipsRef.current = bank; // the entry left the bank when it started
+      sngRef.current = t;
+      setSng(t);
+      setTableMode('sng');
+      sessionRef.current = null;
+      const hero = Math.floor(Number(r.heroChips)) || 0;
+      if (hero <= 0) {
+        // All your chips were in the hand you left: you're out, in the worst place open.
+        const done = leaveSitAndGo(t);
+        sngRef.current = done;
+        payOutSng(done);
+        setSng(done);
+        setPhase('gameover');
+        return;
+      }
+      const left = r.bots.map(seat).filter(b => b.chips > 0);
+      if (!left.length) return;
+      setBots(left);
+      dealHand(left, hero, blindsAt(t.handsPlayed, t.speedId));
+      return;
+    }
+
+    // Cash table: your stack is what the bank holds beyond the reserve left behind.
+    const reserve = Math.max(0, Math.min(bank, Math.floor(Number(r.reserve)) || 0));
+    const stack = bank - reserve;
+    if (stack < L.bb) return; // nothing left to play with: the setup screen
+    back();
+    reserveChipsRef.current = reserve;
+    setTableMode('cash');
+    const sess = r.session && typeof r.session === 'object' ? r.session : null;
+    sessionRef.current = sess && Number.isFinite(sess.startStack)
+      ? sess
+      : { startStack: stack, buyIn: stack, hands: 0, biggestWin: 0, mistakes: 0 };
+    setLastSession(null);
+    const seated = r.bots.map(seat).filter(b => b.chips > 0); // busted bots leave, as between hands
+    if (!seated.length) return;
+    setBots(seated);
+    dealHand(seated, stack, { sb: L.sb, bb: L.bb });
   };
 
   // ── Navigation helpers ────────────────────────────────────────────────────────

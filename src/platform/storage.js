@@ -235,6 +235,31 @@ export function saveTabPref(key, value) {
   try { sessionStorage.setItem(key, value); } catch {}
 }
 
+// ── Where you were (a reload puts you back) ──────────────────────────────────
+// Each screen keeps a small note of what's open (the Trainer spot you were on,
+// the Bots table you sat at, the Odds you typed) in sessionStorage: it lives as
+// long as this browser tab, so a refresh comes back to the same place while a
+// new tab starts fresh. Rules for what comes back are in each screen.
+const RESUME_PREFIX = 'poker-trainer-resume-';
+
+export function loadResume(key) {
+  try {
+    const raw = sessionStorage.getItem(RESUME_PREFIX + key);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? v : null;
+  } catch { return null; }
+}
+
+export function saveResume(key, value) {
+  try {
+    if (value == null) sessionStorage.removeItem(RESUME_PREFIX + key);
+    else sessionStorage.setItem(RESUME_PREFIX + key, JSON.stringify(value));
+  } catch {}
+}
+
+export const clearResume = (key) => saveResume(key, null);
+
 // ── Trainer practice situations ──────────────────────────────────────────────
 // Per situation: how often it was played and how often the key decision was right.
 const DRILL_KEY = 'poker-trainer-situations';

@@ -12,7 +12,9 @@ import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
-import { loadBotChips, saveBotChips, loadPref, savePref, loadShopClaims, saveShopClaims, loadItems, saveItems } from './platform/storage';
+import { loadBotChips, saveBotChips, loadPref, savePref, loadTabPref, saveTabPref, loadResume, saveResume, loadShopClaims, saveShopClaims, loadItems, saveItems } from './platform/storage';
+import { resumeOn } from './ui/automation';
+import { RANKS, SUITS } from './engine/handEvaluator';
 import { claimPackage, settleClaims, CHIP_PACKAGES, nextClaimAt } from './engine/chipShop';
 import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
@@ -50,11 +52,14 @@ const TABS = [
   { id: 'friends',   label: 'Friends' },
 ];
 
-// The tab to open on: the last one used. Odds used to be a tab of its own and
+// The tab to open on: the one this browser tab was on (a reload comes back to
+// it), else the last one used anywhere. Odds used to be a tab of its own and
 // now lives in Review, so a saved 'odds' opens Review on its Odds tool.
+const TAB_KEY = 'poker-trainer-tab';
 function startTab() {
   if (invitedToTable()) return 'friends';
-  const saved = loadPref('poker-trainer-tab', 'trainer');
+  const here = resumeOn() ? loadTabPref(TAB_KEY) : '';
+  const saved = TABS.some(t => t.id === here) ? here : loadPref(TAB_KEY, 'trainer');
   if (saved === 'odds') { savePref(MODE_PREF, 'odds'); savePref('poker-trainer-tab', 'evaluator'); return 'evaluator'; }
   return TABS.some(t => t.id === saved) ? saved : 'trainer';
 }
@@ -79,10 +84,23 @@ function compactChips(n) {
 
 // ── Hand Evaluator (Feature 1) ───────────────────────────────────────────────
 
+// The cards picked come back after a reload.
+const STRENGTH_KEY = 'hand-strength';
+const okCard = c => c == null || (typeof c === 'object' && RANKS.includes(c.rank) && SUITS.includes(c.suit));
+function resumedStrength() {
+  if (!resumeOn()) return null;
+  const r = loadResume(STRENGTH_KEY);
+  const ok = Array.isArray(r?.hole) && r.hole.length === HOLE_COUNT && r.hole.every(okCard)
+    && Array.isArray(r?.comm) && r.comm.length === COMM_COUNT && r.comm.every(okCard);
+  return ok ? r : null;
+}
+
 function HandEvaluator() {
-  const [holeCards, setHoleCards] = useState(emptyHole);
-  const [commCards, setCommCards] = useState(emptyComm);
-  const [activeSlot, setActiveSlot] = useState({ type: 'hole', index: 0 });
+  const [saved] = useState(resumedStrength);
+  const [holeCards, setHoleCards] = useState(() => saved?.hole ?? emptyHole());
+  const [commCards, setCommCards] = useState(() => saved?.comm ?? emptyComm());
+  const [activeSlot, setActiveSlot] = useState(() => (saved ? nextEmptySlot('comm', COMM_COUNT - 1, saved.hole, saved.comm) : { type: 'hole', index: 0 }));
+  useEffect(() => { saveResume(STRENGTH_KEY, { hole: holeCards, comm: commCards }); }, [holeCards, commCards]);
 
   const usedCards = [...holeCards, ...commCards].filter(Boolean);
   const cardCount  = usedCards.length;
@@ -264,7 +282,8 @@ export default function App() {
     if (id === tab) return;
     setTab(id);
     setVisited(v => (v[id] ? v : { ...v, [id]: true }));
-    savePref('poker-trainer-tab', id);
+    savePref(TAB_KEY, id);
+    saveTabPref(TAB_KEY, id);
     setHeaderChips(loadBotChips().player);
   };
 
