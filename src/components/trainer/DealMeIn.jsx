@@ -111,7 +111,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // A computer screen draws the table scene larger (SceneScale): the table, both
   // seats, chips and cards together, so they keep their proportions.
   const deskScale = useDeskScale();
-  const tableLook = tall ? TRAINER_TABLE.tall : desk ? TRAINER_TABLE.desk : TRAINER_TABLE.phone;
+  // A scaled scene (SceneScale) already draws everything larger, so it keeps the
+  // desk look (board cards the size of yours); the tall look's bigger board is
+  // only for a tall window drawn at its own size.
+  const tableLook = tall && deskScale === 1 ? TRAINER_TABLE.tall : desk ? TRAINER_TABLE.desk : TRAINER_TABLE.phone;
   const tableSpots = trainerSpots(tableLook);
   const [storyOpen, setStoryOpen] = useState(false); // short screens: the situation's whole story
   const [game, setGame]             = useState(null);
