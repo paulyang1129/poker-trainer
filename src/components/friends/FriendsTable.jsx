@@ -79,7 +79,7 @@ function useCountdown(msLeft, stamp) {
   return deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
 }
 
-export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange }) {
+export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange, onOpenShop = null }) {
   const [phase, setPhase] = useState('lobby');       // lobby | connecting | table | closed
   // What you typed in the lobby comes back after a reload.
   const [lobby0] = useState(() => (resumeOn() ? loadResume('friends-lobby') : null) || {});
@@ -807,7 +807,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined}
         moveFrom={meta.isHost ? moving : null}
         onMoveTo={(to) => { send({ t: 'move', seat: moving, to }); setMoving(null); }}
-        onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)} />
+        onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)}
+        onShop={onOpenShop} />
       {cardSeat != null && view.seats[cardSeat] && !meta.isHost && (
         <PlayerCard seat={view.seats[cardSeat]} onClose={() => setCardSeat(null)} />
       )}

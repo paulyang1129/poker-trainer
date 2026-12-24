@@ -359,12 +359,15 @@ export default function App() {
     setShopClaims(loadClaims());
     setShopOpen('chips');
   };
-  const handleOpenItems = () => {
+  // kind: the tab to open on (the shop button by your seat opens Table items).
+  const handleOpenItems = (kind) => {
     setHeaderChips(loadBotChips().player);
     setItems(loadItems());
     setProfileOpen(false);
+    if (typeof kind === 'string') setItemKind(kind);
     setShopOpen('items');
   };
+  const openShopAtTable = () => handleOpenItems('table');
   // Buy with chips: from the saved bank, and only the part not sitting at a
   // Bots table (platform/tableChips.js). The table hears of the new bank as a
   // 'shop' change and takes the price off its reserve.
@@ -700,12 +703,12 @@ export default function App() {
         )}
         {visited.bots && (
           <div data-mode="bots" hidden={tab !== 'bots'} className="space-y-4">
-            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} freeChips={freeChips} onClaimFreeChips={handleClaimSmallPackage} />
+            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} freeChips={freeChips} onClaimFreeChips={handleClaimSmallPackage} onOpenShop={openShopAtTable} />
           </div>
         )}
         {visited.friends && (
           <div data-mode="friends" hidden={tab !== 'friends'} className="space-y-4">
-            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} playerLook={playerLook} onHandActiveChange={setLiveFriends} />
+            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} playerLook={playerLook} onHandActiveChange={setLiveFriends} onOpenShop={openShopAtTable} />
           </div>
         )}
       </main>
