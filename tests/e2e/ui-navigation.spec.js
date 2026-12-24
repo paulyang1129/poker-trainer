@@ -97,6 +97,8 @@ test('UI-04: a Bots hand opens in Review a hand', async ({ page }) => {
   await expect(spot).toBeVisible();
   await expect(spot.getByRole('button', { name: /Your card 1/ })).toBeVisible();
   await expect(spot).toContainText('BTN');
+  // Each seat's own stack shows (the button had 200,000, the big blind 100,000).
+  await expect(spot.locator('[data-testid="spot-stacks"]')).toBeVisible();
 });
 
 test('UI-05: the Trainer start screen shows today\u2019s goal', async ({ page }) => {
