@@ -90,13 +90,15 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // top: the table's bar (code, host, invite, leave) and street; bar: the action
 // bar. Upright they go above and below the table; on a phone held sideways (side)
 // they go in a column beside it, with your seat. onManageSeat (host only) opens
-// the host panel for a seat.
+// the host panel for a seat (yours too, by tapping your avatar). moveFrom (host
+// only): the seat whose player the host is moving; the empty seats become
+// "Move here" buttons that call onMoveTo(seat).
 // mode: the data-mode of the tab it's drawn in (the Trainer's multiway spots use it too),
 // so your chips fly to and from your own seat. botTags: the BOT tag on bot seats
 // (off in the Trainer, where everyone else is a bot). topAside: on a computer
 // screen, `top` goes in a column beside the table instead of above it (the
 // Trainer's practice situation story).
-export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, top = null, bar = null, mode = 'friends', botTags = true, topAside = false }) {
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, moveFrom = null, onMoveTo, top = null, bar = null, mode = 'friends', botTags = true, topAside = false }) {
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
@@ -233,18 +235,33 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     </button>
   );
   const hostSeated = meta.isHost && view.mySeat >= 0;
+  // Moving a player: every empty seat nobody else is moving to takes them.
+  const savedSeats = view.seats.map(x => x?.movingTo).filter(x => x != null);
+  const movingNow = moveFrom != null && !!view.seats[moveFrom] && !!onMoveTo;
+  const moveHereBtn = (seat, size) => (
+    <button data-testid={`friends-move-to-${seat}`} onClick={() => onMoveTo(seat)} aria-label="Move here"
+      className="seat-move-here rounded-full flex flex-col items-center justify-center text-[9px] font-bold leading-tight"
+      style={{ width: size, height: size, border: '1.5px dashed #f0a500', color: '#fde68a', background: 'rgba(240,165,0,0.16)' }}>
+      Move<br />here
+    </button>
+  );
 
   // ── Your seat, under the table ────────────────────────────────────────────
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
   const myP = me && h?.dealtIn ? h.players[view.mySeat] : null;
   const anchorSeat = view.seats[anchor];
 
+  // The host taps their own avatar for their own controls.
+  const myAvatar = (node) => (onManageSeat && !movingNow ? (
+    <button type="button" data-testid="friends-manage-me" aria-label="Manage your seat" onClick={() => onManageSeat(view.mySeat)}
+      className="rounded-full" style={{ cursor: 'pointer' }}>{node}</button>
+  ) : node);
   let hero;
   if (me) {
     hero = myP ? (
       <PlayerSeat
         variant="hero"
-        avatarNode={<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>}
+        avatarNode={myAvatar(<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>)}
         cards={myP.hole || []}
         faceDown={false}
         dealKey={h.num}
@@ -260,7 +277,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
     ) : (
       // Seated but not in this hand (or no hand yet): no cards to show.
       <div className="flex flex-col items-center gap-1">
-        <ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>
+        {myAvatar(<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>)}
         <span key={flash || 'none'} data-testid="chip-player" style={CHIP_TEXT.lg}
           className={flash === 'win' ? 'chip-flash-win' : flash === 'lose' ? 'chip-flash-lose' : ''}>{fmt(me.chips)}</span>
         <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
@@ -269,7 +286,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       </div>
     );
   } else if (!anchorSeat) {
-    hero = <div className="flex justify-center py-2">{sitBtn(anchor, 64)}</div>;
+    hero = <div className="flex justify-center py-2">{movingNow && !savedSeats.includes(anchor) ? moveHereBtn(anchor, 64) : sitBtn(anchor, 64)}</div>;
   } else {
     // A full table, watching: the seat at the bottom belongs to someone else.
     const ap = h?.players?.[anchor];
@@ -303,7 +320,8 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
               if (!s) {
                 return (
                   <div key={`open-${seat}`} style={seatStyle(layout, i)}>
-                    {view.mySeat < 0 ? sitBtn(seat, SMALL_AVATAR[layout.variants[i]] + 22)
+                    {movingNow ? (savedSeats.includes(seat) ? openSpot(SMALL_AVATAR[layout.variants[i]] + 4) : moveHereBtn(seat, SMALL_AVATAR[layout.variants[i]] + 10))
+                      : view.mySeat < 0 ? sitBtn(seat, SMALL_AVATAR[layout.variants[i]] + 22)
                       : hostSeated ? addBotBtn(seat, SMALL_AVATAR[layout.variants[i]] + 10)
                       : openSpot(SMALL_AVATAR[layout.variants[i]] + 4)}
                   </div>
@@ -314,14 +332,16 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
               const out = !away && s.sittingOut && !p;
               // The host taps a seat to manage that player (Host controls); anyone
               // else taps a person's seat to see their card (name, title, items).
-              const onTap = onManageSeat || (!s.bot && onViewSeat ? onViewSeat : null);
+              const onTap = movingNow ? null : onManageSeat || (!s.bot && onViewSeat ? onViewSeat : null);
               const tapLabel = onManageSeat ? `Manage ${s.name}` : `See ${s.name}`;
               return (
                 <div key={`seat-${seat}`} data-testid={`friends-seat-${seat}`} data-bot={s.bot ? 'true' : undefined}
                   title={titleOf(s.look) ? `${s.name} · ${titleOf(s.look)}` : undefined}
                   {...(onTap ? { role: 'button', tabIndex: 0, 'aria-label': tapLabel, onClick: () => onTap(seat),
                     onKeyDown: (e) => { if (e.key === 'Enter') onTap(seat); } } : {})}
-                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onTap ? 'pointer' : undefined }}>
+                  data-moving={movingNow && moveFrom === seat ? 'true' : undefined}
+                  style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onTap ? 'pointer' : undefined,
+                    ...(movingNow && moveFrom === seat ? { outline: '2px solid #f0a500', outlineOffset: 3, borderRadius: 12 } : {}) }}>
                   {s.bot && botTags && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variants[i]}

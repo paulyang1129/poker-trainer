@@ -402,6 +402,10 @@ test('FR-11 the host gives and takes chips, changes the blinds and removes a pla
   await expect(page.getByTestId('friends-host-chips-2')).toHaveText('12,000');
   await expect(sam.getByTestId('friends-note')).toContainText('The host took 500 chips from you');
 
+  // A tapped seat shows just that player; the whole list and the table settings are one tap away.
+  await expect(page.getByTestId('friends-host-row-4')).toHaveCount(0);
+  await page.getByTestId('friends-host-all').click();
+
   // New blinds and starting stack, shown in everyone's table bar.
   await page.getByTestId('friends-host-bb').fill('200');
   await page.getByTestId('friends-host-stack').fill('20000');
@@ -420,6 +424,48 @@ test('FR-11 the host gives and takes chips, changes the blinds and removes a pla
   // A hand plays with the new blinds.
   await page.getByTestId('friends-deal').click();
   await expect(page.getByTestId('friends-pot')).toContainText('$300');
+});
+
+test('FR-11b the host taps a player to set an exact stack and move them to another seat', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 10000);
+  const sam = await page.context().newPage();
+  const jo = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await joinTable(jo, code, 'Jo', 4);
+  await expect(page.getByTestId('friends-host-hint')).toContainText('Tap a player');
+
+  // Exact stack for Sam.
+  await page.getByTestId('friends-seat-2').click();
+  await page.getByTestId('friends-host-amount').fill('25000');
+  await page.getByTestId('friends-host-set').click();
+  await expect(page.getByTestId('friends-host-chips-2')).toHaveText('25,000');
+  await expect(sam.getByTestId('friends-note')).toContainText('The host set your stack to 25,000');
+  await expect(jo.getByTestId('friends-note')).toContainText('The host set Sam’s stack to 25,000');
+
+  // Move Sam: the empty seats say Move here; Sam lands in seat 6 with the chips.
+  await page.getByTestId('friends-host-move').click();
+  await expect(page.getByTestId('friends-host-panel')).toHaveCount(0);
+  await expect(page.getByTestId('friends-move-banner')).toContainText('Tap an empty seat for Sam');
+  await page.getByTestId('friends-move-to-6').click();
+  await expect(page.getByTestId('friends-move-banner')).toHaveCount(0);
+  await expect(jo.getByTestId('friends-seat-6')).toContainText('25,000');
+  await expect(jo.getByTestId('friends-seat-2')).toHaveCount(0);
+  await expect(sam.getByTestId('friends-note')).toContainText('The host moved you to a new seat');
+
+  // The host's own avatar opens the host's own controls.
+  await page.getByTestId('friends-manage-me').click();
+  await expect(page.getByTestId('friends-host-player-0')).toBeVisible();
+  await page.getByTestId('friends-host-close').click();
+
+  // During a hand a move waits for the hand to end, and the stack can't be set exactly.
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-pot')).toBeVisible();
+  await page.getByTestId('friends-seat-4').click();
+  await expect(page.getByTestId('friends-host-set')).toBeDisabled();
+  await page.getByTestId('friends-host-move').click();
+  await page.getByTestId('friends-move-to-8').click();
+  await expect(jo.getByTestId('friends-note')).toContainText('You move to a new seat when this hand ends');
+  await expect(jo.getByTestId('friends-seat-4')).toBeVisible();
 });
 
 test('FR-12 the host closes their tab: a friend runs the table and the game goes on', async ({ page }) => {

@@ -393,6 +393,47 @@ async function friends(vp) {
   await ctx.close();
 }
 
+// Host controls: the host taps a player's seat (just that player shows), then
+// moves them (the empty seats say Move here). Panel and banner must fit the screen.
+async function friendsHost(vp) {
+  const label = `${vp.name}-friends-host`;
+  const { ctx, page } = await freshPage(vp);
+  const inView = async (sel, what) => {
+    const b = await page.locator(sel).first().boundingBox();
+    const { width, height } = page.viewportSize();
+    if (!b) problems.push(`${label}: ${what} not on screen`);
+    else if (b.x < -1 || b.y < -1 || b.x + b.width > width + 1 || b.y + b.height > height + 1) problems.push(`${label}: ${what} runs off the screen`);
+  };
+  try {
+    await page.goto(`${BASE}/?net=local`, { waitUntil: 'networkidle' });
+    await openTab(page, 'Friends');
+    await page.getByTestId('friends-name').fill('Paul');
+    await page.getByTestId('friends-host-btn').click();
+    await page.getByTestId('friends-add-bot').click();
+    await page.getByTestId('friends-add-bot').click();
+    const seat = page.locator('[data-testid="poker-table"] [data-testid^="friends-seat-"][data-bot="true"]').first();
+    await seat.waitFor();
+    // Low on the seat (the stack), clear of the BOT ✕ tag at its top.
+    const sb = await seat.boundingBox();
+    await seat.click({ position: { x: sb.width / 2, y: sb.height - 6 } });
+    await page.getByTestId('friends-host-panel').waitFor();
+    await page.waitForTimeout(300);
+    await inView('[data-testid="friends-host-set"]', 'the Set stack button');
+    await inView('[data-testid="friends-host-move"]', 'the Move button');
+    await shot(page, `${label}-player.png`);
+    await page.getByTestId('friends-host-move').click();
+    await page.getByTestId('friends-move-banner').waitFor();
+    await inView('[data-testid="friends-move-banner"]', 'the move banner');
+    if (!(await page.locator('[data-testid^="friends-move-to-"]').count())) problems.push(`${label}: no Move here seats`);
+    await page.waitForTimeout(200);
+    await shot(page, `${label}-move.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+    await shot(page, `${label}-error.png`).catch(() => {});
+  }
+  await ctx.close();
+}
+
 // The screens around the tables (Trainer start, Bots setup, Friends lobby,
 // Review, Odds) on computer screens, where they sit in two columns.
 async function screens(vp) {
@@ -470,6 +511,7 @@ for (const vp of VIEWPORTS) {
   if (MODES.includes('trainer')) await trainerMultiway(vp);
   if (MODES.includes('bots')) for (const n of (vp.name.startsWith('desktop') || vp.name === 'phone' ? [1, 3, 5] : [5])) await bots(vp, n, n === 5);
   if (MODES.includes('friends')) await friends(vp);
+  if (MODES.includes('friends')) await friendsHost(vp);
 }
 
 // Level picker and a high-stakes table: a 12,000,000 bank opens the first four

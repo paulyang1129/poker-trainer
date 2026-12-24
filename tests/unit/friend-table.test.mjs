@@ -12,7 +12,7 @@ import {
   createFriendTable, sitDown, standUp, startHand, act, viewFor, legalActions,
   totalChips, rebuy, canStartHand, setAway, sitOut, comeBack, addBot, removeBot, TableError, dealRunout, finishRunout,
   cleanStartingStack, blindsForStack, FRIEND_MAX_SEATS, FRIEND_DEFAULT_STACK,
-  adjustChips, hostSitOut, kickPlayer, changeSettings, rebuyRange, FRIEND_MAX_STACK, REMOVED_MSG,
+  adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, rebuyRange, FRIEND_MAX_STACK, REMOVED_MSG,
 } from '../../src/engine/friendTable.js';
 
 let passed = 0;
@@ -464,6 +464,82 @@ test('5,000 random hands: chips conserved, every hand ends, turns are always leg
 });
 
 // ── Host powers ──────────────────────────────────────────────────────────────
+
+test('host sets an exact stack between hands; not for someone still in the hand', () => {
+  let t = table(3);
+  t = setChips(t, 1, 25_000);
+  assert.equal(t.seats[1].chips, 25_000);
+  assert.deepEqual(viewFor(t, 'p2').lastAdjust, { seq: 1, seat: 1, amount: 15_000, set: 25_000, later: false });
+  t = setChips(t, 1, 0);
+  assert.equal(t.seats[1].chips, 0);
+  assert.throws(() => setChips(t, 1, 0), /already has 0/);
+  assert.throws(() => setChips(t, 1, -5), TableError);
+  assert.throws(() => setChips(t, 1, FRIEND_MAX_STACK + 1), /largest stack/);
+  assert.throws(() => setChips(t, 6, 100), /Nobody/);
+  // In a hand: refused for a live player, fine once they fold (and it replaces a change waiting for the hand to end).
+  t = startHand(table(3), seeded(11));
+  const seat = t.hand.toAct;
+  assert.throws(() => setChips(t, seat, 1_000), /in this hand/);
+  t = adjustChips(t, seat, 3_000);
+  t = act(t, idAt(t, seat), { type: 'fold' });
+  t = setChips(t, seat, 1_000);
+  assert.equal(t.seats[seat].chips, 1_000);
+  assert.equal(t.pendingChips[idAt(t, seat)], undefined);
+  while (!t.hand.result) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'fold' });
+  }
+  assert.equal(t.seats[seat].chips, 1_000, 'the queued 3,000 did not land on top');
+});
+
+test('host moves a player to an empty seat: now between hands, after the hand during one', () => {
+  let t = table(3);
+  t = moveSeat(t, 1, 5);
+  assert.equal(t.seats[1], null);
+  assert.equal(t.seats[5].playerId, 'p1');
+  assert.equal(t.seats[5].chips, 10_000);
+  assert.deepEqual(viewFor(t, 'p0').lastMove, { seq: 1, from: 1, to: 5, name: 'P1', later: false });
+  assert.equal(viewFor(t, 'p1').mySeat, 5);
+  assert.throws(() => moveSeat(t, 5, 0), /taken/);
+  assert.throws(() => moveSeat(t, 5, 9), /no such seat/);
+  assert.throws(() => moveSeat(t, 5, 5), /already in that seat/);
+  assert.throws(() => moveSeat(t, 4, 3), /Nobody/);
+
+  // During a hand: the seat is saved, the move happens before the next deal.
+  t = startHand(t, seeded(12));
+  const bank = totalChips(t);
+  t = moveSeat(t, 2, 7);
+  assert.equal(t.seats[2].playerId, 'p2', 'still in the old seat during the hand');
+  assert.equal(viewFor(t, 'p0').seats[2].movingTo, 7);
+  assert.equal(viewFor(t, 'p0').lastMove.later, true);
+  assert.throws(() => sitDown(t, 7, { playerId: 'new', name: 'New' }), /saved/);
+  assert.throws(() => moveSeat(t, 0, 7), /saved/);
+  while (!t.hand.result) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'fold' });
+  }
+  assert.equal(t.seats[2].playerId, 'p2', 'still there while the result shows');
+  t = startHand(t, seeded(13));
+  assert.equal(t.seats[2], null);
+  assert.equal(t.seats[7].playerId, 'p2');
+  assert.equal(t.pendingMoves, undefined);
+  assert.ok(t.hand.players[7], 'dealt in from the new seat');
+  assert.equal(totalChips(t), bank);
+
+  // Moving back to their own seat calls off a waiting move; leaving frees the saved seat.
+  t = moveSeat(t, 7, 8);
+  t = moveSeat(t, 7, 7);
+  assert.equal(t.pendingMoves.p2, undefined);
+  t = moveSeat(t, 7, 8);
+  t = standUp(t, 'p2');
+  while (!t.hand.result) {
+    const legal = legalActions(t, t.hand.toAct);
+    t = act(t, toActId(t), { type: legal.canCheck ? 'check' : 'fold' });
+  }
+  t = startHand(t, seeded(14));
+  assert.equal(t.seats[8], null);
+  assert.equal(t.seats[7], null);
+});
 
 test('host gives and takes chips between hands; everyone sees it', () => {
   let t = table(3);

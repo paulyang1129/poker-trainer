@@ -385,6 +385,10 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   useEffect(() => { if (view.mySeat >= 0 || (sitSeat >= 0 && view.seats[sitSeat])) setSitSeat(-1); }, [view.mySeat, sitSeat >= 0 && !!view.seats[sitSeat]]); // eslint-disable-line react-hooks/exhaustive-deps
   // Host controls: null when closed, else the seat to open on (-1 = none).
   const [hostPanel, setHostPanel] = useState(null);
+  // The host is moving this seat's player: the empty seats on the felt say
+  // "Move here" until one is tapped (or Cancel).
+  const [moving, setMoving] = useState(null);
+  useEffect(() => { if (moving != null && !view.seats[moving]) setMoving(null); }, [moving, moving != null && !!view.seats[moving]]); // eslint-disable-line react-hooks/exhaustive-deps
   // Someone's seat you tapped (not the host): their card.
   const [cardSeat, setCardSeat] = useState(null);
   // The host's Close table asks first while it would end a game: a hand is
@@ -502,12 +506,24 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     const mine = a.seat === view.mySeat;
     const who = mine ? 'you' : nameAt(a.seat);
     const amt = fmtChips(Math.abs(a.amount));
-    if (a.later) {
+    if (a.set != null) {
+      showNote?.(`The host set ${mine ? 'your' : `${nameAt(a.seat)}’s`} stack to ${fmtChips(a.set)}.`);
+    } else if (a.later) {
       showNote?.(`${mine ? 'You' : nameAt(a.seat)} ${a.amount > 0 ? (mine ? 'get' : 'gets') : (mine ? 'lose' : 'loses')} ${amt} chips from the host when this hand ends.`);
     } else {
       showNote?.(a.amount > 0 ? `The host gave ${who} ${amt} chips.` : `The host took ${amt} chips from ${who}.`);
     }
   }, [view.lastAdjust?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seenMove = useRef(view.lastMove?.seq ?? 0);
+  useEffect(() => {
+    const m = view.lastMove;
+    if (!m || m.seq <= seenMove.current) return;
+    seenMove.current = m.seq;
+    const mine = m.later || m.stay ? m.from === view.mySeat : m.to === view.mySeat;
+    if (m.stay) showNote?.(`${mine ? 'You stay' : `${m.name} stays`} in the same seat.`);
+    else if (m.later) showNote?.(`${mine ? 'You move' : `${m.name} moves`} to a new seat when this hand ends.`);
+    else showNote?.(`The host moved ${mine ? 'you' : m.name} to a new seat.`);
+  }, [view.lastMove?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   const seenSettings = useRef(view.lastSettings?.seq ?? 0);
   useEffect(() => {
     const c = view.lastSettings;
@@ -659,7 +675,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
                 ♠ Deal
               </button>
             )}
-            {meta.isHost && view.mySeat >= 0 && (openSeat >= 0 || bots > 0) && (
+            {meta.isHost && view.mySeat >= 0 && (openSeat >= 0 || seated > 1) && (
               <div className="flex gap-2 justify-center w-full">
                 {openSeat >= 0 && (
                   <button data-testid="friends-add-bot" onClick={() => send({ t: 'addBot', seat: openSeat })}
@@ -667,8 +683,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
                     + Add a bot
                   </button>
                 )}
-                {bots > 0 && (
-                  <span className="self-center text-xs" style={{ color: '#6b7280' }}>Tap BOT ✕ on a seat to remove it</span>
+                {seated > 1 && (
+                  <span data-testid="friends-host-hint" className="self-center text-xs" style={{ color: '#6b7280' }}>Tap a player to change their chips or seat</span>
                 )}
               </div>
             )}
@@ -711,6 +727,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     <div data-testid="friends-table">
       <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} top={top} bar={bar}
         onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined}
+        moveFrom={meta.isHost ? moving : null}
+        onMoveTo={(to) => { send({ t: 'move', seat: moving, to }); setMoving(null); }}
         onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)} />
       {cardSeat != null && view.seats[cardSeat] && !meta.isHost && (
         <PlayerCard seat={view.seats[cardSeat]} onClose={() => setCardSeat(null)} />
@@ -726,7 +744,16 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       )}
       {hostPanel != null && meta.isHost && (
         <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
+          onMove={(seat) => { setHostPanel(null); setMoving(seat); }}
           chatMuted={meta.chatMuted || []} />
+      )}
+      {moving != null && meta.isHost && view.seats[moving] && (
+        <div role="status" data-testid="friends-move-banner" className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 pl-3 pr-1.5 py-1.5 rounded-lg text-sm font-semibold"
+          style={{ top: 64, background: '#2a1f06', border: '1px solid #a16207', color: '#fde68a', maxWidth: 'calc(100vw - 24px)', whiteSpace: 'nowrap' }}>
+          <span className="truncate">Tap an empty seat for {moving === view.mySeat ? 'you' : view.seats[moving].name}</span>
+          <button data-testid="friends-move-cancel" onClick={() => setMoving(null)} className="rounded-md px-2.5 py-1 text-xs font-bold border"
+            style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.2)' }}>Cancel</button>
+        </div>
       )}
       {chatOpen && (
         <ChatPanel lines={chat} mySeat={view.mySeat} canChat={view.mySeat >= 0} muted={iMuted} send={send} onClose={() => setChatOpen(false)} />
