@@ -4,6 +4,16 @@
 // Realtime, so these tests need no outside service.
 import { test, expect } from '@playwright/test';
 
+// When a test fails, print what each tab last sent to and heard from the table
+// (TableSession keeps a short trace under ?net=local), to see where it stalled.
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  for (const p of page.context().pages()) {
+    const trace = await p.evaluate(() => (window.__friendsTrace || []).join('\n')).catch(() => '(page gone)');
+    console.log(`--- trace of ${p.url()}\n${trace}`);
+  }
+});
+
 async function hostTable(page, name = 'Paul', stack = null) {
   await page.goto('/?net=local');
   await page.getByRole('button', { name: 'Friends', exact: true }).click();
