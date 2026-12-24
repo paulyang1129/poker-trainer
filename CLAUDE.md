@@ -48,14 +48,27 @@
 | Play with friends | Friends tab — host a table, friends join by 5-letter code (tap to copy) or invite link (?table=CODE), up to 9 seats, host sets everyone's starting stack (100,000 by default), blinds 1/100 of the stack (blindsForStack: 100,000 → 500/1,000), drawn with the Bots table's components (FriendsFelt.jsx), play chips only; the host can put bots in empty seats |
 
 ### Play with friends (how it works)
-- The host's browser runs the table: `engine/friendTable.js` (pure rules) inside `HostSession` (`components/friends/friendSession.js`).
-  Guests send sit/act/leave/rebuy messages and get back `viewFor(state, playerId)`, which hides the deck and other players' cards.
-- Transport (`platform/friendNet.js`): Supabase Realtime (free tier) channel `pokertrainer-<CODE>`: presence for who's there,
-  broadcast for messages, every host↔guest message encrypted (ECDH + AES-GCM) so nobody reads other players' cards off the channel.
-  Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example); without them the Friends tab says it isn't set up.
-  `?net=local` swaps in a BroadcastChannel between tabs of one browser (used by tests/e2e/friends.spec.js).
+- A server runs the table, not anyone's browser: `engine/friendServer.js` (`handleRequest(record, req, ctx)`, pure: the
+  rules of `engine/friendTable.js` plus clocks, bots, chat and host checks) inside the Supabase Edge Function
+  `supabase/functions/friends-table` (`index.ts` loads `core.js`, the bundle `node scripts/build-friend-server.mjs` makes
+  from src/engine; commit it after changing the rules, tests/unit/friend-server.test.mjs fails if it's stale). The function
+  is deployed to Supabase on its own (not by a Vercel build). Each table is one row of `friend_tables` (migration
+  `…_friend_tables.sql`, RLS on with no policies: only the function's service role reads it), saved with a rev check so
+  two moves at once never overwrite each other. Every browser only ever gets `viewFor(state, itsId)` (own cards + what's
+  public). A refresh, the host's included, is just `hello` again: same seat, same cards, the hand goes on.
+- Browser side: `components/friends/tableSession.js` (`TableSession`: open/join, send moves, `detach` / `leaveSeat` /
+  `close`) over `platform/friendServerNet.js` (`call` = POST to the function with `x-region: us-west-2`, next to the
+  database; pushes arrive on Realtime channel `ptp-<CODE>-<hash of code+player id>`, which only that player can name;
+  presence on `ptt-<CODE>` says who's online, `meta.connected`). The server has no timers: clocks are deadlines in the
+  record and `meta.dueMs` says when the next is due; the lowest online seat sends `{ op: 'tick' }` then, the others 1.2s
+  later each in case it's gone. A seat offline 20s (presence) that the server hasn't heard from is reported (`op 'away'`)
+  and sat out. Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example).
+  `?net=local` runs the same server code in the tabs against localStorage (one request at a time by Web Locks) with
+  BroadcastChannel for pushes and presence (tests/e2e/friends*.spec.js). Request round trips: `window.__friendsRoundTrips`.
+- `components/friends/friendSession.js` still holds the old host-run `HostSession`/`GuestSession` (and friendNet.js its
+  transports, with their unit tests); the Friends screen no longer uses them, only `preActionMove` and `closeNeedsConfirm`.
 - Bots: the host taps "+ Bot" on an empty seat (or "+ Add a bot" between hands) and "BOT ✕" to take one off. The host's browser
-  runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in `HostSession`),
+  server runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in the record),
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
 - Host controls: the host taps "Host" in the table bar for `HostPanel.jsx` (every player, then the table settings), or
@@ -71,12 +84,13 @@
   big blind / starting stack (`changeSettings`; small blind is half, stack at least 10 big blinds). Nothing touches a hand
   being played: a chip change for someone still in the hand lands when it ends (`state.pendingChips`), new settings start
   with the next deal (`state.nextSettings`). Everyone gets a note for each change (`lastAdjust`, `lastSettings`). These are
-  host-only messages in `HostSession.hostDo`; the same message from a guest is ignored.
+  host-only messages: the server checks the sender is the table's host (`record.hostId`) and refuses anyone else.
 - Turn clock 30s for everyone, dropped players included (nobody plays for a person): when it runs out the table checks or folds that turn.
   Running out of time, losing the connection or tapping "Sit out" sits a player out (`sittingOut`); they aren't dealt in again,
   even after reconnecting, until they tap "I'm back". Next hand deals 5s after a result.
 - A person keeps their stack when they leave: a refresh or dropped connection keeps the seat (sitting out); tapping Leave frees
-  the seat and banks the chips (`state.banked[playerId]`), which come back when they sit down again. Lives as long as the host's tab.
+  the seat and banks the chips (`state.banked[playerId]`), which come back when they sit down again. Lives until the host closes
+  the table (tables nobody touched for 2 days are cleared when someone opens a new one).
 - Taking a seat asks for a buy-in: any amount from one big blind up to the starting stack (`sitDown`'s `buyIn`; the host sits
   with the full stack). Someone with banked chips sits straight down with those instead (`view.myBanked`).
 - Busted people are never topped up: they sit out and get a pop-up (RebuyDialog.jsx) to add any amount from one big blind up to
@@ -85,15 +99,8 @@
   comes and only counts for the betting round it was picked in. No hand-strength label at a friends table.
 - All-in run-outs: when at most one player can still bet, nobody acts and the host deals the rest of the board one street
   every 1.6s (`RUNOUT_STREET_MS`, `dealRunout` in the engine; `hand.runout` is true meanwhile), then the showdown.
-- The table outlives the host's tab: the host keeps every seated guest up to date with a handoff pack (`{ t: 'succ' }`:
-  `tableForHandoff` calls off a live hand with every bet given back and keeps the host seated but away; player ids are
-  PBKDF2 hashes salted with the code, `handoffId`, so nobody learns anyone's id). When the host's tab closes (`pagehide` →
-  `handOff`, or the host gone from presence 20s), the next seated guest clockwise reopens the same code (`epoch` + 1) and
-  the rest rejoin with their seats and chips; the next in line waits 4s more each (`GuestSession.carryOn`). A host that comes
-  back to a table with a later epoch steps down and rejoins as a player (`becomeGuest`). The Close table dialog also offers
-  "Leave, keep it going". Close table itself still ends the table for everyone. With no other person seated, the table ends.
-- Channel safety: anyone with the code can post on the channel, so goodbyes travel encrypted, a joining guest refuses when
-  two different host keys answer, and an id that looks hashed can't claim a seat (tests/unit/friend-handoff.test.mjs).
+- The table outlives the host's tab: it's on the server. The host leaving (closing the tab, "Leave, keep it going") keeps
+  the table and the host's seat; the host's turns run out like anyone's. Close table ends it for everyone.
 - Chat (`components/friends/TableChat.jsx`, rules and quick messages in `engine/tableChat.js`): the speech-bubble button in
   the table bar (a red count of new messages) opens the chat: the conversation, one-tap quick messages (Nice hand, Good
   bluff, Well played…, sent by id) and a box to type up to 120 characters. The panel drops from the top (left half when the
@@ -104,10 +111,11 @@
   table's notes (mutes) show over the table bar. Taps go through bubbles; "Show new messages over the table" (pref
   `poker-trainer-chat-popups`) turns them off. Messages go through the host (`{ t: 'chat', text | quick }` → `{ t: 'chat', line }`; a
   joining player gets the last 50 as `chatLog`); only seated people send, at most 5 in 10s. The host mutes or unmutes a
-  player from the host controls (`{ t: 'mute', seat, on }`, hostDo only; everyone gets a note line; `meta.chatMuted`), and
-  mutes carry over when the table moves to a new host (hashed ids in the handoff pack). Nothing is saved. No chat at Bots
+  player from the host controls (`{ t: 'mute', seat, on }`, host only; everyone gets a note line; `meta.chatMuted`). Chat
+  lives in the table's record on the server and goes when the table closes. No chat at Bots
   tables (nobody to talk to). Tests: tests/unit/table-chat.test.mjs, tests/e2e/friends-chat.spec.js.
-- Limits: free Supabase projects pause after a week unused.
+- Limits: free Supabase projects pause after a week unused. Free plan: 500K function calls and 2M Realtime messages a month
+  (a move or tick is one call; each change is one message per player).
 
 ### Known Issues / TODOs
 - No undo/rewind during a hand — each decision is final until the hand ends
