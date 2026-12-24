@@ -10,7 +10,7 @@
  *       played, its review comes back and the spot isn't counted twice
  * RS-03 Bots: back at the same table with the same bots and reserve, next hand dealt
  * RS-04 Review → Odds: the cards you picked come back
- * RS-05 Friends: a guest who reloads is put back at the table, in their seat
+ * RS-05 Friends: a guest who reloads is put back at the table, in their seat, still dealt in
  * RS-06 without the override (the rest of the suite) a reload starts fresh
  * RS-07 Bots: a reload at your move brings back the exact hand (your cards, the
  *       board, every bot's cards and stack, the pot), and it plays on from there
@@ -137,6 +137,8 @@ test('RS-05 · Friends: a guest who reloads is back in their seat', async ({ pag
   await sam.reload({ waitUntil: 'networkidle' });
   await expect(sam.getByTestId('friends-table-code')).toHaveText(code, { timeout: 15_000 });
   await expect(sam.getByTestId('friends-seat-2')).toContainText('Sam (you)');
+  // A reload isn't stepping away: Sam is dealt in, not left sitting out.
+  await expect(sam.getByTestId('friends-back')).toHaveCount(0, { timeout: 10_000 });
 });
 
 test('RS-06 · without the override a reload starts fresh (the rest of the suite)', async ({ page }) => {

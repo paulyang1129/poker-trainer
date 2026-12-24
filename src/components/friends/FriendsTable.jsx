@@ -193,12 +193,23 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   // A host's table moves to a friend's browser when the page goes, so a host
   // comes back as a player there; a host alone with bots has no one to hand the
   // table to, and it closes.
+  const mySeatNow = phase === 'table' && view && view.mySeat >= 0 ? view.seats[view.mySeat] : null;
+  const mePlaying = !!mySeatNow && !mySeatNow.sittingOut && !mySeatNow.away;
   const withOthers = phase === 'table' && !!view && (!meta?.isHost
     || view.seats.some((st, i) => !!st && !st.bot && i !== view.mySeat));
   useEffect(() => {
-    if (phase === 'table' && meta?.code) saveResume(RESUME_KEY, { code: meta.code, withOthers });
+    if (phase === 'table' && meta?.code) saveResume(RESUME_KEY, { code: meta.code, withOthers, playing: mePlaying });
     else if (phase !== 'connecting') saveResume(RESUME_KEY, null);
-  }, [phase, meta?.code, withOthers]);
+  }, [phase, meta?.code, withOthers, mePlaying]);
+  // Losing the connection sits you out; a reload isn't you stepping away, so if
+  // you were playing you're dealt in again as soon as the table has you back.
+  const backRef = useRef(false);
+  useEffect(() => {
+    if (!backRef.current || phase !== 'table' || !view || view.mySeat < 0) return;
+    backRef.current = false;
+    const seat = view.seats[view.mySeat];
+    if (seat && (seat.sittingOut || seat.away)) send({ t: 'back' });
+  }, [phase, view]); // eslint-disable-line react-hooks/exhaustive-deps
   // (An invite link to another table wins; the link you came in by is the same table.)
   const [resumeNote] = useState(() => {
     const r = resumeOn() ? loadResume(RESUME_KEY) : null;
@@ -213,6 +224,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     let cancelled = false;
     const timer = setTimeout(async () => {
       const code = r.code;
+      backRef.current = !!r.playing;
       setJoinCode(code);
       setPhase('connecting');
       setChat([]);
