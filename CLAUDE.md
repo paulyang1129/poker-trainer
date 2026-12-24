@@ -63,7 +63,7 @@
   record and `meta.dueMs` says when the next is due; the lowest online seat sends `{ op: 'tick' }` then, the others 1.2s
   later each in case it's gone. A seat offline 20s (presence) that the server hasn't heard from is reported (`op 'away'`)
   and sat out. Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example).
-  `?net=local` runs the same server code in the tabs against localStorage (one request at a time by Web Locks) with
+  `?net=local` runs the same server code in the tabs against IndexedDB (one request at a time by Web Locks) with
   BroadcastChannel for pushes and presence (tests/e2e/friends*.spec.js). Request round trips: `window.__friendsRoundTrips`.
 - `components/friends/friendSession.js` still holds the old host-run `HostSession`/`GuestSession` (and friendNet.js its
   transports, with their unit tests); the Friends screen no longer uses them, only `preActionMove` and `closeNeedsConfirm`.

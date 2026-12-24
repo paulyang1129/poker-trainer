@@ -5,7 +5,7 @@
  * that a server keeps between requests: the Supabase Edge Function
  * supabase/functions/friends-table (it stores the record in table
  * friend_tables), or, with ?net=local, the same code running in the tab
- * against localStorage (platform/friendServerLocal.js, used by the e2e tests).
+ * against IndexedDB (platform/friendServerNet.js, used by the e2e tests).
  * Every player's browser only ever gets viewFor(state, theirId): their own two
  * cards and what's public. A refresh, the host's included, loses nothing: the
  * page asks the server for the table again.

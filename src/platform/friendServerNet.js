@@ -10,7 +10,7 @@
  * for requests, Supabase Realtime for pushes and presence. Needs the same Vercel env
  * vars as before, VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.
  *
- * ?net=local: the server's code runs in this tab against localStorage, one
+ * ?net=local: the server's code runs in this tab against IndexedDB, one
  * request at a time across tabs (Web Locks), and pushes travel between tabs of
  * the browser by BroadcastChannel. The e2e tests play whole tables this way.
  */
@@ -112,7 +112,34 @@ export const supabaseServerNet = {
 
 // ── This browser only (?net=local) ──────────────────────────────────────────
 
-const STORE = 'pt-friend-server:';
+// The tables live in IndexedDB, not localStorage: another tab's localStorage
+// write can reach this tab late, so a request here could build on an old table
+// and undo someone's move. IndexedDB reads inside the lock always see the last write.
+let dbP = null;
+function db() {
+  if (!dbP) {
+    dbP = new Promise((ok, fail) => {
+      const req = indexedDB.open('pt-friend-server', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('tables');
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => fail(req.error);
+    });
+  }
+  return dbP;
+}
+async function store(mode, fn) {
+  const d = await db();
+  return new Promise((ok, fail) => {
+    const tx = d.transaction('tables', mode);
+    const req = fn(tx.objectStore('tables'));
+    tx.oncomplete = () => ok(req?.result);
+    tx.onerror = () => fail(tx.error);
+  });
+}
+const getTable = (code) => store('readonly', s => s.get(code));
+const putTable = (code, rec) => store('readwrite', s => s.put(rec, code));
+const dropTable = (code) => store('readwrite', s => s.delete(code));
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 function withLock(fn) {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) return navigator.locks.request('pt-friend-server', fn);
@@ -139,16 +166,15 @@ export async function localHandle(req, now = Date.now()) {
     if (req.op === 'open') {
       for (let i = 0; i < 20; i++) {
         code = newTableCode();
-        if (!localStorage.getItem(STORE + code)) break;
+        if (!(await getTable(code))) break;
       }
     } else {
-      const raw = localStorage.getItem(STORE + code);
-      record = raw ? JSON.parse(raw) : null;
+      record = (await getTable(code)) || null;
     }
     const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
     const res = handleRequest(record, { ...req, code, testTiming: testTiming() }, { now, rng, allowTestTiming: true });
-    if (res.closed) localStorage.removeItem(STORE + code);
-    else if (res.changed) localStorage.setItem(STORE + code, JSON.stringify(res.record));
+    if (res.closed) await dropTable(code);
+    else if (res.changed) await putTable(code, JSON.parse(JSON.stringify(res.record)));
     for (const p of res.pushes) outChannel(await playerTopic(code, p.to)).postMessage(p.msg);
     return res.reply;
   });
