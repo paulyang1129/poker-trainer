@@ -89,7 +89,12 @@ export function useTableRoom({ side, active = true, heroKey = '' }) {
       // Beside the table nothing follows it in its column: only the page's padding.
       after = parseFloat(getComputedStyle(main).paddingBottom) || 0;
     } else {
-      after = main.getBoundingClientRect().bottom - b.bottom;
+      // What follows the table on the page (the action bar, the page's padding).
+      // Inside a scaled scene (SceneScale) it's measured from the scene's outer box,
+      // whose height follows the scene a moment later: measured from the block, a
+      // table that just shrank or grew would count the gap or the overlap too.
+      const box = block.closest('[data-testid="scene-scale"]') ?? block;
+      after = main.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
     }
     const key = `${window.innerWidth}x${vh}:${side ? 1 : 0}`;
     if (afterMax.current.key !== key) afterMax.current = { key, after };
