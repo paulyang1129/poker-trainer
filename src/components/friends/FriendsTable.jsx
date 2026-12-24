@@ -19,7 +19,7 @@ import { mergeChat } from '../../engine/tableChat';
 import { preActionMove, closeNeedsConfirm } from './friendSession';
 import { TableSession } from './tableSession';
 import { cleanTableCode, isTableCode } from '../../platform/friendNet';
-import { pickServerNet } from '../../platform/friendServerNet';
+import { pickServerNet, roundTrips } from '../../platform/friendServerNet';
 import {
   fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
 } from '../../engine/friendTable';
@@ -403,6 +403,19 @@ function StackField({ stackText, setStackText, input }) {
 
 // ── The table ────────────────────────────────────────────────────────────────
 
+// ?rtt=1: how long requests to the table's server take there and back (for checking play speed).
+const showTrips = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('rtt') === '1';
+function TripTimes() {
+  const t = [...roundTrips].slice(-40).sort((a, b) => a - b);
+  if (!t.length) return null;
+  const at = (q) => t[Math.min(t.length - 1, Math.floor(q * t.length))];
+  return (
+    <span data-testid="friends-rtt" className="block text-[10px] leading-4 text-gray-400 whitespace-nowrap">
+      Server {roundTrips.at(-1)}ms · median {at(0.5)}ms · slowest {t.at(-1)}ms · {roundTrips.length} calls
+    </span>
+  );
+}
+
 function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
@@ -613,6 +626,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
             {view.nextSettings ? ` → ${fmt(view.nextSettings.smallBlind)}/${fmt(view.nextSettings.bigBlind)} next hand` : ''}
           </span>
+          {showTrips && <TripTimes stamp={stamp} />}
         </button>
         {meta.isHost && (
           <button data-testid="friends-host-open" onClick={() => setHostPanel(-1)} className={headerBtn}
