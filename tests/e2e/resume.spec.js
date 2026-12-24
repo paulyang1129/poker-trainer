@@ -12,6 +12,12 @@
  * RS-04 Review → Odds: the cards you picked come back
  * RS-05 Friends: a guest who reloads is put back at the table, in their seat
  * RS-06 without the override (the rest of the suite) a reload starts fresh
+ * RS-07 Bots: a reload at your move brings back the exact hand (your cards, the
+ *       board, every bot's cards and stack, the pot), and it plays on from there
+ * RS-08 Bots: a move made just before the reload is played again (the hand moves on)
+ * RS-09 Trainer: a reload later in the hand (the turn, after your graded call)
+ *       brings back that street, not the start of the spot
+ * RS-10 Trainer multiway: the table comes back exactly, at the same player's turn
  */
 import { test, expect } from '@playwright/test';
 
@@ -140,4 +146,88 @@ test('RS-06 · without the override a reload starts fresh (the rest of the suite
   await expect(page.getByTestId('table-level')).toBeVisible({ timeout: 8_000 });
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible();
+});
+
+const waitBots = (page, fn, timeout = 15_000) => page.waitForFunction(fn, null, { timeout });
+
+test('RS-07 · Bots: a reload at your move brings back the exact hand', async ({ page }) => {
+  await openWith(page, { botActionDelay: 10, botCall: true });
+  await page.getByRole('button', { name: 'Bots', exact: true }).first().click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await waitBots(page, () => window.__POKER_STATE__?.heroTurn === true);
+  // Call to the flop so the board and pot have something in them.
+  await page.getByTestId('main-action-buttons').locator('button', { hasText: /Call|Check/ }).first().click();
+  await waitBots(page, () => { const s = window.__POKER_STATE__; return s?.heroTurn === true && s.phase !== 'preflop'; });
+  const before = await botsState(page);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitBots(page, () => window.__POKER_STATE__?.heroTurn === true);
+  const after = await botsState(page);
+  for (const k of ['phase', 'hole', 'board', 'botHoles', 'pot', 'playerChips', 'tableBet', 'playerStreetBet', 'handNum', 'reserve']) {
+    expect(after[k], k).toEqual(before[k]);
+  }
+  expect(after.bots.map(b => [b.name, b.chips, b.folded, b.streetBet])).toEqual(before.bots.map(b => [b.name, b.chips, b.folded, b.streetBet]));
+  // The board on screen shows the street's cards.
+  await expect(page.getByTestId('table-level')).toBeVisible();
+
+  // It plays on: a move goes through and the hand moves to the next street or ends.
+  await page.getByTestId('main-action-buttons').locator('button', { hasText: /Call|Check/ }).first().click();
+  await page.waitForFunction((b) => {
+    const s = window.__POKER_STATE__;
+    return s && (s.phase !== b.phase || s.handNum !== b.handNum);
+  }, before, { timeout: 15_000 });
+  const moved = await botsState(page);
+  expect(moved.phase === 'result' || moved.phase !== before.phase || moved.handNum !== before.handNum).toBeTruthy();
+});
+
+test('RS-08 · Bots: a move made just before the reload is played again', async ({ page }) => {
+  // Slow bots: the reload lands while they are still answering your call.
+  await openWith(page, { botActionDelay: 1500, botCall: true });
+  await page.getByRole('button', { name: 'Bots', exact: true }).first().click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await waitBots(page, () => window.__POKER_STATE__?.heroTurn === true, 30_000);
+  const before = await botsState(page);
+  await page.getByTestId('main-action-buttons').locator('button', { hasText: /Call|Check/ }).first().click();
+  await page.reload({ waitUntil: 'networkidle' });
+  // Same hand, and your call is in: you're never asked the same question twice.
+  await page.waitForFunction((b) => {
+    const s = window.__POKER_STATE__;
+    return s && s.handNum === b.handNum && (s.phase !== b.phase || s.pot > b.pot);
+  }, before, { timeout: 30_000 });
+  const after = await botsState(page);
+  expect(after.handNum).toBe(before.handNum);
+  expect(after.hole).toBe(before.hole);
+  expect(after.phase !== before.phase || after.pot > before.pot).toBeTruthy();
+});
+
+test('RS-09 · Trainer: a reload later in the hand brings back that street', async ({ page }) => {
+  await openWith(page, { trainerSituation: 'fl-face-cbet-draw#3' });
+  await page.getByRole('button', { name: 'Trainer', exact: true }).first().click();
+  await page.getByTestId('deal-situation').click();
+  await expect(page.getByTestId('situation-street')).toHaveText('Flop');
+  // Call the c-bet: you're the big blind, so the turn comes with you to act first.
+  await page.getByTestId('main-action-buttons').locator('button', { hasText: 'Call' }).click();
+  await page.waitForFunction(() => window.__TRAINER_STATE__?.phase === 'turn' && !window.__TRAINER_STATE__.isOppThinking, null, { timeout: 10_000 });
+  const before = await trainerState(page);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__TRAINER_STATE__?.phase === 'turn', null, { timeout: 10_000 });
+  const after = await trainerState(page);
+  for (const k of ['phase', 'hole', 'board', 'pot', 'playerChips', 'oppChips', 'playerSB', 'oppSB']) expect(after[k], k).toEqual(before[k]);
+  await expect(page.getByTestId('main-action-buttons')).toBeVisible();
+});
+
+test('RS-10 · Trainer multiway: the table comes back exactly', async ({ page }) => {
+  await openWith(page, { trainerSituation: 'mw-squeeze#3', trainerPlayers: 'multi' });
+  await page.getByRole('button', { name: 'Trainer', exact: true }).first().click();
+  await page.getByTestId('deal-situation').click();
+  await expect(page.locator('[data-testid="multiway-spot"]')).toBeVisible();
+  await page.waitForFunction(() => window.__MULTIWAY_STATE__?.toAct === window.__MULTIWAY_STATE__?.heroSeat, null, { timeout: 10_000 });
+  const before = await page.evaluate(() => window.__MULTIWAY_STATE__);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('[data-testid="multiway-spot"]')).toBeVisible();
+  const after = await page.evaluate(() => window.__MULTIWAY_STATE__);
+  for (const k of ['total', 'street', 'toAct', 'heroSeat', 'hole', 'board', 'players']) expect(after[k], k).toEqual(before[k]);
+  await expect(page.locator('[data-testid="multiway-status"]')).toContainText('Your turn');
 });

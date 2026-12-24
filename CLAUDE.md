@@ -254,9 +254,13 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   each screen keeps a note for this browser tab with `loadResume`/`saveResume` (storage.js, sessionStorage keys
   `poker-trainer-resume-*`): Review's Odds and Hand strength cards (`odds`, `hand-strength`; Review a hand has its own pref);
   the Trainer spot (`trainer`: each spot is dealt from a seed with `seededRng`, so `{ deal, review, leak }` re-deals the same
-  cards at your decision, or reopens a finished hand's review without counting it again); the Bots table (`bots`: level,
-  bots with their brains and hand-start stacks, button, reserve, sitting count, Sit & Go state; a reload deals the next hand,
-  the hand that was on counts as a fold for you, and a Sit & Go with all your chips in the pot finishes you); a Friends table
+  cards; `turn` is the heads-up table at your last move, with the opponent's brain and log (`createTrainerOpponent({ brain })`),
+  and `then` the move you made from it, played again after the reload; `mw` is a multiway hand's whole friends-table state,
+  bot brains and reads, passed back to MultiwaySpot as `deal.resume`; a finished hand reopens its review without counting it
+  again); the Bots table and Sit & Go (`bots`, kinds: `turn` = the exact hand at your move (cards, board, bets, pot, stacks,
+  betting-round state, hand record) plus `then`, your move from it, replayed; `dealt` = the cards just dealt, dealt again via
+  dealHand's `fixed` cards; `between` = the next hand at the same table, with `settle` while the last pot is still moving so
+  that hand is paid as it ended); a Friends table
   (`friends`: code; a guest knocks again for up to 10s and is back in the seat the table kept; a host alone with bots is
   told the table closed). Automated browsers start fresh unless the `resume` test override is on (`ui/automation.js`
   `resumeOn`); tests/e2e/resume.spec.js covers it.
