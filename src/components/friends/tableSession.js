@@ -65,6 +65,7 @@ export class TableSession {
   // Everything from the server lands here: replies and pushes alike.
   take(m) {
     if (this.done || !m || typeof m !== 'object') return;
+    this.note(`in ${m.t}${m.rev != null ? ` r${m.rev}` : ''}${m.view?.hand ? ` h${m.view.hand.num} ${m.view.hand.street} act${m.view.hand.toAct}${m.view.hand.result ? ' result' : ''}` : ''}${m.meta ? ` due${m.meta.dueMs}` : ''}${m.msg ? ` ${m.msg}` : ''}`);
     if (m.chatLog && Array.isArray(m.chatLog)) this.onChat?.(m.chatLog);
     if (Array.isArray(m.chat)) this.onChat?.(m.chat);
     if (m.t === 'state') {
@@ -78,7 +79,7 @@ export class TableSession {
       this.emit();
       this.scheduleTick();
     } else if (m.t === 'chat' && m.line) this.onChat?.([m.line]);
-    else if (m.t === 'error') this.onError?.(m.msg);
+    else if (m.t === 'error') { if (m.state) this.take(m.state); this.onError?.(m.msg); }
     else if (m.t === 'closed') { this.finish(); this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
   }
 
@@ -133,14 +134,24 @@ export class TableSession {
 
   checkQuiet() {
     const h = this.view?.hand;
-    if (this.done || !h || h.result || this.inFlight) return;
+    if (this.done || !h || h.result) return;
     if (Date.now() - (this.heardAt || 0) >= QUIET_RESYNC_MS) { this.heardAt = Date.now(); this.request({ op: 'tick' }, true); }
   }
 
   resync() { if (!this.done && this.code) this.request({ op: 'hello', ...this.me }, true); }
 
+  // The last few things this session saw and sent, for the e2e tests' failure output (?net=local only).
+  note(line) {
+    if (this.net?.name !== 'local') return;
+    const t = (this.trace ||= []);
+    t.push(`${(performance.now() / 1000).toFixed(2)} ${line}`);
+    if (t.length > 80) t.shift();
+    if (typeof window !== 'undefined') window.__friendsTrace = t;
+  }
+
   async request(req, quiet = false) {
     if (this.done) return;
+    this.note(`out ${req.op}${req.m?.t ? ` ${req.m.t}` : ''}${req.m?.action?.type ? ` ${req.m.action.type}` : ''} (had r${this.rev})`);
     this.inFlight = (this.inFlight || 0) + 1;
     try {
       const reply = await this.net.call({ ...req, code: this.code, playerId: this.me.playerId });

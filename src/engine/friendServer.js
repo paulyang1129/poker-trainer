@@ -175,8 +175,10 @@ export function handleRequest(record, req, ctx = {}) {
     t.advance();
   } catch (e) {
     if (e instanceof TableError || e instanceof ChatError) {
-      // The move was refused, but a clock that was due still ran.
-      return done({ t: 'error', msg: e.message });
+      // The move was refused, but a clock that was due may still have run: the
+      // refusal carries the table as it is now, so the sender's screen catches up.
+      const res = done();
+      return { ...res, reply: { t: 'error', msg: e.message, state: res.reply } };
     }
     throw e;
   }

@@ -2318,7 +2318,8 @@ function handleRequest(record, req, ctx = {}) {
     t.advance();
   } catch (e) {
     if (e instanceof TableError || e instanceof ChatError) {
-      return done({ t: "error", msg: e.message });
+      const res = done();
+      return { ...res, reply: { t: "error", msg: e.message, state: res.reply } };
     }
     throw e;
   }
