@@ -1,6 +1,7 @@
 // Play with friends: a host and two friends at one table, in three tabs of one
-// browser. ?net=local swaps the internet connection (Supabase Realtime) for a
-// BroadcastChannel between tabs, so these tests need no outside service.
+// browser. ?net=local runs the table's server code (engine/friendServer.js) in
+// the tabs against localStorage, with BroadcastChannel in place of Supabase
+// Realtime, so these tests need no outside service.
 import { test, expect } from '@playwright/test';
 
 async function hostTable(page, name = 'Paul', stack = null) {
@@ -468,33 +469,38 @@ test('FR-11b the host taps a player to set an exact stack and move them to anoth
   await expect(jo.getByTestId('friends-seat-4')).toBeVisible();
 });
 
-test('FR-12 the host closes their tab: a friend runs the table and the game goes on', async ({ page }) => {
+test('FR-12 the host reloads mid-hand: same cards, the hand carries on; closing the tab leaves the table to the others', async ({ page }) => {
+  // Reloads put you back where you were (off by default in test browsers).
+  await page.context().addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { ...(window.__POKER_TEST_OVERRIDES__ || {}), resume: true }; });
   const code = await hostTable(page);
   const sam = await page.context().newPage();
   const jo = await page.context().newPage();
   await joinTable(sam, code, 'Sam', 2);
   await joinTable(jo, code, 'Jo', 4);
   await page.getByTestId('friends-deal').click();
-  await checkDown([page, sam, jo]);
+  await expect(page.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
+  const cards = await page.getByTestId('friends-my-cards').textContent();
+  const samCards = await sam.getByTestId('friends-my-cards').textContent();
 
-  // Between hands the host's tab goes away (leaving the page, like closing it).
+  // The server holds the deck, so the host's reload loses nothing.
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('friends-table-code')).toHaveText(code, { timeout: 15_000 });
+  await expect(page.getByTestId('friends-seat-0')).toContainText('Paul (you)');
+  await expect(page.getByTestId('friends-host-open')).toBeVisible();
+  await expect(page.getByTestId('friends-my-cards')).toHaveAttribute('data-cards', '2');
+  expect(await page.getByTestId('friends-my-cards').textContent()).toBe(cards);
+  expect(await sam.getByTestId('friends-my-cards').textContent()).toBe(samCards);
+  const status = await checkDown([page, sam, jo]);
+  expect(status).toMatch(/wins? /);
+
+  // The host's tab goes away: the table stays, with the same code and seats.
   await page.goto('about:blank');
-
-  // Sam is next in line: Sam's screen gets the host's buttons, same code, same seats.
-  await expect(sam.getByTestId('friends-host-open')).toBeVisible({ timeout: 25_000 });
-  await expect(sam.getByTestId('friends-table-code')).toHaveText(code);
+  await sam.waitForTimeout(4_000);
   for (const p of [sam, jo]) {
-    await expect(p.getByTestId('friends-seat-0')).toContainText('Paul', { timeout: 15_000 });
+    await expect(p.getByTestId('friends-table-code')).toHaveText(code);
+    await expect(p.getByTestId('friends-seat-0')).toContainText('Paul');
     await expect(p.getByTestId('friends-seat-2')).toContainText('Sam');
     await expect(p.getByTestId('friends-seat-4')).toContainText('Jo');
+    await expect(p.getByTestId('friends-host-open')).toHaveCount(0);
   }
-  await expect(jo.getByTestId('friends-host-open')).toHaveCount(0);
-  // The game goes on by itself (the host had dealt), without Paul, once everyone
-  // has had a few seconds to rejoin. (The last hand's result, with its cards, can
-  // still show until then, so wait for the new hand's turn on Sam's screen.)
-  await expect(sam.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 25_000 });
-  await expect(jo.getByTestId('friends-status')).toContainText(/Your turn|Waiting for/, { timeout: 10_000 });
-  await expect(sam.getByTestId('friends-seat-0')).not.toContainText('(you)');
-  const status = await checkDown([sam, jo]);
-  expect(status).toMatch(/wins? /);
 });
