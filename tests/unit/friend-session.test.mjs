@@ -261,5 +261,23 @@ await test('host powers: only the host can use them; a removed player is sent aw
   host.stop();
 });
 
+await test('host sets a stack and moves a player; guests can’t, and the mover keeps their view', async () => {
+  const { host, a, last } = await setup();
+  a.send({ t: 'setChips', seat: 4, chips: 1 }); a.send({ t: 'move', seat: 4, to: 7 }); await tick();
+  assert.equal(last('host').v.seats[4].chips, 10_000);
+  assert.equal(last('host').v.seats[7], null);
+  host.hostDo({ t: 'setChips', seat: 4, chips: 33_000 }); await tick();
+  assert.equal(last('a').v.seats[4].chips, 33_000);
+  assert.equal(last('a').v.lastAdjust.set, 33_000);
+  host.hostDo({ t: 'move', seat: 2, to: 6 }); await tick();
+  assert.equal(last('a').v.mySeat, 6);
+  assert.equal(last('b').v.seats[6].name, 'A');
+  assert.equal(last('b').v.lastMove.to, 6);
+  // A still acts from the new seat.
+  host.deal(); await tick();
+  assert.ok(last('a').v.hand.players[6]);
+  host.stop();
+});
+
 console.log(`\nfriend-session: ${passed} passed`);
 process.exit(0);

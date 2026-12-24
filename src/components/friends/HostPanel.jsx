@@ -1,7 +1,9 @@
-// Host controls at a friends table: give or take chips, sit a player out,
-// remove a player, and change the blinds and starting stack. Only the host
-// sees this; every button sends a host-only message (friendSession.js
-// hostDo), and the table tells everyone what changed.
+// Host controls at a friends table: give or take chips, set a stack to an exact
+// amount, move a player to another seat, sit a player out, remove a player, and
+// change the blinds and starting stack. Only the host sees this; every button
+// sends a host-only message (friendSession.js hostDo), and the table tells
+// everyone what changed. Tapping a player's seat opens it on just that player
+// (with a way to the whole list); the Host button opens the whole list.
 import { useState } from 'react';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { TitleTag } from '../shared/Cosmetics';
@@ -25,7 +27,7 @@ function Amount({ value, setValue, testid, label, placeholder }) {
 }
 
 // One player's controls.
-function PlayerControls({ seat, s, view, isMe, inHand, send, muted }) {
+function PlayerControls({ seat, s, view, isMe, inHand, liveHand, send, muted, onMove }) {
   const [text, setText] = useState('');
   const [confirmKick, setConfirmKick] = useState(false);
   const n = Number(digitsOf(text));
@@ -36,10 +38,15 @@ function PlayerControls({ seat, s, view, isMe, inHand, send, muted }) {
     { id: 'stack', label: `${fmtChips(stack)}`, amount: stack },
   ];
   const adjust = (sign) => { if (n > 0) { send({ t: 'adjustChips', seat, delta: sign * n }); setText(''); } };
+  const setExact = () => { if (n > 0 && n !== s.chips) { send({ t: 'setChips', seat, chips: n }); setText(''); } };
+  // Somewhere to move to: an empty seat nobody else is moving to.
+  const saved = view.seats.map(x => x?.movingTo).filter(x => x != null);
+  const canMove = view.seats.some((x, i) => !x && !saved.includes(i));
+  const moving = s.movingTo != null;
   const btn = 'rounded-lg py-2 text-xs font-bold border disabled:opacity-40';
   return (
     <div data-testid={`friends-host-player-${seat}`} className="space-y-2 pt-2">
-      <Amount value={text} setValue={setText} testid="friends-host-amount" label={`Chips to give or take, ${s.name}`} placeholder="Amount" />
+      <Amount value={text} setValue={setText} testid="friends-host-amount" label={`Chips for ${s.name}`} placeholder="Amount" />
       <div className="grid grid-cols-3 gap-2">
         {quick.map(q => (
           <button key={q.id} data-testid={`friends-host-quick-${q.id}`} onClick={() => setText(String(q.amount))}
@@ -59,8 +66,29 @@ function PlayerControls({ seat, s, view, isMe, inHand, send, muted }) {
           {n ? `Give ${fmtChips(n)}` : 'Give chips'}
         </button>
       </div>
+      <button data-testid="friends-host-set" disabled={!n || n === s.chips || inHand} onClick={setExact} className={`${btn} w-full`}
+        style={{ color: '#fde68a', borderColor: 'rgba(240,165,0,0.45)', background: 'rgba(240,165,0,0.08)' }}>
+        {n && !inHand ? `Set ${isMe ? 'your' : 'their'} stack to ${fmtChips(n)}` : `Set ${isMe ? 'your' : 'their'} stack to an amount`}
+      </button>
       {inHand && (
-        <p className="text-[11px]" style={{ color: '#9ca3af' }}>{isMe ? 'You’re' : `${s.name} is`} in this hand, so the change lands when it ends.</p>
+        <p className="text-[11px]" style={{ color: '#9ca3af' }}>{isMe ? 'You’re' : `${s.name} is`} in this hand, so a give or take lands when it ends. An exact stack can be set once it’s over.</p>
+      )}
+      {moving ? (
+        <div className="flex items-center gap-2">
+          <p data-testid="friends-host-moving" className="flex-1 text-[11px]" style={{ color: '#fde68a' }}>
+            {isMe ? 'You move' : `${s.name} moves`} to the new seat when this hand ends.
+          </p>
+          <button data-testid="friends-host-move-stay" onClick={() => send({ t: 'move', seat, to: seat })} className={`${btn} px-3`} style={quiet}>
+            Stay here
+          </button>
+        </div>
+      ) : (
+        <button data-testid="friends-host-move" disabled={!canMove} onClick={() => onMove?.(seat)} className={`${btn} w-full`} style={quiet}>
+          {canMove ? (isMe ? 'Move to another seat' : `Move ${s.name} to another seat`) : 'No empty seat to move to'}
+        </button>
+      )}
+      {liveHand && !moving && canMove && (
+        <p className="text-[11px]" style={{ color: '#9ca3af' }}>A hand is on, so the move happens when it ends.</p>
       )}
       {!isMe && (
         <div className="flex gap-2">
@@ -133,8 +161,11 @@ function TableSettings({ view, liveHand, send }) {
   );
 }
 
-export default function HostPanel({ view, focusSeat, send, onClose, chatMuted = [] }) {
+export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [] }) {
   const [open, setOpen] = useState(focusSeat ?? null);
+  // Opened from a seat: just that player until "All players and table".
+  const [only, setOnly] = useState(focusSeat ?? null);
+  const single = only != null && !!view.seats[only];
   const h = view.hand;
   const liveHand = !!h && !h.result;
   const seats = view.seats.map((s, i) => ({ s, i })).filter(x => x.s);
@@ -144,7 +175,9 @@ export default function HostPanel({ view, focusSeat, send, onClose, chatMuted = 
     s.chips === 0 ? 'out of chips' : null,
     chatMuted[i] ? 'muted in chat' : null,
     liveHand && h.players[i] && !h.players[i].folded ? 'in hand' : null,
+    s.movingTo != null ? 'moving seats after this hand' : null,
   ].filter(Boolean).join(' · ');
+  const shown = single ? seats.filter(x => x.i === only) : seats;
 
   return (
     <div data-testid="friends-host-panel" role="dialog" aria-modal="true" aria-label="Host controls"
@@ -153,20 +186,21 @@ export default function HostPanel({ view, focusSeat, send, onClose, chatMuted = 
       <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl border p-4 space-y-4 overflow-y-auto"
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)', maxHeight: '88vh' }}
         onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-bold text-white">Host controls</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate text-sm font-bold text-white">{single ? `Host controls · ${view.seats[only].name}${only === view.mySeat ? ' (you)' : ''}` : 'Host controls'}</p>
           <button data-testid="friends-host-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Done</button>
         </div>
 
         <section className="space-y-1">
-          <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Players</h3>
-          {seats.map(({ s, i }) => {
+          {!single && <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Players</h3>}
+          {shown.map(({ s, i }) => {
+            const expanded = single || open === i;
             const isMe = i === view.mySeat;
             const pend = s.pendingChips || 0;
             return (
-              <div key={i} className="rounded-xl px-3 py-2" style={{ background: open === i ? 'rgba(255,255,255,0.05)' : 'transparent' }}>
-                <button data-testid={`friends-host-row-${i}`} onClick={() => setOpen(open === i ? null : i)}
-                  className="w-full flex items-center gap-3 text-left" aria-expanded={open === i}>
+              <div key={i} className="rounded-xl px-3 py-2" style={{ background: expanded ? 'rgba(255,255,255,0.05)' : 'transparent' }}>
+                <button data-testid={`friends-host-row-${i}`} onClick={() => { if (!single) setOpen(open === i ? null : i); }}
+                  className="w-full flex items-center gap-3 text-left" aria-expanded={expanded}>
                   {s.bot
                     ? <span style={botAvatarStyle(botLook(s.avatar).color, 28, false)}>{botLook(s.avatar).emoji}</span>
                     : <SeatAvatar avatarId={s.avatar} size={28} look={s.look} showTable={false} />}
@@ -184,16 +218,23 @@ export default function HostPanel({ view, focusSeat, send, onClose, chatMuted = 
                     )}
                   </span>
                 </button>
-                {open === i && (
-                  <PlayerControls key={i} seat={i} s={s} view={view} isMe={isMe} muted={!!chatMuted[i]}
-                    inHand={liveHand && !!h.players[i] && !h.players[i].folded} send={send} />
+                {expanded && (
+                  <PlayerControls key={i} seat={i} s={s} view={view} isMe={isMe} muted={!!chatMuted[i]} liveHand={liveHand}
+                    inHand={liveHand && !!h.players[i] && !h.players[i].folded} send={send} onMove={onMove} />
                 )}
               </div>
             );
           })}
         </section>
 
-        <TableSettings view={view} liveHand={liveHand} send={send} />
+        {single ? (
+          <button data-testid="friends-host-all" onClick={() => { setOpen(only); setOnly(null); }}
+            className="w-full rounded-lg py-2 text-xs font-bold border" style={quiet}>
+            All players and table settings
+          </button>
+        ) : (
+          <TableSettings view={view} liveHand={liveHand} send={send} />
+        )}
       </div>
     </div>
   );
