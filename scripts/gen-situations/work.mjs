@@ -129,11 +129,12 @@ const r1 = x => Math.round(x * 10) / 10;
 // river) and a raise of up to about 1.3× the pot after calling. The advisor
 // scores a deep all-in on the flop well because of how often it folds out the
 // field, but folding everyone out with a set is not the lesson to teach.
-function gradeOf(adv, heroStreetBet = 0) {
+function gradeOf(adv, heroStreetBet = 0, noRaise = false) {
   const postflop = adv.street !== 'preflop';
   const limit = { flop: 1, turn: 1.25, river: 1.6 }[adv.street] ?? 1;
   const tableBet = heroStreetBet + (adv.toCall ?? 0);
   const fair = o => {
+    if (o.act === 'raise' && noRaise) return false;
     if (!postflop || o.act !== 'raise') return true;
     // With a short stack next to the pot, all in is a natural size.
     if (o.allIn && o.to - heroStreetBet <= 2.5 * (adv.pot + (adv.toCall ?? 0)) + 1e-9) return true;
@@ -189,8 +190,24 @@ export function runJob(job, f) {
   const spots = [];
   let opp = null, mix = null;
   // Facing an all-in with nobody else left to act: a raise is only a call.
-  const othersAllIn = spot.players.filter(p => p.pos !== job.hero && !p.folded).every(p => p.allIn);
-  const tidy = g => { if (othersAllIn) { delete g.costs.r; g.ok = g.ok.filter(c => c !== 'r'); g.best = g.best.filter(c => c !== 'r'); } return g; };
+  const others = spot.players.filter(p => p.pos !== job.hero && !p.folded);
+  const othersAllIn = others.every(p => p.allIn);
+  // Facing a bet that leaves the bettor with a sliver behind (a quarter of the
+  // pot or less): raising them all in is a call in all but name. The advisor's
+  // fold model still has them folding a share of the time, which isn't real,
+  // so the decision is graded as call or fold, and a raise counts as the call.
+  const committed = !othersAllIn && spot.options?.toCall > 0
+    && others.every(p => p.allIn || p.stack <= 0.25 * (spot.pot + spot.options.toCall));
+  const tidy = g => {
+    if (othersAllIn) { delete g.costs.r; g.ok = g.ok.filter(c => c !== 'r'); g.best = g.best.filter(c => c !== 'r'); }
+    if (committed) {
+      delete g.costs.r; g.ok = g.ok.filter(c => c !== 'r'); g.best = g.best.filter(c => c !== 'r');
+      if (g.best.includes('c')) g.ok.push('r');
+      else if (g.ok.includes('c')) g.ok.push('r');
+      else if (g.costs.c != null) g.costs.r = g.costs.c;
+    }
+    return g;
+  };
 
   const range = heroRange(base, actions, log, job.hero);
   if (range.size < 3) return { mv, spots, opp, mix, note: `range ${range.size}` };
@@ -215,12 +232,12 @@ export function runJob(job, f) {
       const cards = shuffle(combosOf(cls, new Set()), rng)[0];
       const adv = advise(base, actions, cards, []);
       if (!adv) continue;
-      const g = tidy(gradeOf(adv));
+      const g = tidy(gradeOf(adv, 0, committed));
       const finalCall = adv.options.some(o => o.act === 'call' && o.value != null);
       for (const c of Object.keys(g.costs)) {
         if (g.costs[c] == null || !finalCall) g.costs[c] = preflopCost(cells, cls, { r: 'raise', c: 'call', f: 'fold', k: 'check' }[c]);
       }
-      if (!Object.keys(g.costs).length) continue; // every move is fine: nothing to learn
+      if (!g.best.length || !Object.keys(g.costs).length) continue; // every move is fine: nothing to learn
       const bestRaise = g.best.includes('r') ? g.classes.r : null;
       spots.push([cls, g.best.join(''), g.ok.join(''), costStr(g.costs), sizeOf(bestRaise), adv.equity != null ? Math.round(adv.equity * 100) : null]);
     }
@@ -256,8 +273,8 @@ export function runJob(job, f) {
       const adv = advise(base, actions, cards, board);
       if (!adv) continue;
       if (!opp) opp = Object.fromEntries(adv.opponents.map(o => [o.pos, +o.range.toFixed(3)]));
-      const g = tidy(gradeOf(adv, heroStreetBet));
-      if (!Object.keys(g.costs).length) continue;
+      const g = tidy(gradeOf(adv, heroStreetBet, committed));
+      if (!g.best.length || !Object.keys(g.costs).length) continue;
       // Keep the answers varied: at most half the hands on a board with the same answer.
       const bk = g.best.join('');
       if ((seenBest[bk] ?? 0) >= Math.ceil(job.hands / 2)) continue;
