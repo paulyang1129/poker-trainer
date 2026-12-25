@@ -280,7 +280,7 @@ console.log('\nA1 BotPractice and App wiring');
   ok(!/saveBotChips\(/.test(bp), 'BotPractice never writes the bank as a total');
   ok(!/reserveChipsRef/.test(bp), 'no reserve kept in memory: it is the bank less the table\'s share');
   ok(/const reserveNow = \(\) => Math\.max\(0, loadBotChips\(\)\.player - tableShareRef\.current\)/.test(bp), 'the reserve is read fresh');
-  ok(/if \(d\) addBotChips\(d, 'table'\)/.test(bp), 'commitShare writes the change in the stack');
+  ok(/^\s*addBotChips\(d, 'table'\);/m.test(bp), 'commitShare writes the change in the stack');
   ok(/const startCash = \(\) => takeSeat\(/.test(bp) && /const startSng = \(again = false\) => takeSeat\(/.test(bp) && /takeSeat\(\(\) => resumeTable\(r\)/.test(bp), 'sitting, a Sit & Go and a reload all take the seat');
   ok(/addBotChips\(-entry, 'table'\)/.test(bp) && /addBotChips\(t\.finish\.prize, 'table'\)/.test(bp), 'a Sit & Go pays its entry and prize as deltas');
   ok(/data-testid="seat-elsewhere"/.test(bp) && /This table is open in another tab/.test(bp) && /data-testid="seat-play-here"/.test(bp) && />\s*Play here instead\s*</.test(bp), 'the "open in another tab" screen with Play here instead');

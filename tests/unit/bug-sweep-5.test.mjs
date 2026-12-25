@@ -7,6 +7,8 @@
  *      screen in one column (it could only stick inside the action panel, so on
  *      a phone just its Close tab showed above the tab bar).
  *   E3 Bots: the last-session tiles read "1 hand" / "1 mistake".
+ *   E4 Bots: sitting down writes a bank never saved yet (round 3 wrote only
+ *      changes, so a new player's bank stayed unsaved until the first hand).
  *
  * Run: node tests/unit/bug-sweep-5.test.mjs
  */
@@ -67,6 +69,33 @@ t('E3 last-session tiles use the singular for one', () => {
   assert.ok(bp.includes("lastSession.hands === 1 ? 'hand' : 'hands'"));
   assert.ok(bp.includes("lastSession.mistakes === 1 ? 'mistake' : 'mistakes'"));
 });
+
+// ── E4 ──────────────────────────────────────────────────────────────────────
+{
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  };
+  globalThis.window = { dispatchEvent() {}, addEventListener() {} };
+  globalThis.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o?.detail; } };
+  const { addBotChips, BOT_CHIPS_KEY } = await import('../../src/platform/storage.js');
+  t('E4 addBotChips(0) writes a bank that was never saved', () => {
+    assert.equal(localStorage.getItem(BOT_CHIPS_KEY), null);
+    assert.equal(addBotChips(0, 'table'), 1_000_000);
+    assert.equal(JSON.parse(localStorage.getItem(BOT_CHIPS_KEY)).player, 1_000_000);
+  });
+  t('E4 addBotChips(0) leaves a saved bank as it is', () => {
+    localStorage.setItem(BOT_CHIPS_KEY, JSON.stringify({ player: 777 }));
+    assert.equal(addBotChips(0, 'table'), 777);
+    assert.equal(JSON.parse(localStorage.getItem(BOT_CHIPS_KEY)).player, 777);
+    assert.equal(addBotChips(23, 'table'), 800);
+  });
+  t('E4 commitShare always goes through addBotChips', () => {
+    assert.match(bp, /^\s*addBotChips\(d, 'table'\);/m);
+  });
+}
 
 console.log(`\nbug-sweep-5: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
