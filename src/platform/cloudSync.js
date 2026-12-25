@@ -25,7 +25,7 @@
 import {
   makeSnapshot, normalizeSnapshot, decideOnLink, fitSnapshot, summarize, sameSnapshot,
 } from '../engine/cloudSave.js';
-import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta } from './storage.js';
+import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta, clearBotsResume, BOT_CHIPS_KEY } from './storage.js';
 import { testOverrides } from '../engine/testOverrides.js';
 
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
@@ -108,6 +108,11 @@ async function fetchRow(c, cols = 'data, rev, updated_at') {
 function applyCloud(row) {
   const snap = normalizeSnapshot(row.data);
   const changedHere = !sameSnapshot(localSnapshot(), snap);
+  // A Bots table this tab kept (a reload brings it back) was seated from this
+  // device's bank. With another bank in its place it would come back splitting
+  // the new bank into the old table's stack and reserve: forget it, so the Bots
+  // screen starts at setup with the cloud bank.
+  if ((readSyncedItems()[BOT_CHIPS_KEY] ?? null) !== (snap.items[BOT_CHIPS_KEY] ?? null)) clearBotsResume();
   writeSyncedItems(snap.items);
   saveCloudMeta({ userId: user.id, rev: row.rev, dirty: false });
   setState({ status: 'synced', savedAt: Date.parse(row.updated_at) || Date.now(), choice: null });

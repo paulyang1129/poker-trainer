@@ -128,7 +128,8 @@ function ResultCard({ frame }) {
   return (
     <div data-testid="replay-result" className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 flex items-center justify-between gap-2">
       <div className="min-w-0">
-        <p className="text-sm text-white font-medium">{frame.showdown ? 'Showdown' : 'Hand over'}</p>
+        {/* A hand you left mid-hand never reached a showdown for you. */}
+        <p className="text-sm text-white font-medium">{frame.left ? 'You left' : frame.showdown ? 'Showdown' : 'Hand over'}</p>
         <p className="text-xs text-gray-400">{frame.text}{frame.handName ? ` · ${frame.handName}` : ''}</p>
       </div>
       <span className="text-base font-bold tabular-nums shrink-0" style={{ color: netColor(frame.playerNet) }}>

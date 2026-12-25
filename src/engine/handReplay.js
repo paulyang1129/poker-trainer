@@ -7,7 +7,11 @@
  *   'street' — a new street's cards come out (flop, turn, river); also the
  *              streets dealt with no betting after an all-in (the run-out)
  *   'action' — one seat acts (fold, check, call, bet, raise, all-in)
- *   'result' — the hand is over: who showed what, who won, every seat's net
+ *   'return' — a bet nobody called goes back to the seat that made it, when the
+ *              betting on a street closes (records don't log this, so it's
+ *              worked out from the bets: the top bet over the next biggest)
+ *   'result' — the hand is over: who showed what, who won, every seat's net.
+ *              `left` is true for a hand you left mid-hand (no showdown seen).
  *
  * Every frame is a full snapshot (board shown, pot, each seat's stack and bet
  * on this street), so stepping backwards is just showing an earlier frame.
@@ -102,6 +106,31 @@ export function buildReplay(record) {
     ...frame, street, board: boardAt(board, street), pot, seats: snapshot(seats),
   });
 
+  // When a street's betting closes, the part of the top bet that nobody matched
+  // goes back to the seat that bet it (a raise over a short all-in, a bet over
+  // your all-in call). Folded seats' bets count as matched chips: they stay in
+  // the pot. The table does this (uncalledExcess / refundBotUncalled), but the
+  // record only logs the chips put in, so without this the replay's pot and
+  // stacks were off by the returned amount until the result.
+  const returnUncalled = () => {
+    let top = null, second = 0;
+    seats.forEach(s => {
+      if (!top || s.streetBet > top.streetBet) { if (top) second = Math.max(second, top.streetBet); top = s; }
+      else second = Math.max(second, s.streetBet);
+    });
+    const back = top ? top.streetBet - second : 0;
+    if (!top || back <= 0 || top.folded) return;
+    top.stack += back;
+    top.streetBet -= back;
+    top.totalIn -= back;
+    pot -= back;
+    if (top.allIn && top.stack > 0) top.allIn = false;
+    push({
+      kind: 'return', actor: top.id, amount: back,
+      text: `Nobody called the last ${fmtChips(back)}, so it goes back to ${top.isHero ? 'you' : top.name}.`,
+    });
+  };
+
   // Deal: the blinds that open the hand.
   let i = 0;
   const blinds = [];
@@ -119,6 +148,7 @@ export function buildReplay(record) {
   const dealTo = (target) => {
     const from = REPLAY_STREETS.indexOf(street);
     const to = REPLAY_STREETS.indexOf(target);
+    if (to > from) returnUncalled();
     for (let k = from + 1; k <= to; k++) {
       street = REPLAY_STREETS[k];
       seats.forEach(s => { s.streetBet = 0; s.last = null; });
@@ -149,9 +179,17 @@ export function buildReplay(record) {
 
   // Showdown when two or more seats are still in. Streets with no betting
   // (an all-in before the river) are dealt out first.
+  // A hand you left (Stand Up mid-hand) ended for you there: the others may
+  // still have played on, but no showdown was seen.
+  const left = record?.result?.left === true
+    || /^You (left|folded and left)\b/i.test(record?.result?.message || '');
   const live = seats.filter(s => !s.folded);
-  const showdown = live.length >= 2;
+  const showdown = live.length >= 2 && !left;
   if (showdown && board.length >= 5) dealTo('river');
+  // The last street's uncalled bet, when two or more live seats put chips in (a
+  // no-op once the board is dealt out). When everyone else folded, the winner's
+  // own bet comes back as part of the pot the record shows, so it's left there.
+  if (showdown && live.filter(s => s.totalIn > 0).length >= 2) returnUncalled();
 
   // Result: hands turned face up, the pot paid out, each seat's end stack.
   const flows = Object.fromEntries((record?.players || []).map(p => [String(p.id), p]));
@@ -173,7 +211,7 @@ export function buildReplay(record) {
   if (seats[0].net == null && record?.result?.playerNet != null) seats[0].net = record.result.playerNet;
   frames.push({
     kind: 'result', actor: null, street, board: boardAt(board, street), pot: record?.result?.pot ?? pot,
-    seats: snapshot(seats), showdown, shown,
+    seats: snapshot(seats), showdown, shown, left,
     text: record?.result?.message || 'Hand over.',
     handName: record?.result?.handName || null,
     playerNet: record?.result?.playerNet ?? seats[0].net ?? 0,

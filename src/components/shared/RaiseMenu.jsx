@@ -8,53 +8,24 @@
 // "½ Pot" could be no raise at all and "Pot" only a min-raise.
 import { useState } from 'react';
 import { fmt, BIG_BLIND } from '../../engine/constants';
+import { raiseSizing } from './raisePresets';
 
 // minRaiseTotal: the smallest legal "raise to", when the game's own rules already
 // know it (Friends tables); otherwise it is worked out here. bigBlind: the table's
 // big blind (Friends tables set it from the buy-in; Bots and Trainer use BIG_BLIND).
 export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTotal, onRaise, onCancel, minRaiseTotal = null, bigBlind = BIG_BLIND }) {
-  const facingBet = oppSB > playerSB;
-  const maxTotal  = playerChips + playerSB;
-  // Effective all-in is capped at the most any active opponent can cover.
-  const effectiveAllIn = Math.min(maxTotal, maxOppTotal ?? maxTotal);
-  // Min raise = call amount + last raise increment (which is at least 1 BB).
-  // When player has less than a full BB committed (only the forced SB or nothing),
-  // the raise increment equals the full opponent bet (2× rule from the SB seat).
-  const lastIncrement = facingBet ? (playerSB < bigBlind ? oppSB : oppSB - playerSB) : bigBlind;
-  const minTotal = minRaiseTotal ?? Math.min(oppSB + Math.max(lastIncrement, bigBlind), maxTotal);
+  // Sizes, the minimum raise, the All In amount and the presets (raisePresets.js):
+  // no preset is below the minimum legal raise, and "All In" (capped at the most
+  // any opponent can cover) is never a raise below the minimum either.
+  const { facingBet, isRaise, maxTotal, minTotal, effectiveAllIn, potAfterCall, presets } = raiseSizing({
+    pot, playerSB, oppSB, playerChips, maxOppTotal, minRaiseTotal, bigBlind,
+  });
 
   const [custom, setCustom]     = useState(minTotal);
   const [inputVal, setInputVal] = useState(String(minTotal));
   // A bet into an unopened street is a "bet"; anything over chips already in
   // (a blind, or someone's bet) is a "raise".
-  const isRaise = facingBet || playerSB > 0;
   const verb    = isRaise ? 'Raise' : 'Bet';
-  // "All In" is capped at the most any opponent can cover (anything above that
-  // would only be refunded), so its amount can be less than the player's stack.
-  const allInLabel = 'All In';
-
-  // Presets are one tap. Facing a bet: 2× / 3× the bet plus a pot-sized raise;
-  // into an unbet street: ½, ⅔ and full pot. All In always last.
-  // `pot` already includes this street's bets.
-  const potAfterCall = pot + Math.max(0, oppSB - playerSB);
-  const potRaise = (f) => Math.min(Math.max(minTotal, Math.round((facingBet ? oppSB : playerSB) + f * potAfterCall)), maxTotal);
-  const raw = facingBet
-    ? [
-        { label: '2×',    total: Math.min(oppSB * 2, maxTotal) },
-        { label: '3×',    total: Math.min(oppSB * 3, maxTotal) },
-        { label: 'Pot',   total: potRaise(1) },
-      ]
-    : [
-        { label: '½ Pot', total: potRaise(0.5) },
-        { label: '⅔ Pot', total: potRaise(2 / 3) },
-        { label: 'Pot',   total: potRaise(1) },
-      ];
-  // Drop sizes that reach the stack (All In covers them) and repeats; keep All In.
-  const sized = raw
-    .filter(o => o.total < effectiveAllIn)
-    .filter((o, i, arr) => i === 0 || o.total > arr[i - 1].total);
-  const presets = [...sized, { label: allInLabel, total: effectiveAllIn }]
-    .map(o => ({ ...o, extra: o.total - playerSB }));
 
   const clampTotal = (total) => Math.min(Math.max(Math.round(total), minTotal), maxTotal);
 

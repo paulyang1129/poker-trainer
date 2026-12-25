@@ -151,7 +151,11 @@ export function runBotTurns(opts) {
       if (target > tableBet && target - tableBet < lastRaise) target = Math.min(tableBet + lastRaise, already + bot.chips);
       if (raiseCount >= raiseCap || target <= tableBet) action = toCall > 0 ? 'call' : 'check';
       // A short all-in raised the bet after this seat acted: it can call, not raise.
-      else if (callOnly.has(seat)) action = toCall > 0 ? 'call' : 'check';
+      // And with nobody left who could answer a raise (e.g. the lone bot facing
+      // your all-in), raising only puts in chips that come straight back.
+      else if (callOnly.has(seat) || !canAnswerRaise(bots, { exceptBot: botIdx, hero: heroCanAct })) {
+        action = toCall > 0 ? 'call' : 'check';
+      }
     }
 
     let added = 0;

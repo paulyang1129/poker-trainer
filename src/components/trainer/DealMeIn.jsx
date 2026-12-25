@@ -957,6 +957,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   const handleRaise = (raiseTotal) => {
     if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
+    // A "raise" that doesn't go over the bet (your stack only covers the call, or
+    // less) is a call — an all-in call when it's your whole stack. Played as a
+    // raise it would ask the opponent to answer a negative raise.
+    if (raiseTotal <= oppSB) { handleAction('call'); return; }
     noteMove({ action: 'raise', raiseTo: raiseTotal });
     isResolvingRef.current = true;
     const board  = getBoardAtStreet(game.board, phase);
@@ -1088,8 +1092,9 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
       if (valid) handleAction(newToCall === 0 ? 'check' : 'call');
     } else if (pendingAction === 'raise') {
-      // Nothing to raise against an all-in opponent (raising is locked then).
-      if (oppChips > 0) setShowRaiseMenu(true);
+      // Nothing to raise against an all-in opponent, nor when your stack only
+      // covers the call (raising is locked then).
+      if (oppChips > 0 && playerChips > newToCall) setShowRaiseMenu(true);
     }
   }, [isOppThinking, preAction]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1405,7 +1410,9 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           toCall={toCall}
           callAllIn={callAllIn}
           chipsIn={playerSB}
-          raiseLocked={oppChips <= 0}
+          // Locked against an all-in opponent, and when calling already puts
+          // your whole stack in (there is nothing left to raise with).
+          raiseLocked={oppChips <= 0 || playerChips <= owedToCall}
         />
         {isOppThinking && !showingOutcome && (
           <PreActionButtons

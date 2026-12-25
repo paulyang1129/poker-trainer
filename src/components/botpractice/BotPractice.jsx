@@ -20,7 +20,8 @@ import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { setReserveReader } from '../../platform/tableChips';
-import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume } from '../../platform/storage';
+import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume, BOT_CHIPS_KEY } from '../../platform/storage';
+import { overNoteReserve } from '../../platform/botTableNote.js';
 import { resumeOn } from '../../ui/automation';
 import { makeHandNote, makeEndedNote, checkHandNote, roundFromNote } from '../../engine/botHandResume.js';
 import { botsHandSummary } from '../../engine/playerStats.js';
@@ -411,15 +412,42 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       const savedStack = noteOnRef.current && endingChipsRef.current != null ? endingChipsRef.current : playerChipsRef.current;
       reserveChipsRef.current = sngRef.current ? newTotal : Math.max(0, newTotal - savedStack);
       setBankTick(t => t + 1);
+      // The notes a reload seats you from carry the new reserve too (the table
+      // note is otherwise rewritten only after the next hand, and a reload
+      // before then put the bought or added chips into your stack).
+      if (keepNote && noteRef.current) {
+        noteRef.current = { ...noteRef.current, reserve: reserveChipsRef.current };
+        saveResume(RESUME_KEY, noteRef.current);
+      }
+      if (keepNote && phaseRef.current === 'gameover') saveResume('bots-over', makeOverNote());
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
   }, []);
 
-  // The item shop may spend only the reserve while you sit at a table: the
-  // stack is in play (platform/tableChips.js). At the setup screen it's all yours.
+  // Another tab of this browser changed the bank (it played a hand, bought
+  // something): at the setup screen this tab picks up the new bank, so sitting
+  // down doesn't buy in from (and later save over) the old one. At a table each
+  // tab keeps its own stack and reserve.
   useEffect(() => {
-    setReserveReader(() => (phaseRef.current === 'setup' ? null : reserveChipsRef.current));
+    const onStorage = (e) => {
+      if ((e.key !== BOT_CHIPS_KEY && e.key !== null) || phaseRef.current !== 'setup') return;
+      const total = loadBotChips().player;
+      setPlayerChips(total);
+      const id = playableLevelId(levelRef.current.id, total);
+      if (id !== levelRef.current.id) chooseLevel(id, total);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The item shop may spend only the reserve while you sit at a table: the
+  // stack is in play (platform/tableChips.js). At the setup screen it's all yours,
+  // and so it is at a finished Sit & Go's result (its prize is already banked;
+  // after a reload or a leave the reserve isn't counted there).
+  useEffect(() => {
+    setReserveReader(() => (phaseRef.current === 'setup' || (phaseRef.current === 'gameover' && sngRef.current?.finish)
+      ? null : reserveChipsRef.current));
     return () => setReserveReader(null);
   }, []);
 
@@ -1134,6 +1162,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const t = createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 });
     reserveChipsRef.current = bank - entry;
     saveBotChips(bank - entry, 'table');
+    handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
     sngRef.current = t;
     setSng(t);
     setSngNote(null);
@@ -1188,19 +1217,39 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   };
 
   // A finished Sit & Go's result (or a cleared table) stays on screen after a reload.
+  // A cleared cash table keeps its reserve too (the bank holds reserve + stack;
+  // without it Play Again banked only the stack). A Sit & Go is noted as soon as
+  // it finishes, while its last hand's result still shows: the table note can't
+  // bring back a finished tournament, and a reload then showed the setup screen.
+  const makeOverNote = () => {
+    const t = sngRef.current;
+    return { sng: t?.finish ? t : null, playerChips: playerChipsRef.current, reserve: t ? null : reserveChipsRef.current };
+  };
   const prevPhaseRef = useRef(phase);
   useEffect(() => {
     if (!keepNote) return;
-    if (phase === 'gameover') saveResume('bots-over', { sng: sng?.finish ? sng : null, playerChips });
-    else if (phase !== 'setup' || prevPhaseRef.current === 'gameover') saveResume('bots-over', null);
+    if (phase === 'gameover' || (phase !== 'setup' && sng?.finish)) saveResume('bots-over', makeOverNote());
+    else if (phase !== 'setup' || prevPhaseRef.current !== 'setup') saveResume('bots-over', null);
     prevPhaseRef.current = phase;
   }, [phase, sng, playerChips]); // eslint-disable-line react-hooks/exhaustive-deps
   const [overNote0] = useState(() => (resumeOn() ? loadResume('bots-over') : null));
   useEffect(() => {
     const o = overNote0;
-    if (!o || resumeNote) return;
-    if (o.sng?.finish) { sngRef.current = o.sng; setSng(o.sng); setPhase('gameover'); }
-    else if (Number.isFinite(o.playerChips)) { setPlayerChips(o.playerChips); setPhase('gameover'); }
+    // A table note brings back its own table, unless it holds a finished Sit & Go
+    // (resumeTable leaves those to this note).
+    const liveTable = resumeNote && !(resumeNote.mode === 'sng' && resumeNote.sng?.finish);
+    if (!o || liveTable) return;
+    if (o.sng?.finish) {
+      const L = levelById(o.sng.levelId);
+      if (L.id === o.sng.levelId) setLevelId(L.id); // Play again offers the same level
+      sngRef.current = o.sng; setSng(o.sng); setPhase('gameover');
+    } else if (Number.isFinite(o.playerChips)) {
+      const bank = loadBotChips().player;
+      const stack = Math.max(0, Math.min(Math.floor(o.playerChips), bank));
+      reserveChipsRef.current = overNoteReserve(o, bank, stack);
+      setPlayerChips(stack);
+      setPhase('gameover');
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -1896,6 +1945,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const startCash = () => {
               const amount = Math.max(TABLE_MIN, Math.min(buyIn, Math.min(savedChips, TABLE_MAX)));
               reserveChipsRef.current = savedChips - amount;
+              handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
               sessionRef.current = { startStack: amount, buyIn: amount, hands: 0, biggestWin: 0, mistakes: 0 };
               setLastSession(null);
               const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));

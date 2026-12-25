@@ -3,12 +3,18 @@
 // belong to the table until you leave it, so the shop may only spend the
 // reserve then. BotPractice tells this file how to read its reserve; with no
 // table open the whole bank can be spent.
+// Before the Bots screen has opened in this tab (it mounts on its first visit),
+// a table saved in this tab (a reload while you sat at one) still holds its
+// stack: the reserve then comes from that table's note.
+import { loadResume } from './storage.js';
+import { savedTableReserve } from './botTableNote.js';
+
 let readReserve = null;
 
 // fn: () => the reserve in chips, or null when no table is open. null clears it.
 export function setReserveReader(fn) { readReserve = typeof fn === 'function' ? fn : null; }
 
 export function spendableChips(bank) {
-  const r = readReserve ? readReserve() : null;
+  const r = readReserve ? readReserve() : savedTableReserve(loadResume('bots'), loadResume('bots-over'), bank);
   return Number.isFinite(r) ? Math.max(0, Math.min(bank, r)) : bank;
 }
