@@ -17,37 +17,50 @@ const ACTION_TEXT = {
   fold:  'text-gray-500',
 };
 
-function actionLabel(cell, facingBet) {
+// The words for the chart's three actions in a spot. Preflop every bet is a
+// raise (an open raises the big blind; the big blind's option raises the limp),
+// so it's "Raise" there, and "Bet" only into an unopened pot after the flop.
+// The chart's 'fold' is a check when nothing is to call (the big blind's option,
+// a postflop check), but the button's opening range folds: it can't check.
+// Its 'call' with nothing to call is a check too.
+export function rangeWords(street, position, facingBet) {
+  const preflop = street === 'preflop';
+  const btnOpen = preflop && position === 'BTN' && !facingBet;
+  return {
+    raise: facingBet || preflop ? 'Raise' : 'Bet',
+    call:  facingBet ? 'Call' : 'Check',
+    fold:  facingBet || btnOpen ? 'Fold' : 'Check',
+  };
+}
+
+function actionLabel(cell, words) {
   if (!cell) return '?';
   const { action } = cell;
-  if (action === 'raise') return facingBet ? 'Raise' : 'Bet';
-  if (action === 'call')  return 'Call';
-  if (action === 'fold')  return facingBet ? 'Fold' : 'Check';
+  if (action === 'raise') return words.raise;
+  if (action === 'call')  return words.call;
+  if (action === 'fold')  return words.fold;
   return 'Mixed';
 }
 
-function splitDesc(cell, facingBet) {
+function splitDesc(cell, words) {
   if (!cell || cell.action !== 'mixed') return null;
-  const R = facingBet ? 'Raise' : 'Bet';
-  const F = facingBet ? 'Fold'  : 'Check';
   const parts = [];
-  if (cell.raise) parts.push(`${R} ${cell.raise}%`);
-  if (cell.call)  parts.push(`Call ${cell.call}%`);
-  if (cell.fold)  parts.push(`${F} ${cell.fold}%`);
+  if (cell.raise) parts.push(`${words.raise} ${cell.raise}%`);
+  if (cell.call)  parts.push(`${words.call} ${cell.call}%`);
+  if (cell.fold)  parts.push(`${words.fold} ${cell.fold}%`);
   return parts.join(' / ');
 }
 
 // ── Single cell ───────────────────────────────────────────────────────────────
 
-function RangeCell({ i, j, cell, isCurrent, facingBet }) {
+function RangeCell({ i, j, cell, isCurrent, words }) {
   const [showTip, setShowTip] = useState(false);
   if (!cell) return <div className="bg-gray-900/30 rounded-[2px]" />;
 
   const label = handLabel(i, j);
   const bg    = ACTION_BG[cell.action] ?? ACTION_BG.fold;
   const tc    = ACTION_TEXT[cell.action] ?? ACTION_TEXT.fold;
-  const sd    = splitDesc(cell, facingBet);
-  const tip   = sd ? `${label} — ${sd}` : `${label} — ${actionLabel(cell, facingBet)}${cell.action === 'raise' && !sd ? ' 100%' : ''}`;
+  const sd    = splitDesc(cell, words);
 
   return (
     <div
@@ -74,7 +87,7 @@ function RangeCell({ i, j, cell, isCurrent, facingBet }) {
           text-[11px] text-white leading-tight"
         >
           <span className="font-bold text-emerald-300">{label}</span>
-          <span className="text-gray-300 ml-1">— {sd ?? actionLabel(cell, facingBet)}</span>
+          <span className="text-gray-300 ml-1">— {sd ?? actionLabel(cell, words)}</span>
         </div>
       )}
     </div>
@@ -91,9 +104,10 @@ export default function RangeGrid({ street, position, facingBet, board, holeCard
   const { title, sub } = getSpotLabel(street, position, facingBet);
 
   // Legend
+  const words  = rangeWords(street, position, facingBet);
   const legend = facingBet
-    ? [['raise','Raise'],['call','Call'],['mixed','Mixed'],['fold','Fold']]
-    : [['raise','Bet'],['mixed','Mixed'],['fold','Check']];
+    ? [['raise', words.raise], ['call', words.call], ['mixed', 'Mixed'], ['fold', words.fold]]
+    : [['raise', words.raise], ['mixed', 'Mixed'], ['fold', words.fold]];
 
   return (
     <div className="rounded-xl border border-white/10 bg-gray-900/40 overflow-hidden">
@@ -165,7 +179,7 @@ export default function RangeGrid({ street, position, facingBet, board, holeCard
                         i={i} j={j}
                         cell={range[i]?.[j]}
                         isCurrent={isCurrent}
-                        facingBet={facingBet}
+                        words={words}
                       />
                     );
                   })}

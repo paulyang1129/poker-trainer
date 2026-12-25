@@ -209,6 +209,44 @@ export function multiwayDepthInfo(deal) {
   };
 }
 
+// Later decisions (after the first) go through the usual grading, which knows only
+// the heads-up seats: 'BTN' (in position) or 'BB' (out of it).
+//
+// Whether you act last after the flop among the players still in: the small
+// blind (seat 1) acts first and the button (seat 0) last.
+export function heroActsLast(t, heroSeat) {
+  const n = t.seats.length;
+  const order = s => (s - 1 + n) % n;
+  const live = Object.keys(t.hand.players).map(Number).filter(s => !t.hand.players[s].folded);
+  return live.every(s => order(s) <= order(heroSeat));
+}
+
+// The grading's words fitted to your real seat: graded as 'BB' (out of position)
+// from another seat, "from the big blind" becomes "out of position"; graded as
+// 'BTN' (in position) from another seat, "From the button" becomes "In position".
+// pos: your seat ('UTG', 'CO', …); inPos: what heroActsLast said.
+const OOP_WORDS = [
+  [/From the big blind the price is usually right to call\./g, 'Out of position, call only when the price is right.'],
+  [/From the big blind,? /g, 'Out of position, '],
+  [/from the big blind/g, 'out of position'],
+];
+const IP_WORDS = [
+  [/From the button /g, 'In position '],
+  [/from the button/g, 'in position'],
+];
+export function reseatAdvice(result, pos, inPos) {
+  if (!result) return result;
+  const words = inPos ? (pos === 'BTN' ? null : IP_WORDS) : (pos === 'BB' ? null : OOP_WORDS);
+  if (!words) return result;
+  const fix = txt => (typeof txt === 'string' ? words.reduce((x, [re, to]) => x.replace(re, to), txt) : txt);
+  return {
+    ...result,
+    feedback: fix(result.feedback),
+    shortFeedback: fix(result.shortFeedback),
+    sizing: result.sizing ? { ...result.sizing, why: fix(result.sizing.why) } : result.sizing,
+  };
+}
+
 // ── How the hand got here ──────────────────────────────────────────────────────
 
 const STREET_LABEL = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };

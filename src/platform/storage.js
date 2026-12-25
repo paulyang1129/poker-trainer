@@ -163,6 +163,20 @@ export function saveBotChips(player, source = 'other') {
   } catch {}
 }
 
+// Moves the bank by delta chips (never below 0), reading the saved bank first.
+// The Bots table writes its changes this way, as "what my stack did", never as
+// a total remembered from when it sat down: another tab (the shop, free chips)
+// may have changed the bank since, and a total would undo that.
+// Returns the bank after the change.
+export function addBotChips(delta, source = 'other') {
+  const d = Math.trunc(Number(delta));
+  const cur = loadBotChips().player;
+  if (!Number.isFinite(d) || d === 0) return cur;
+  const next = Math.max(0, cur + d);
+  saveBotChips(next, source);
+  return next;
+}
+
 // The Bots table notes this tab keeps (BotPractice): the table, its hand, a
 // finished table on screen.
 export const BOTS_RESUME_KEYS = ['bots', 'bots-hand', 'bots-over'];
@@ -181,7 +195,8 @@ export function clearBotsResume() {
 }
 
 // ── Chip shop: when each free package was last claimed ───────────────────────
-const SHOP_KEY = 'poker-trainer-chip-shop';
+export const SHOP_CLAIMS_KEY = 'poker-trainer-chip-shop';
+const SHOP_KEY = SHOP_CLAIMS_KEY;
 
 export function loadShopClaims() {
   try {
@@ -197,7 +212,7 @@ export function saveShopClaims(claims) {
 // ── Item shop: the items you bought and the ones you wear ────────────────────
 // Rules in engine/cosmetics.js. Every change tells the screens
 // ('poker-items-changed'), so a table shows a new frame straight away.
-const ITEMS_KEY = 'poker-trainer-items';
+export const ITEMS_KEY = 'poker-trainer-items';
 
 export function loadItems() {
   try { return normalizeCollection(JSON.parse(localStorage.getItem(ITEMS_KEY))); } catch { return normalizeCollection(null); }

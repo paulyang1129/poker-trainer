@@ -20,7 +20,8 @@ import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { setReserveReader } from '../../platform/tableChips';
-import { loadBotChips, saveBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume, BOT_CHIPS_KEY } from '../../platform/storage';
+import { loadBotChips, addBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume, clearBotsResume, BOT_CHIPS_KEY } from '../../platform/storage';
+import { claimSeat, releaseSeat, writeSeatShare, SEAT_KEY, BANK_EPOCH_KEY } from '../../platform/botsSeat.js';
 import { overNoteReserve } from '../../platform/botTableNote.js';
 import { resumeOn } from '../../ui/automation';
 import { makeHandNote, makeEndedNote, checkHandNote, roundFromNote } from '../../engine/botHandResume.js';
@@ -173,7 +174,21 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const endingChipsRef       = useRef(null);
   const currentDealerIdxRef  = useRef(0);     // dealer seat index for the current hand
   const playerPositionRef    = useRef(null);  // player's position name for the current hand
-  const reserveChipsRef    = useRef(0); // chips left in bank (not at table)
+  // The part of the saved bank this table counts as its stack: the chips behind
+  // mid-hand, the stack after a hand; 0 at a Sit & Go (its stacks are tournament
+  // chips). The reserve is the rest of the bank, read fresh each time. Every bank
+  // write from the table is the change in its stack (commitShare), never a total
+  // remembered from when it sat down, so a change made meanwhile anywhere else
+  // (the shop, free chips, another tab) is never written over.
+  const tableShareRef      = useRef(0);
+  const reserveNow = () => Math.max(0, loadBotChips().player - tableShareRef.current);
+  const commitShare = (stack) => {
+    const n = Math.max(0, Math.floor(Number(stack)) || 0);
+    const d = n - tableShareRef.current;
+    tableShareRef.current = n;
+    writeSeatShare(n);
+    if (d) addBotChips(d, 'table');
+  };
   // Bumped when the bank changes at the table, so the buy-back dialog shows the new reserve.
   const [, setBankTick]    = useState(0);
   const dealerIdxRef       = useRef(0); // rotates each hand: seat 0=player, 1..N=bots
@@ -239,7 +254,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     }, then));
     writeNote({ kind: 'hand', bots: packBots(s.bots), heroChips: s.playerChips });
     // The bank follows at once (the effect below catches up after the next draw).
-    if (!sngRef.current) saveBotChips(reserveChipsRef.current + s.playerChips, 'table');
+    if (!sngRef.current) commitShare(s.playerChips);
   };
   const [buyIn, setBuyIn]  = useState(() => (Number.isFinite(setupNote0.buyIn) && setupNote0.buyIn > 0 ? setupNote0.buyIn
     : defaultBuyIn(loadBotChips().player, levelById(defaultLevelId(loadBotChips().player)).bb)));
@@ -383,7 +398,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   useEffect(() => {
     if (phase === 'setup' || sngRef.current) return; // Sit & Go stacks are tournament chips
     const ending = handEnding && noteOnRef.current && endingChipsRef.current != null;
-    saveBotChips(reserveChipsRef.current + (ending ? endingChipsRef.current : playerChips), 'table');
+    commitShare(ending ? endingChipsRef.current : playerChips);
   }, [playerChips, phase, handEnding]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // When the header's + Chips (or a reset) changes the bank: at the setup screen
@@ -404,42 +419,113 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         chooseLevel(playableLevelId(levelRef.current.id, newTotal), newTotal);
         return;
       }
-      // At a Sit & Go the whole bank is in reserve (the stack is tournament chips).
-      // While a finished hand's pot is still moving, the bank was saved with the
-      // stack the hand ends with (doEndHand), not the stack still drawn: take
-      // that one off, or the winnings would count in the reserve and again when
-      // the result commits.
-      const savedStack = noteOnRef.current && endingChipsRef.current != null ? endingChipsRef.current : playerChipsRef.current;
-      reserveChipsRef.current = sngRef.current ? newTotal : Math.max(0, newTotal - savedStack);
+      // The reserve is the bank less the table's share, so it has moved with the
+      // bank already (a Sit & Go's whole bank is reserve: its share is 0).
       setBankTick(t => t + 1);
-      // The notes a reload seats you from carry the new reserve too (the table
-      // note is otherwise rewritten only after the next hand, and a reload
-      // before then put the bought or added chips into your stack).
-      if (keepNote && noteRef.current) {
-        noteRef.current = { ...noteRef.current, reserve: reserveChipsRef.current };
-        saveResume(RESUME_KEY, noteRef.current);
-      }
-      if (keepNote && phaseRef.current === 'gameover') saveResume('bots-over', makeOverNote());
+      rewriteTableNotes();
     };
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
   }, []);
 
-  // Another tab of this browser changed the bank (it played a hand, bought
-  // something): at the setup screen this tab picks up the new bank, so sitting
-  // down doesn't buy in from (and later save over) the old one. At a table each
-  // tab keeps its own stack and reserve.
+  // The notes a reload seats you from carry the new reserve too (the table note
+  // is otherwise rewritten only after the next hand, and a reload before then
+  // put the bought or added chips into your stack).
+  const rewriteTableNotes = () => {
+    if (!keepNote) return;
+    if (noteRef.current) {
+      noteRef.current = { ...noteRef.current, reserve: reserveNow() };
+      saveResume(RESUME_KEY, noteRef.current);
+    }
+    if (phaseRef.current === 'gameover') saveResume('bots-over', makeOverNote());
+  };
+
+  // Another tab of this browser changed the bank (it bought something, claimed
+  // free chips): at the setup screen this tab picks up the new bank, so sitting
+  // down doesn't buy in from the old one; at a table the reserve (the bank less
+  // this table's share) has moved with it, and the screen and notes follow.
+  // A cloud save loaded in another tab replaced the bank: a table seated from
+  // the old one closes without writing to the new one. The seat let go
+  // elsewhere ends the "open in another tab" screen.
   useEffect(() => {
     const onStorage = (e) => {
-      if ((e.key !== BOT_CHIPS_KEY && e.key !== null) || phaseRef.current !== 'setup') return;
-      const total = loadBotChips().player;
-      setPlayerChips(total);
-      const id = playableLevelId(levelRef.current.id, total);
-      if (id !== levelRef.current.id) chooseLevel(id, total);
+      if (e.key === BANK_EPOCH_KEY) {
+        if (phaseRef.current !== 'setup') dropTableRef.current();
+        return;
+      }
+      if (e.key === SEAT_KEY && e.newValue == null && seatNoteRef.current === 'elsewhere') {
+        clearBotsResume();
+        setSeatNote(null);
+        return;
+      }
+      if (e.key !== BOT_CHIPS_KEY && e.key !== null) return;
+      if (phaseRef.current === 'setup') {
+        const total = loadBotChips().player;
+        setPlayerChips(total);
+        const id = playableLevelId(levelRef.current.id, total);
+        if (id !== levelRef.current.id) chooseLevel(id, total);
+        return;
+      }
+      setBankTick(t => t + 1);
+      rewriteTableNotes();
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── One Bots table per browser (platform/botsSeat.js) ─────────────────────────
+  // Sitting down takes the browser's Bots seat. When another tab has it, this
+  // tab shows "open in another tab" with Play here instead (which takes it over;
+  // that tab then stands up). seatNote: null | 'elsewhere' (that screen) |
+  // 'moved' (this tab's table moved to another tab) | 'replaced' (a cloud save
+  // replaced the bank under it).
+  const [seatNote, setSeatNote] = useState(null);
+  const seatNoteRef = useRef(seatNote);
+  seatNoteRef.current = seatNote;
+  const claimingRef = useRef(false);
+  const seatLostRef = useRef(() => {});
+  const dropTableRef = useRef(() => {});
+  // sit(): seats the table and returns true, or false when it didn't (the seat
+  // is let go again). waitMs: how long to wait for a seat being let go (a reload
+  // of this tab, Stand Up just before Play again).
+  const takeSeat = (sit, { waitMs = 1000 } = {}) => {
+    if (claimingRef.current) return;
+    claimingRef.current = true;
+    claimSeat({ waitMs, lost: () => seatLostRef.current() }).then((ok) => {
+      claimingRef.current = false;
+      if (!ok) {
+        // A table noted in this tab is an older copy of the one open there
+        // (a duplicated tab): it never comes back.
+        clearBotsResume();
+        setSeatNote('elsewhere');
+        // (Play again from a finished Sit & Go's result: that screen shows it.)
+        if (phaseRef.current !== 'setup') { exitSng(); returnToSetup(); }
+        return;
+      }
+      setSeatNote(null);
+      let seated = false;
+      try { seated = sit() === true; } finally {
+        if (seated) writeSeatShare(tableShareRef.current);
+        else { tableShareRef.current = 0; releaseSeat(); }
+      }
+    });
+  };
+  // Play here instead: take the seat over (the other tab stands up and banks
+  // its stack), then start at the setup screen with the bank as it is now.
+  const playHereInstead = () => {
+    if (claimingRef.current) return;
+    claimingRef.current = true;
+    claimSeat({ steal: true }).then(() => {
+      claimingRef.current = false;
+      releaseSeat();
+      clearBotsResume();
+      setSeatNote(null);
+      const total = loadBotChips().player;
+      setPlayerChips(total);
+      chooseLevel(playableLevelId(levelRef.current.id, total), total);
+    });
+  };
+  useEffect(() => () => releaseSeat(), []);
 
   // The item shop may spend only the reserve while you sit at a table: the
   // stack is in play (platform/tableChips.js). At the setup screen it's all yours,
@@ -447,7 +533,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // after a reload or a leave the reserve isn't counted there).
   useEffect(() => {
     setReserveReader(() => (phaseRef.current === 'setup' || (phaseRef.current === 'gameover' && sngRef.current?.finish)
-      ? null : reserveChipsRef.current));
+      ? null : reserveNow()));
     return () => setReserveReader(null);
   }, []);
 
@@ -480,10 +566,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // summary counts the new chips as brought in, so its net stays right.
   const buyBackIn = (amount) => {
     if (phaseRef.current !== 'busted' || sngRef.current) return;
-    const range = buyBackRange(reserveChipsRef.current, bigBlind, TABLE_MAX, amount);
+    const range = buyBackRange(reserveNow(), bigBlind, TABLE_MAX, amount);
     if (!range.canBuy) return;
     const n = range.start;
-    reserveChipsRef.current -= n;
+    // The chips move from the reserve to the table: the bank stays as it is.
+    tableShareRef.current += n;
+    writeSeatShare(tableShareRef.current);
     const sess = sessionRef.current;
     if (sess) { sess.startStack += n; sess.buyBacks = (sess.buyBacks || 0) + 1; }
     dealHand(bots.filter(b => b.chips > 0), n);
@@ -687,6 +775,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   const continueWatching = (streetIdx, potNow, curBots, playerBetNow, chipsNow, currentFullBoard) => {
     const gen    = handGenRef.current;
+    // The round is over: a bot's bet nobody matched (over a short all-in call)
+    // goes back to it, as when you're still in, so the pot the bots see on the
+    // next street and the one saved with the hand aren't too big. (A no-op on a
+    // play-out a reload brings back after this ran.)
+    const back = refundBotUncalled(playerBetNow, curBots);
+    curBots = back.bots;
+    potNow -= back.refunded;
     const active = curBots.filter(b => !b.folded);
     if (active.length <= 1 || streetIdx === STREETS.length - 1) {
       doEndHand(true, potNow, chipsNow, curBots, currentFullBoard, playerHoleCardsRef.current, playerBetNow, STREETS[streetIdx]);
@@ -792,6 +887,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         startingStacks: { player: currentPlayerChips, bots: freshBots.map(b => ({ id: b.id, name: b.name, chips: b.handStartChips, position: b.position })) },
         playerHoleCards: pCards,
       });
+      // A Sit & Go hand is played for tournament chips (the profile's biggest
+      // win and chip totals leave it out: engine/playerStats.js).
+      handRecordRef.current.mode = sngRef.current ? 'sng' : 'cash';
       if (playerBlind > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'blind', amount: playerBlind, street: 'preflop' });
       freshBots.forEach(b => {
         if ((b.streetBet || 0) > 0) recordAction(handRecordRef.current, { actor: String(b.id), action: 'blind', amount: b.streetBet, street: 'preflop' });
@@ -1018,7 +1116,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       endingChipsRef.current = null;
       pendingSngSettleRef.current = null;
       if (sngRef.current) settleSngHand(newPlayerChips, startChips, updatedBots);
-      else saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
+      else commitShare(newPlayerChips);
       setPlayerChips(newPlayerChips);
       setBots(updatedBots);
       setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
@@ -1078,7 +1176,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         board, playerHoleCards: pCards, record: rec,
       }));
       writeNote({ kind: 'hand', bots: packBots(updatedBots), heroChips: newPlayerChips });
-      if (!sngRef.current) saveBotChips(reserveChipsRef.current + newPlayerChips, 'table');
+      if (!sngRef.current) commitShare(newPlayerChips);
     }
 
     const _commitMs = testOverrides().commitResultDelay;
@@ -1145,23 +1243,27 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (next.finish) payOutSng(next);
   };
 
+  // The tournament is over for you: the prize goes to the bank and the seat is
+  // free (nothing at this table counts in the bank any more).
   const payOutSng = (t) => {
-    const bank = reserveChipsRef.current + t.finish.prize;
-    reserveChipsRef.current = bank;
-    saveBotChips(bank, 'table');
+    addBotChips(t.finish.prize, 'table');
+    releaseSeat();
     try { recordSngResult({ levelId: t.levelId, players: t.players, place: t.finish.place, entry: t.entry, prize: t.finish.prize }); } catch {}
     setSngResults(loadSngResults());
   };
 
   // Pay the entry from the bank and deal the first hand: everyone on the same
-  // tournament stack at the first blind level.
-  const startSng = () => {
+  // tournament stack at the first blind level. again: Play again from a
+  // finished one's result (it is cleared once the seat is this tab's, so the
+  // setup screen doesn't flash up in between).
+  const startSng = (again = false) => takeSeat(() => {
+    if (again === true) { returnToSetup({ keepSeat: true }); exitSng(); }
     const bank = loadBotChips().player;
     const entry = sngEntry(level.id);
-    if (bank < entry) return;
+    if (bank < entry) { setPlayerChips(bank); return false; }
     const t = createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 });
-    reserveChipsRef.current = bank - entry;
-    saveBotChips(bank - entry, 'table');
+    tableShareRef.current = 0; // tournament chips: none of the bank is at the table
+    addBotChips(-entry, 'table');
     handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
     sngRef.current = t;
     setSng(t);
@@ -1173,7 +1275,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     readsRef.current = createReads();
     setBots(initialBots);
     dealHand(initialBots, stack, blindsAt(0, t.speedId));
-  };
+    return true;
+  });
 
   const exitSng = () => {
     sngRef.current = null;
@@ -1203,7 +1306,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const n = {
       mode: t ? 'sng' : 'cash',
       levelId: levelRef.current.id,
-      reserve: reserveChipsRef.current,
+      reserve: reserveNow(),
       sng: t,
       seats: lastSeatsRef.current,
       dealerIdx: dealerIdxRef.current,
@@ -1223,7 +1326,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // bring back a finished tournament, and a reload then showed the setup screen.
   const makeOverNote = () => {
     const t = sngRef.current;
-    return { sng: t?.finish ? t : null, playerChips: playerChipsRef.current, reserve: t ? null : reserveChipsRef.current };
+    return { sng: t?.finish ? t : null, playerChips: playerChipsRef.current, reserve: t ? null : reserveNow() };
   };
   const prevPhaseRef = useRef(phase);
   useEffect(() => {
@@ -1244,11 +1347,15 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       if (L.id === o.sng.levelId) setLevelId(L.id); // Play again offers the same level
       sngRef.current = o.sng; setSng(o.sng); setPhase('gameover');
     } else if (Number.isFinite(o.playerChips)) {
-      const bank = loadBotChips().player;
-      const stack = Math.max(0, Math.min(Math.floor(o.playerChips), bank));
-      reserveChipsRef.current = overNoteReserve(o, bank, stack);
-      setPlayerChips(stack);
-      setPhase('gameover');
+      // A cleared cash table still counts its stack in the bank: it holds the seat.
+      takeSeat(() => {
+        const bank = loadBotChips().player;
+        const stack = Math.max(0, Math.min(Math.floor(o.playerChips), bank));
+        tableShareRef.current = bank - overNoteReserve(o, bank, stack);
+        setPlayerChips(stack);
+        setPhase('gameover');
+        return true;
+      }, { waitMs: 2000 });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1277,17 +1384,24 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   useEffect(() => {
     // Just after mounting: React's development double mount runs this twice in a
     // row, and only one table may be dealt.
-    const timer = setTimeout(() => resumeTable(resumeNote), 0);
+    const r = resumeNote;
+    const timer = setTimeout(() => {
+      // Only a table that can come back takes the seat (resumeTable checks the rest).
+      if (r && typeof r === 'object' && Array.isArray(r.bots) && r.bots.length && !(r.mode === 'sng' && r.sng?.finish)) {
+        takeSeat(() => resumeTable(r), { waitMs: 2000 });
+      }
+    }, 0);
     return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Returns true when the table is back (it holds the seat), false otherwise.
   const resumeTable = (r) => {
-    if (!r || typeof r !== 'object') return;
+    if (!r || typeof r !== 'object') return false;
     const L = levelById(r.levelId);
-    if (L.id !== r.levelId) return;
+    if (L.id !== r.levelId) return false;
     const kind = r.kind === 'hand' ? 'hand' : 'between';
     let savedBots = r.bots;
-    if (!Array.isArray(savedBots) || !savedBots.length) return;
+    if (!Array.isArray(savedBots) || !savedBots.length) return false;
     const seat = (b) => {
       const base = makeBot(Number(b.id) || 0, L.id);
       const ok = b && typeof b === 'object';
@@ -1301,8 +1415,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       };
     };
     const sng = r.mode === 'sng' ? r.sng : null;
-    if (r.mode === 'sng' && (!sng || typeof sng !== 'object' || sng.finish || !Number.isFinite(sng.handsPlayed))) return;
-    let bank = loadBotChips().player;
+    if (r.mode === 'sng' && (!sng || typeof sng !== 'object' || sng.finish || !Number.isFinite(sng.handsPlayed))) return false;
+    const bank = loadBotChips().player;
     const reserve = sng ? bank : Math.max(0, Math.min(bank, Math.floor(Number(r.reserve)) || 0));
 
     // The table itself: level, button, what the bots have learned, the tournament.
@@ -1311,7 +1425,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     dealerIdxRef.current = Number(r.dealerIdx) || 0;
     handNumRef.current = Number(r.handNum) || 0;
     readsRef.current = r.reads && typeof r.reads === 'object' && r.reads.players ? r.reads : createReads();
-    reserveChipsRef.current = reserve;
+    // Between hands your stack is what the bank holds beyond the reserve left behind.
+    tableShareRef.current = bank - reserve;
     setTableMode(sng ? 'sng' : 'cash');
     setLastSession(null);
     if (sng) { sngRef.current = sng; setSng(sng); sessionRef.current = null; }
@@ -1329,10 +1444,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       if (h && (sng || bank >= behind)) {
         // Your stack is the hand's (the chips you still have behind); the rest of
         // the bank is the reserve.
-        if (!sng) reserveChipsRef.current = bank - behind;
+        if (!sng) tableShareRef.current = behind;
         startSession(h.ended ? h.ended.startChips : h.handStartChips);
         restoreHand(h, L.id);
-        return;
+        return true;
       }
       // No usable hand note: the next hand is dealt. The bots get back what they
       // had at the deal; your chips in that pot stay there (a fold).
@@ -1351,10 +1466,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         });
         sngRef.current = t;
         setSng(t);
-        if (t.finish) { payOutSng(t); setPhase('gameover'); return; }
-      } else if (bank !== reserve + hero) {
-        bank = reserve + hero;
-        saveBotChips(bank, 'table');
+        if (t.finish) { payOutSng(t); setPhase('gameover'); return false; }
+      } else if (tableShareRef.current !== hero) {
+        commitShare(hero); // the bank now holds reserve + the hand's result
       }
     }
     const showResult = (stack) => {
@@ -1376,7 +1490,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       return true;
     };
     if (t) {
-      if (hero > 0 && showResult(hero)) return;
+      if (hero > 0 && showResult(hero)) return true;
       if (hero <= 0) {
         // All your chips were in the hand you left: you're out, in the worst place open.
         const done = leaveSitAndGo(t);
@@ -1384,19 +1498,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         payOutSng(done);
         setSng(done);
         setPhase('gameover');
-        return;
+        return false; // paid out: the seat is free
       }
       tableBots = tableBots.filter(b => b.chips > 0);
-      if (!tableBots.length) return;
+      if (!tableBots.length) return false;
       setBots(tableBots);
       dealHand(tableBots, hero, blindsAt(t.handsPlayed, t.speedId));
-      return;
+      return true;
     }
-    // Cash table: your stack is what the bank holds beyond the reserve left behind.
-    const stack = bank - reserve;
-    if (showResult(Math.max(0, stack))) return;
+    // Cash table: your stack is the table's share of the bank.
+    const stack = tableShareRef.current;
+    if (showResult(Math.max(0, stack))) return true;
     tableBots = tableBots.filter(b => b.chips > 0); // busted bots leave, as between hands
-    if (!tableBots.length) return;
+    if (!tableBots.length) return false;
     if (stack <= 0 && hero <= 0) {
       // You had busted: back at the table with the buy-back offer open.
       startSession(0);
@@ -1404,12 +1518,13 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setPlayerChips(0);
       setPlayerHoleCards([]); setFullBoard([]); setPot(0); setStreetPot(0); setTableBet(0); setPlayerStreetBet(0);
       setPhase('busted');
-      return;
+      return true;
     }
-    if (stack < L.bb) return; // nothing left to play with: the setup screen
+    if (stack < L.bb) return false; // nothing left to play with: the setup screen
     startSession(stack);
     setBots(tableBots);
     dealHand(tableBots, stack, { sb: L.sb, bb: L.bb });
+    return true;
   };
 
   // Put the hand from a hand note back on the table (checkHandNote has checked it).
@@ -1434,7 +1549,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       handRecordRef.current = null;
       writeHandNote(null);
       if (sngRef.current) settleSngHand(e.heroChips, e.startChips, e.bots);
-      else saveBotChips(reserveChipsRef.current + e.heroChips, 'table');
+      else commitShare(e.heroChips);
       if (e.record) { try { saveHandToHistory(e.record); recordPlayerHand('bots', botsHandSummary(e.record)); } catch {} }
       setBots(e.bots.map(b => ({ ...b, streetBet: 0 })));
       setPlayerChips(e.heroChips);
@@ -1496,7 +1611,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   // ── Navigation helpers ────────────────────────────────────────────────────────
 
-  const returnToSetup = () => {
+  // keepSeat: straight on to another table (Play again), so the seat isn't let go.
+  const returnToSetup = ({ keepSeat = false } = {}) => {
     const total = loadBotChips().player;
     setFullSetup(!quickSeatFirst());
     setPlayerChips(total);
@@ -1520,7 +1636,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     setPreAction(null);
     setPreActionCallCost(0);
     setPreActionTableBet(0);
-    reserveChipsRef.current = 0;
+    // Off the table: the stack is all bank again, and the seat is free.
+    tableShareRef.current   = 0;
+    if (keepSeat !== true) releaseSeat();
     dealerIdxRef.current    = 0;
     lastSeatsRef.current    = null;
     handGenRef.current += 1;
@@ -1594,13 +1712,40 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     // Leaving while a finished hand's pot is still moving: bank what the hand paid out.
     const tableChips = handEnding && endingChipsRef.current != null ? endingChipsRef.current : playerChips;
     endingChipsRef.current = null;
-    saveBotChips(reserveChipsRef.current + tableChips, 'table');
+    commitShare(tableChips);
     const sess = sessionRef.current;
     if (sess && sess.hands > 0) {
       setLastSession({ ...sess, net: tableChips - sess.startStack, bots: bots.length });
     }
     sessionRef.current = null;
     returnToSetup();
+  };
+
+  // Another tab took this table over (Play here instead): stand up here as Stand
+  // Up does, without asking (the stack goes to the bank; a Sit & Go finishes in
+  // the worst place still open), and say where the table went.
+  seatLostRef.current = () => {
+    setConfirmLeave(false);
+    setSeatNote('moved');
+    if (phaseRef.current === 'setup') return;
+    const wasSng = !!sngRef.current;
+    handleLeave();
+    if (wasSng) { exitSng(); setPhase('setup'); }
+  };
+  // A cloud save loaded in another tab replaced the bank this table was seated
+  // from: close it without writing anything to the new bank.
+  dropTableRef.current = () => {
+    setConfirmLeave(false);
+    tableShareRef.current = 0;
+    sessionRef.current = null;
+    handRecordRef.current = null;
+    pendingSaveRef.current = null;
+    pendingSngSettleRef.current = null;
+    endingChipsRef.current = null;
+    clearBotsResume();
+    exitSng();
+    returnToSetup();
+    setSeatNote('replaced');
   };
 
   // ── Action handlers ───────────────────────────────────────────────────────────
@@ -1877,7 +2022,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     if (!import.meta.env.DEV) return;
     const snap = {
       phase, playerChips, pot, streetPot, tableBet, playerStreetBet,
-      reserve: reserveChipsRef.current,
+      reserve: reserveNow(),
       toCall: callCost(tableBet, playerStreetBet, playerChips).toCall,
       owedToCall: Math.max(0, tableBet - playerStreetBet),
       revealed, result, botActing, preAction,
@@ -1912,9 +2057,51 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
 
   const pickMode = (m) => { setTableMode(m); savePref('poker-trainer-botMode', m); };
 
+  // Your Bots table is open in another tab of this browser (one per browser).
+  if (phase === 'setup' && seatNote === 'elsewhere') {
+    return (
+      <div data-testid="seat-elsewhere" className="text-center space-y-5 py-10 desk-narrow">
+        <div className="text-4xl" aria-hidden="true">🪑</div>
+        <div>
+          <h2 className="text-xl font-bold text-white">This table is open in another tab</h2>
+          <p className="text-sm text-gray-400 mt-2">
+            You can sit at one Bots table at a time in this browser, so your chips only count once.
+            Play there, or close the table there and play here.
+          </p>
+        </div>
+        <button
+          data-testid="seat-play-here"
+          onClick={playHereInstead}
+          className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest transition-all duration-150 active:scale-95"
+          style={{ background: '#e03030', borderRadius: 8, boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' }}
+        >
+          Play here instead
+        </button>
+      </div>
+    );
+  }
+
+  // Why this tab is back at the setup screen, when it wasn't you.
+  const seatBanner = (seatNote === 'moved' || seatNote === 'replaced') && (
+    <div data-testid="seat-note" role="status" className="rounded-2xl border px-4 py-3 flex items-start justify-between gap-2"
+      style={{ background: '#121215', borderColor: 'rgba(240,165,0,0.3)' }}>
+      <p className="text-sm text-gray-300">
+        {seatNote === 'moved'
+          ? 'You sat down in another tab, so you stood up here. Your chips from this table are in your bank.'
+          : 'Your cloud save replaced the chips on this device, so your table here closed.'}
+      </p>
+      <button
+        onClick={() => setSeatNote(null)}
+        aria-label="Dismiss"
+        className="w-11 h-11 -mr-2 -my-2 shrink-0 flex items-center justify-center rounded-full text-gray-400 hover:text-white hover:bg-white/10"
+      >✕</button>
+    </div>
+  );
+
   if (phase === 'setup' && tableMode === 'sng') {
     return (
       <div className="space-y-4 py-4 has-start-bar">
+        {seatBanner}
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
 
@@ -1942,22 +2129,28 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const reserve      = savedChips - clampedBuyIn;
     const canPlay      = savedChips >= TABLE_MIN;
     // Sit down at the table chosen above (Start Playing, or Play now).
-    const startCash = () => {
-              const amount = Math.max(TABLE_MIN, Math.min(buyIn, Math.min(savedChips, TABLE_MAX)));
-              reserveChipsRef.current = savedChips - amount;
-              handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
-              sessionRef.current = { startStack: amount, buyIn: amount, hands: 0, biggestWin: 0, mistakes: 0 };
-              setLastSession(null);
-              const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));
-              readsRef.current = createReads(); // a new table hasn't seen anyone play yet
-              setBots(initialBots);
-              dealHand(initialBots, amount);
+    // The buy-in comes from the bank as saved now (another tab may have spent
+    // some of it since this screen drew); the bank itself doesn't change.
+    const startCash = () => takeSeat(() => {
+      const bank = loadBotChips().player;
+      if (bank < TABLE_MIN) { setPlayerChips(bank); return false; }
+      const amount = Math.max(TABLE_MIN, Math.min(buyIn, bank, TABLE_MAX));
+      tableShareRef.current = amount;
+      handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
+      sessionRef.current = { startStack: amount, buyIn: amount, hands: 0, biggestWin: 0, mistakes: 0 };
+      setLastSession(null);
+      const initialBots = Array.from({ length: botCount }, (_, i) => makeBot(i, level.id));
+      readsRef.current = createReads(); // a new table hasn't seen anyone play yet
+      setBots(initialBots);
+      dealHand(initialBots, amount);
       savePref('poker-trainer-botsPlayed', '1');
-    };
+      return true;
+    });
     const quickSeat = !fullSetup && canPlay;
 
     return (
       <div className="space-y-6 py-4 has-start-bar">
+        {seatBanner}
         {lastSession && (
           <div
             data-testid="session-summary"
@@ -2243,7 +2436,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <SitAndGoResult
         sng={sng}
         canPlayAgain={loadBotChips().player >= sng.entry && level.id === sng.levelId}
-        onAgain={() => { returnToSetup(); exitSng(); startSng(); }}
+        onAgain={() => startSng(true)}
         onDone={() => { exitSng(); returnToSetup(); }}
       />
     );
@@ -2306,8 +2499,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 7, height: 7, background: level.chip.rim, boxShadow: `0 0 0 1px ${level.chip.ins}` }} />
             {sng ? (
               // Sit & Go: this level's blinds and how many hands until they go up.
-              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level}`}>
-                Blinds {smallBlind.toLocaleString()}/{bigBlind.toLocaleString()} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
+              // Short numbers ("1.5K/3K") so the row still fits a 360px phone at
+              // the late levels; the title has them in full.
+              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level} · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>
+                Blinds {shortChips(smallBlind)}/{shortChips(bigBlind)} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
               </span>
             ) : (
               <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>
@@ -2607,7 +2802,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
       {phase === 'busted' && !sng && (
         <BuyBackDialog
-          reserve={reserveChipsRef.current}
+          reserve={reserveNow()}
           bigBlind={bigBlind}
           tableMax={TABLE_MAX}
           want={sessionRef.current?.buyIn ?? TABLE_MIN}

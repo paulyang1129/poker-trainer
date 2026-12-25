@@ -1,6 +1,10 @@
 // The Trainer's daily goal: today's spots against the goal, and the streak of
 // days you reached it (engine/dailyPractice.js). Sits at the top of the start
 // screen so the set you're in the middle of is the first thing you see.
+// The count beside "spots": "4 of 10" on the way, "10 of 10" at the goal, and
+// past it just today's total ("20"), never "20 of 10".
+export const dailyCount = ({ today, goal }) => (today > goal ? `${today}` : `${today} of ${goal}`);
+
 export default function DailyGoal({ status }) {
   const { today, goal, met, left, streak, inSet } = status;
   const shown = met ? (inSet || goal) : today;
@@ -8,7 +12,7 @@ export default function DailyGoal({ status }) {
   const line = !today
     ? `Play ${goal} spots today to reach your goal.`
     : met
-      ? (inSet ? `Goal reached. ${goal - inSet} more finish your next set.` : `Goal reached: ${today} spots today.`)
+      ? (inSet ? `Goal reached. ${goal - inSet} more ${goal - inSet === 1 ? 'finishes' : 'finish'} your next set.` : `Goal reached: ${today} spots today.`)
       : `${left} more ${left === 1 ? 'spot' : 'spots'} to reach today's goal.`;
   return (
     <section data-testid="daily-goal" className="rounded-2xl border p-3 text-left space-y-2"
@@ -20,7 +24,7 @@ export default function DailyGoal({ status }) {
         </p>
       </div>
       <div className="flex items-baseline gap-2">
-        <span data-testid="daily-count" className="text-lg font-extrabold text-white tabular-nums">{met && inSet ? today : `${today} of ${goal}`}</span>
+        <span data-testid="daily-count" className="text-lg font-extrabold text-white tabular-nums">{dailyCount(status)}</span>
         <span className="text-xs text-gray-400">spots</span>
       </div>
       <div className="h-1.5 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">

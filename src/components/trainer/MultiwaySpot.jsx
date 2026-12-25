@@ -18,7 +18,7 @@ import { applyAction, dealRunout, totalChips } from '../../engine/friendTable.js
 import { friendBotAction } from '../../engine/botBrain/friendBots.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import {
-  heroView, heroLegal, decisionPoint, gradeMultiwayDecision, posName,
+  heroView, heroLegal, decisionPoint, gradeMultiwayDecision, posName, heroActsLast, reseatAdvice,
 } from '../../engine/multiwaySpots.js';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { BIG_BLIND, fmt } from '../../engine/constants';
@@ -136,15 +136,14 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
     if (decisionsRef.current.length === 0) {
       result = gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo);
     } else {
-      // Later decisions: the usual grading, in position when you act last.
-      // After the flop the small blind (seat 1) acts first and the button (seat 0) last.
-      const n = t.seats.length;
-      const order = s => (s - 1 + n) % n;
-      const live = Object.keys(t.hand.players).map(Number).filter(s => !t.hand.players[s].folded);
-      const inPos = live.every(s => order(s) <= order(heroSeat));
-      result = evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
+      // Later decisions: the usual grading, in position when you act last after
+      // the flop. The grading only knows the heads-up seats (the button in
+      // position, the big blind out of it), so its words are fitted to your
+      // real seat (reseatAdvice): the cutoff isn't told "from the big blind".
+      const inPos = heroActsLast(t, heroSeat);
+      result = reseatAdvice(evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
         pot: point.winPot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
-      });
+      }), deal.seats[heroSeat].pos, inPos);
     }
     decisionsRef.current = [...decisionsRef.current, {
       street: t.hand.street, action: graded, board, holeCards: [...p.hole], position: deal.seats[heroSeat].pos,
@@ -170,7 +169,9 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
 
   // The banner's title already names the street, so nothing else goes above the
   // table: on a phone every line there is a line the table and buttons lose.
-  const top = banner;
+  // The Trainer passes it as a function of the street on the table and whether
+  // you've acted yet, so its street label follows the hand.
+  const top = typeof banner === 'function' ? banner(h.street, decisionsRef.current.length > 0) : banner;
 
   const bar = (
     <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">

@@ -554,6 +554,18 @@ const playersFit = (s, players) => !PLAYER_FILTERS.find(f => f.id === players)?.
 // Saved Trainer prefs can hold a group or stack filter id from an older version:
 // an id that isn't known means the default ('mix', 'any').
 export const knownGroup = g => (SITUATION_GROUPS.some(x => x.id === g) ? g : 'mix');
+
+// The street a practice spot's banner names while it's played: the street on the
+// table (`street`), and the spot's own street when the hand has moved past it
+// (null while still on it), so a preflop spot on the turn reads "Turn" with
+// "Spot: Preflop" beside it, not "Preflop". A street that isn't one (between
+// hands) names the spot's street.
+export function bannerStreets(sit, street) {
+  const label = id => SITUATION_GROUPS.find(g => g.id === id && g.id !== 'mix')?.label ?? null;
+  const spot = label(sit?.street) ?? label(sit?.group);
+  const now = label(street) ?? spot;
+  return { now, spot: now !== spot ? spot : null };
+}
 export const knownStack = st => (STACK_FILTERS.some(x => x.id === st) ? st : 'any');
 
 const depthFits = (d, stack) => !STACK_FILTERS.find(f => f.id === stack)?.test || STACK_FILTERS.find(f => f.id === stack).test(d.effBB);
@@ -591,6 +603,13 @@ export function situationsInGroup(group, stack = 'any', players = 'any', kind = 
   const g = knownGroup(group);
   const inGroup = (g !== 'mix' ? SITUATIONS.filter(s => s.group === g) : SITUATIONS).filter(s => playersFit(s, players) && posFits(s, pos));
   return inGroup.filter(s => s.depths.some(d => depthFits(d, stack) && kindFits(d, kind)));
+}
+
+// The stack depths (effective, in big blinds, smallest first) a template deals
+// at under the filters: the ones that fit both the stack and what you face, as
+// the deal and handsIn count them.
+export function depthsShown(sit, stack = 'any', kind = 'any') {
+  return [...new Set((sit.depths ?? []).filter(d => depthFits(d, stack) && kindFits(d, kind)).map(d => d.effBB))].sort((x, y) => x - y);
 }
 
 // How many hands the templates hold at the depths that fit the filters.
@@ -860,7 +879,9 @@ export function buildState(sit) {
   if (street !== sit.street) { onStreet.hero = 0; onStreet.opp = 0; lastOpp = null; }
 
   const oppAction = !lastOpp ? null
-    : lastOpp.act === 'bet' || lastOpp.act === 'raise' ? { action: 'bet', amount: lastOpp.to }
+    // raise: the badge reads "Raise to" (a raise, or any preflop bet: an open
+    // raises the big blind); the action stays 'bet' for everything that reads it.
+    : lastOpp.act === 'bet' || lastOpp.act === 'raise' ? { action: 'bet', amount: lastOpp.to, raise: lastOpp.act === 'raise' || sit.street === 'preflop' }
     : { action: lastOpp.act, amount: lastOpp.to };
   // The big blind acts first after the flop: nothing has happened yet on this street.
   const heroActsFirst = !heroBTN && sit.street !== 'preflop' && !log.some(e => e.street === sit.street);

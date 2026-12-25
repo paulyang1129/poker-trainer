@@ -12,7 +12,8 @@ import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
-import { loadBotChips, saveBotChips, loadPref, savePref, loadTabPref, saveTabPref, loadResume, saveResume, loadShopClaims, saveShopClaims, loadItems, saveItems } from './platform/storage';
+import { loadBotChips, saveBotChips, loadPref, savePref, loadTabPref, saveTabPref, loadResume, saveResume, loadShopClaims, saveShopClaims, loadItems, saveItems, BOT_CHIPS_KEY, ITEMS_KEY, SHOP_CLAIMS_KEY } from './platform/storage';
+import { clearStaleSeat, SEAT_KEY } from './platform/botsSeat';
 import { resumeOn } from './ui/automation';
 import { RANKS, SUITS } from './engine/handEvaluator';
 import { claimPackage, settleClaims, CHIP_PACKAGES, nextClaimAt } from './engine/chipShop';
@@ -245,6 +246,26 @@ export default function App() {
     const handler = (e) => setHeaderChips(e.detail?.player ?? loadBotChips().player);
     window.addEventListener('poker-chips-changed', handler);
     return () => window.removeEventListener('poker-chips-changed', handler);
+  }, []);
+
+  // Another tab of this browser changed the bank, the items or the free-chip
+  // claims (it played a hand, bought something): the header, your look and the
+  // shop show the saved values, not the ones this tab read when it opened.
+  // A Bots table open there changes what the shop here may spend (seatTick).
+  const [, setSeatTick] = useState(0);
+  useEffect(() => {
+    clearStaleSeat();
+    const onStorage = (e) => {
+      const any = e.key === null;
+      if (any || e.key === BOT_CHIPS_KEY) setHeaderChips(loadBotChips().player);
+      if (any || e.key === ITEMS_KEY) setItems(loadItems());
+      if (any || e.key === SHOP_CLAIMS_KEY) setShopClaims(settleClaims(loadShopClaims(), Date.now()));
+      if (any || e.key === SEAT_KEY) setSeatTick(t => t + 1);
+    };
+    const onFront = () => { if (document.visibilityState === 'visible') clearStaleSeat().then(() => setSeatTick(t => t + 1)); };
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onFront);
+    return () => { window.removeEventListener('storage', onStorage); document.removeEventListener('visibilitychange', onFront); };
   }, []);
 
   useEffect(() => {

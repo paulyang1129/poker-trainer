@@ -256,8 +256,10 @@ function whyOf(t, d, rp, s) {
   }
   const unopened = pre && !rp.moves.some(m => m.act === 'raise' || m.act === 'allin');
   if (rp.toCall > 0 && t.n === 2 && !unopened) {
+    // "to win" the pot the story names ("X BB to call into a pot of Y BB"), as
+    // the multiway price reads, so the two lines give the same pot.
     const need = Math.round((rp.toCall / (rp.pot + rp.toCall)) * 100);
-    out.push(`Calling ${n1(rp.toCall)} BB into ${n1(rp.pot + rp.toCall)} BB needs ${need}%${pre && s.eq != null ? `, and you have about ${pct(s.eq)}` : ''}.`);
+    out.push(`Calling ${n1(rp.toCall)} BB to win ${n1(rp.pot)} BB needs ${need}%${pre && s.eq != null ? `, and you have about ${pct(s.eq)}` : ''}.`);
   } else if (pre && s.eq != null && rp.toCall > 0) out.push(`You have about ${pct(s.eq)} against those hands.`);
   if (pre && d.mix) {
     const [r, c, f] = d.mix;
