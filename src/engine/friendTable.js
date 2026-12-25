@@ -50,7 +50,7 @@
  *     street (null before they act): decides whether they may raise again.
  */
 
-import { buildSidePots, findPotWinners } from './sidePots.js';
+import { buildSidePots, findPotWinners, splitPot } from './sidePots.js';
 import { evaluateBestHand, RANKS, SUITS } from './handEvaluator.js';
 import { cleanLook, sameLook } from './cosmetics.js';
 
@@ -101,6 +101,21 @@ export function createFriendTable({ bigBlind = 100, smallBlind, startingStack = 
 // State is plain data (it also travels as JSON), so a JSON round trip is a deep copy.
 const clone = (s) => JSON.parse(JSON.stringify(s));
 
+// A map keyed by player id (banked, banned, pendingChips, pendingMoves), read
+// for that id's own entry only: an id like "__proto__" or "constructor" must
+// never read what every object inherits.
+const own = (map, id) => (map && id != null && Object.hasOwn(map, id) ? map[id] : undefined);
+
+/**
+ * Which turn a move is for: the hand, street, seat to act and how many actions
+ * the hand has had. The browser sends it with each move (from its view) and the
+ * server refuses a move whose turn has moved on (friendServer.js), so a late
+ * Call can't land on a bet it was never meant for.
+ */
+export function actTurnKey(hand) {
+  return hand ? `${hand.num}:${hand.street}:${hand.toAct}:${(hand.log || []).length}` : '';
+}
+
 export function seatOf(state, playerId) {
   return state.seats.findIndex(s => s && s.playerId === playerId);
 }
@@ -143,7 +158,7 @@ export function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn })
   if (savedSeat(state, seatIdx)) throw new TableError('That seat is saved for someone moving there after this hand.');
   if (isBanned(state, playerId)) throw new TableError(REMOVED_MSG);
   if (seatOf(state, playerId) >= 0) throw new TableError('You already have a seat.');
-  const banked = state.banked?.[playerId];
+  const banked = own(state.banked, playerId);
   const chips = banked ?? checkBuyIn(state, buyIn);
   const next = clone(state);
   // Back at the table: the chips they left with, else what they bought in for.
@@ -174,7 +189,7 @@ export function setLook(state, playerId, look) {
 function freeSeat(state, seatIdx) {
   const s = state.seats[seatIdx];
   if (s && !s.bot) state.banked = { ...(state.banked || {}), [s.playerId]: s.chips };
-  if (s && state.pendingMoves?.[s.playerId] != null) {
+  if (s && own(state.pendingMoves, s.playerId) != null) {
     state.pendingMoves = { ...state.pendingMoves };
     delete state.pendingMoves[s.playerId];
   }
@@ -294,7 +309,7 @@ export function rebuy(state, playerId, amount) {
 // message with the same name is ignored.
 
 export const REMOVED_MSG = 'The host removed you from this table.';
-export const isBanned = (state, playerId) => !!state.banned?.[playerId];
+export const isBanned = (state, playerId) => !!own(state.banned, playerId);
 
 // Still in the hand being played (a folded player's stack is out of play already).
 const inLiveHand = (state, seat) => handInProgress(state) && !!state.hand.players[seat] && !state.hand.players[seat].folded;
@@ -324,7 +339,7 @@ export function adjustChips(state, seatIdx, delta) {
   const next = clone(state);
   if (inLiveHand(state, seatIdx)) {
     const pending = { ...(next.pendingChips || {}) };
-    const total = (pending[s.playerId] || 0) + d;
+    const total = (own(pending, s.playerId) || 0) + d;
     if (total) pending[s.playerId] = total; else delete pending[s.playerId];
     next.pendingChips = pending;
     next.lastAdjust = { seq: (state.lastAdjust?.seq || 0) + 1, seat: seatIdx, amount: d, later: true };
@@ -352,7 +367,7 @@ export function setChips(state, seatIdx, chips) {
   if (inLiveHand(state, seatIdx)) {
     throw new TableError(`${s.name} is in this hand. Set their stack when it ends, or give or take chips now.`);
   }
-  const hadPending = !!state.pendingChips?.[s.playerId];
+  const hadPending = !!own(state.pendingChips, s.playerId);
   if (target === s.chips && !hadPending) throw new TableError(`${s.name} already has ${fmtChips(target)} chips.`);
   const next = clone(state);
   if (hadPending) delete next.pendingChips[s.playerId];
@@ -378,7 +393,7 @@ export function moveSeat(state, from, to) {
   if (!Number.isInteger(to) || to < 0 || to >= state.seats.length) throw new TableError('There is no such seat.');
   if (to === from) {
     // Moving back to where they sit calls off a move that was waiting.
-    if (state.pendingMoves?.[s.playerId] == null) throw new TableError(`${s.name} is already in that seat.`);
+    if (own(state.pendingMoves, s.playerId) == null) throw new TableError(`${s.name} is already in that seat.`);
     const next = clone(state);
     delete next.pendingMoves[s.playerId];
     next.lastMove = { seq: (state.lastMove?.seq || 0) + 1, from, to, name: s.name, later: false, stay: true };
@@ -803,12 +818,10 @@ function showdown(state) {
       won[only] = (won[only] || 0) + pot.amount;
       return;
     }
-    const winners = findPotWinners(pot.eligible, board)
-      // Odd chips go to the first winner clockwise from the button.
-      .sort((a, b) => ((a.id - h.dealer - 1 + n) % n) - ((b.id - h.dealer - 1 + n) % n));
-    const share = Math.floor(pot.amount / winners.length);
-    winners.forEach((w, k) => {
-      won[w.id] = (won[w.id] || 0) + share + (k === 0 ? pot.amount - share * winners.length : 0);
+    const winners = findPotWinners(pot.eligible, board);
+    // Odd chips one each, starting with the first winner clockwise from the button.
+    splitPot(pot.amount, winners, w => (w.id - h.dealer - 1 + n) % n).forEach((amt, k) => {
+      won[winners[k].id] = (won[winners[k].id] || 0) + amt;
     });
   });
   // Only a live player's chips that nobody else put in as much as are "returned"
@@ -839,6 +852,27 @@ function showdown(state) {
 // ── Handing the table to another player ──────────────────────────────────────
 
 /**
+ * The hand being played called off: every chip anyone put in goes back to them,
+ * as if it had never been dealt (a result that's already showing has been paid,
+ * so it just clears), and anyone who tapped Leave during it leaves now.
+ */
+export function callOffHand(state) {
+  const next = clone(state);
+  const h = next.hand;
+  if (h && !h.result) {
+    Object.entries(h.players).forEach(([k, q]) => {
+      const seat = next.seats[Number(k)];
+      if (seat && (q.playerId == null || seat.playerId === q.playerId)) seat.chips += q.invested;
+      else if (q.playerId) next.banked = { ...(next.banked || {}), [q.playerId]: (own(next.banked, q.playerId) || 0) + q.invested };
+    });
+    applyPendingChips(next);
+  }
+  next.hand = null;
+  next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
+  return next;
+}
+
+/**
  * The table as the next host would carry it on if the host's browser went away
  * now. The deck and everyone's cards live only in the host's browser, so a hand
  * that's being played can't move: it's called off and every chip anyone put in
@@ -849,19 +883,7 @@ function showdown(state) {
  * them by (friendSession.js hashes them, so the next host never learns them).
  */
 export function tableForHandoff(state, departingId, rename = (id) => id) {
-  const next = clone(state);
-  const h = next.hand;
-  if (h && !h.result) {
-    Object.entries(h.players).forEach(([k, q]) => {
-      const seat = next.seats[Number(k)];
-      if (seat && (q.playerId == null || seat.playerId === q.playerId)) seat.chips += q.invested;
-      else if (q.playerId) next.banked = { ...(next.banked || {}), [q.playerId]: (next.banked?.[q.playerId] || 0) + q.invested };
-    });
-    applyPendingChips(next);
-  }
-  next.hand = null;
-  // Anyone who tapped Leave during the hand leaves now, as at the next deal.
-  next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
+  const next = callOffHand(state);
   const me = seatOf(next, departingId);
   if (me >= 0) { next.seats[me].away = true; next.seats[me].sittingOut = true; }
   delete next.lastRebuy; delete next.lastAdjust; delete next.lastSettings; delete next.lastMove; delete next.pendingMoves;
@@ -939,9 +961,9 @@ export function viewFor(state, playerId) {
       // Which sit-down this is (host buttons name it, so they can't hit a newcomer).
       sid: s.sid ?? null,
       // A chip change from the host that lands when the hand ends.
-      pendingChips: state.pendingChips?.[s.playerId] || 0,
+      pendingChips: own(state.pendingChips, s.playerId) || 0,
       // The seat the host is moving them to when this hand ends, if any.
-      movingTo: state.pendingMoves?.[s.playerId] ?? null,
+      movingTo: own(state.pendingMoves, s.playerId) ?? null,
     }),
     dealer: state.dealer,
     handNum: state.handNum,
@@ -949,7 +971,7 @@ export function viewFor(state, playerId) {
     canStart: canStartHand(state),
     lastRebuy: state.lastRebuy || null,
     // Chips this viewer left the table with, if any: they come back on sitting down.
-    myBanked: playerId && state.banked && playerId in state.banked ? state.banked[playerId] : null,
+    myBanked: playerId ? own(state.banked, playerId) ?? null : null,
     lastAdjust: state.lastAdjust || null,
     lastSettings: state.lastSettings || null,
     lastMove: state.lastMove || null,

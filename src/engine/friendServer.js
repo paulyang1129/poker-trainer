@@ -20,9 +20,13 @@
  *   op 'hello'  (re)join: your view, the chat so far; puts you back in your seat if you have one
  *   op 'do'     a move or a host button: m is one of the messages listed below
  *   op 'tick'   nothing to say, but a clock may be due (a bot's move, a run-out street, a turn that ran out, the next deal)
- *   op 'away'   m.seats: seats the sender's browser hasn't seen online for a while (a closed tab); only people
- *               the server hasn't heard from lately are sat out
- *   op 'close'  the host ends the table for everyone
+ *               (every seated browser also sends one every few seconds while it's open: that's how the
+ *               server knows who is really there)
+ *   op 'away'   m.seats: seats the sender's browser hasn't seen online for a while (a closed tab); only from
+ *               someone seated, and only people the server hasn't heard from lately are sat out (a host who's
+ *               gone hands the table to the next person who is there)
+ *   op 'close'  the host ends the table for everyone (the record left is just { closed: true }, so a late
+ *               visitor hears "The host closed the table."); runs before any clock, so it always works
  * ctx: { now, rng, timing? } (timing: { turnMs, botDelay(), runoutMs, nextHandMs, awayMs } for tests)
  * reply: what goes back to the caller ({ t: 'state', view, meta, rev } | { t: 'error', msg } | { t: 'closed', msg })
  * pushes: [{ to: playerId, msg }] for everyone else who should hear about it
@@ -31,7 +35,9 @@
  * Moves (m.t): sit {seat, buyIn?} · look {look} · act {action} · leave · back · sitOut · rebuy {amount?} ·
  *   chat {text|quick}. Host only: addBot {seat} · removeBot {seat} · adjustChips {seat, delta} ·
  *   setChips {seat, chips} · move {seat, to} · hostSitOut {seat} · kick {seat} · mute {seat, on} ·
- *   settings {bigBlind?, startingStack?} · deal · pause.
+ *   settings {bigBlind?, startingStack?} · deal · pause · handoff (the host leaves; the next person clockwise
+ *   who's there becomes the host). act may carry turn (actTurnKey of the hand it was picked on): a move
+ *   whose turn has moved on is refused.
  *
  * The clocks are deadlines in the record (no timers: a server forgets between
  * requests). meta.dueMs says when the next one is due, and one player's browser
@@ -41,7 +47,7 @@
 import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
-  addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout,
+  addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout, callOffHand, actTurnKey,
   adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook,
   cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK,
 } from './friendTable.js';
@@ -62,6 +68,9 @@ export const RUNOUT_STREET_MS = 1_600;
 export const AWAY_MS = 20_000;
 // People the table still sends news to after their last request (lobby watchers who never sat).
 const LISTENER_MS = 6 * 60 * 60 * 1000;
+// At most this many people who aren't seated hear about each change (the most
+// recently seen): every change is one message to each listener.
+export const MAX_WATCHERS = 20;
 
 export const NO_TABLE_MSG = 'No open table has that code. Check the code with the host.';
 export const CLOSED_MSG = 'The host closed the table.';
@@ -83,12 +92,18 @@ export async function playerTopic(code, playerId) {
 export const tableTopic = (code) => `ptt-${code}`;
 
 const clean = (v, n, dflt) => String(v || dflt).slice(0, n);
+// The ids browsers make (p-<time>-<random hex>, or ?player=NAME's p-NAME): letters,
+// digits, - and _. Anything else is refused, and so is a name every object already
+// has ("constructor", "toString"…), so an id can never reach Object.prototype.
+const PLAYER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export function cleanPlayerId(raw) {
-  let id = String(raw || '').slice(0, 64);
+  let id = typeof raw === 'string' ? raw : '';
+  if (!PLAYER_ID_RE.test(id) || id in Object.prototype) return '';
   // Only the server makes bots: nobody can take a bot's id and play its hand.
   if (id.startsWith(BOT_ID_PREFIX)) id = `p-${id}`;
   return id;
 }
+const own = (map, id) => (map && Object.hasOwn(map, id) ? map[id] : undefined);
 
 function defaultTiming(rng) {
   return {
@@ -140,6 +155,17 @@ export function handleRequest(record, req, ctx = {}) {
   if (!record || record.closed) return { record, reply: { t: 'closed', msg: record?.closed ? CLOSED_MSG : NO_TABLE_MSG }, pushes: [], changed: false };
 
   const t = new Table(structuredCloneSafe(record), now, rng, timing);
+  const removed = { record, reply: { t: 'closed', msg: REMOVED_MSG }, pushes: [], changed: false };
+  // Closing comes before any clock runs, so a clock that fails can never keep
+  // the host from ending the table.
+  if (req.op === 'close') {
+    if (playerId !== t.rec.hostId) return { record, reply: { t: 'error', msg: 'Only the host can close the table.' }, pushes: [], changed: false };
+    t.rec.closed = true;
+    const pushes = Object.keys(t.rec.people).filter(id => id !== playerId).map(to => ({ to, msg: { t: 'closed', msg: CLOSED_MSG } }));
+    // What's kept of a closed table (index.ts keeps it a while so a late visitor is told it closed).
+    const tomb = { v: SERVER_RECORD_VERSION, code: t.rec.code, closed: true, rev: (t.rec.rev || 0) + 1, updatedAt: now };
+    return { record: tomb, reply: { t: 'closed', msg: '' }, pushes, changed: true, closed: true };
+  }
   const startJson = t.fingerprint();
   const startPeople = t.peopleFingerprint();
   // changed: what everyone sees moved on (state goes out to all); saved: the record needs writing.
@@ -148,30 +174,36 @@ export function handleRequest(record, req, ctx = {}) {
     return reply ? { ...res, reply } : res;
   };
   try {
+    // Someone the host removed gets nothing more from the table, not even a look.
+    if (isBanned(t.rec.state, playerId)) return removed;
+    // The caller is here now, before any clock runs (a host whose own tick runs
+    // out someone's turn is plainly not gone).
+    t.hear(playerId, null);
     t.advance();
     if (req.op === 'hello') {
-      if (isBanned(t.rec.state, playerId)) return { record, reply: { t: 'closed', msg: REMOVED_MSG }, pushes: [], changed: false };
-      t.hear(playerId, req);
-      const p = t.rec.people[playerId];
+      const p = t.hear(playerId, req);
       if (seatOf(t.rec.state, playerId) >= 0) t.update(setLook(setAway(t.rec.state, playerId, false), playerId, p.look));
       t.sendChatLog = true;
     } else if (req.op === 'do') {
-      if (isBanned(t.rec.state, playerId)) return { record, reply: { t: 'closed', msg: REMOVED_MSG }, pushes: [], changed: false };
-      t.hear(playerId, null);
       const m = req.m && typeof req.m === 'object' ? req.m : {};
+      // Only a hello (or taking a seat) makes someone known to the table; other
+      // requests from a stranger don't add a listener.
+      t.hear(playerId, null, m.t === 'sit');
       if (HOST_ONLY.has(m.t)) {
         if (playerId !== t.rec.hostId) throw new TableError('Only the host can do that.');
-        t.hostDo(m);
+        t.hostDo(m, playerId);
       } else t.perform(playerId, m);
     } else if (req.op === 'away') {
+      // Only someone at the table may say who's gone (and only people the server
+      // hasn't heard from are sat out, markAway).
+      if (seatOf(t.rec.state, playerId) >= 0) {
+        t.hear(playerId, null, true);
+        t.markAway(Array.isArray(req.m?.seats) ? req.m.seats : []);
+      }
+    } else if (req.op === 'tick') {
+      // Also each open browser's "still here" (TableSession's heartbeat).
       t.hear(playerId, null);
-      t.markAway(Array.isArray(req.m?.seats) ? req.m.seats : []);
-    } else if (req.op === 'close') {
-      if (playerId !== t.rec.hostId) throw new TableError('Only the host can close the table.');
-      t.rec.closed = true;
-      const pushes = Object.keys(t.rec.people).filter(id => id !== playerId).map(to => ({ to, msg: { t: 'closed', msg: CLOSED_MSG } }));
-      return { record: t.rec, reply: { t: 'closed', msg: '' }, pushes, changed: true, closed: true };
-    } else if (req.op !== 'tick') {
+    } else {
       throw new TableError('Something went wrong.');
     }
     t.advance();
@@ -187,7 +219,7 @@ export function handleRequest(record, req, ctx = {}) {
   return done();
 }
 
-const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'settings', 'deal', 'pause']);
+const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'settings', 'deal', 'pause', 'handoff']);
 
 function structuredCloneSafe(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -210,19 +242,25 @@ class Table {
   }
 
   // Remember who this is (their name, look) and that they were just here.
-  hear(playerId, req) {
+  // create: add them if the table doesn't know them yet (a hello does).
+  hear(playerId, req, create = !!req) {
     const people = this.rec.people;
-    const p = people[playerId] || (people[playerId] = { name: 'Player', avatar: 'fox', look: {}, seen: 0 });
+    let p = own(people, playerId);
+    if (!p) {
+      if (!create) return null;
+      p = people[playerId] = { name: 'Player', avatar: 'fox', look: {}, seen: 0 };
+    }
     if (req) {
       p.name = clean(req.name, 16, 'Player');
       p.avatar = clean(req.avatar, 24, 'fox');
       p.look = cleanLook(req.look);
     }
     p.seen = this.now;
+    return p;
   }
 
   perform(playerId, m) {
-    const who = this.rec.people[playerId] || { name: 'Player', avatar: 'fox', look: {} };
+    const who = own(this.rec.people, playerId) || { name: 'Player', avatar: 'fox', look: {} };
     const s = this.rec.state;
     if (m.t === 'sit') this.update(sitDown(s, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, look: who.look, buyIn: m.buyIn }));
     else if (m.t === 'look') {
@@ -230,7 +268,14 @@ class Table {
       const next = setLook(s, playerId, who.look);
       if (next !== s) this.update(next);
     }
-    else if (m.t === 'act') this.update(act(s, playerId, m.action || {}));
+    else if (m.t === 'act') {
+      // Picked on a turn that has moved on (it arrived late, or the clock already
+      // checked or folded for them): refused rather than played on another bet.
+      if (typeof m.turn === 'string' && m.turn !== actTurnKey(s.hand)) {
+        throw new TableError('The turn moved on before your move arrived.');
+      }
+      this.update(act(s, playerId, m.action && typeof m.action === 'object' ? m.action : {}));
+    }
     else if (m.t === 'leave') this.update(standUp(s, playerId));
     else if (m.t === 'back') this.update(comeBack(s, playerId));
     else if (m.t === 'sitOut') this.update(sitOut(s, playerId));
@@ -239,7 +284,7 @@ class Table {
     else throw new TableError('Something went wrong.');
   }
 
-  hostDo(m) {
+  hostDo(m, playerId) {
     const s = this.rec.state;
     // A button for one player names that player's sit-down (sid, from the view):
     // if they've left and someone else sat there meanwhile, nothing happens.
@@ -257,6 +302,51 @@ class Table {
     else if (m.t === 'mute') this.mute(Number(m.seat), m.on !== false);
     else if (m.t === 'deal') this.deal();
     else if (m.t === 'pause') this.pause();
+    else if (m.t === 'handoff') this.handOff(playerId);
+  }
+
+  // ── Who's host ──
+  // The host's chair moves when the host leaves ("Leave, keep it going") or is
+  // gone (their tab closed and the server hasn't heard from them): otherwise
+  // nobody could deal, pause, kick or close. It goes to the next person
+  // clockwise from the host's seat who is there (not a bot, not away, heard from
+  // lately). The old host stays seated and comes back as a player.
+  heardLately(playerId) {
+    const p = own(this.rec.people, playerId);
+    return !!p && this.now - (p.seen || 0) < this.timing.awayMs;
+  }
+
+  nextHost(lately = true) {
+    const r = this.rec;
+    const seats = r.state.seats;
+    const n = seats.length;
+    const from = seatOf(r.state, r.hostId);
+    for (let k = 1; k <= n; k++) {
+      const s = seats[((from < 0 ? -1 : from) + k + n) % n];
+      if (s && !s.bot && !s.away && !s.leaving && s.playerId !== r.hostId && (!lately || this.heardLately(s.playerId))) return s;
+    }
+    return null;
+  }
+
+  moveHost(to) {
+    const r = this.rec;
+    r.hostId = to.playerId;
+    // The new host can't be left muted (a host can't unmute themselves).
+    r.muted = r.muted.filter(id => id !== to.playerId);
+    this.postChat({ note: true, text: `${to.name} is the host now.` });
+  }
+
+  handOff(playerId) {
+    if (playerId !== this.rec.hostId) return;
+    const to = this.nextHost(true) || this.nextHost(false);
+    if (to) this.moveHost(to);
+  }
+
+  // The host's tab has gone and someone else is there: they get the table.
+  hostIfGone() {
+    if (this.heardLately(this.rec.hostId)) return;
+    const to = this.nextHost(true);
+    if (to) this.moveHost(to);
   }
 
   chatFrom(playerId, m) {
@@ -324,11 +414,11 @@ class Table {
     for (const raw of seats.slice(0, 9)) {
       const seat = s.seats[Number(raw)];
       if (!seat || seat.bot || seat.away) continue;
-      const seen = this.rec.people[seat.playerId]?.seen || 0;
-      if (this.now - seen < this.timing.awayMs) continue;
+      if (this.heardLately(seat.playerId)) continue;
       s = setAway(s, seat.playerId, true);
     }
     if (s !== this.rec.state) this.update(s);
+    this.hostIfGone();
   }
 
   update(next) {
@@ -336,7 +426,8 @@ class Table {
     this.rec.state = next;
     const h = next.hand;
     if (h?.result && !(before && before.num === h.num && before.result)) {
-      this.rec.brains = friendHandFinished(next, this.rec.brains, this.rec.reads);
+      // The bots' notes on the hand: a slip there must not stop the table.
+      try { this.rec.brains = friendHandFinished(next, this.rec.brains, this.rec.reads); } catch (e) { console.error('friends table: bot notes', e); }
     }
     this.schedule();
   }
@@ -367,24 +458,55 @@ class Table {
 
   // Run whatever clock is due. Each step schedules the next one from now, so
   // a late tick plays one step at a time rather than the whole hand at once.
+  // A step that throws (a bug) is logged and the table moves on anyway (stepFailed),
+  // so one bad step can't leave the same due clock failing on every request.
   advance() {
     const r = this.rec;
     for (let i = 0; i < 20; i++) {
       if (r.event && r.event.at <= this.now && r.event.key === r.turnKey) {
         const ev = r.event;
         r.event = null;
-        if (ev.kind === 'bot') this.botMove();
-        else if (ev.kind === 'runout') { r.turnKey = ''; this.update(dealRunout(r.state)); }
-        else if (ev.kind === 'timeout') this.timeOut();
+        try {
+          if (ev.kind === 'bot') this.botMove();
+          else if (ev.kind === 'runout') { r.turnKey = ''; this.update(dealRunout(r.state)); }
+          else if (ev.kind === 'timeout') this.timeOut();
+        } catch (e) { this.stepFailed(ev.kind, e); }
         continue;
       }
       if (r.nextDeadline && r.nextDeadline <= this.now) {
         r.nextDeadline = 0;
-        if (r.running) this.dealNow();
+        try { if (r.running) this.dealNow(); } catch (e) { this.stepFailed('deal', e); }
         continue;
       }
       break;
     }
+  }
+
+  stepFailed(kind, e) {
+    console.error(`friends table: the ${kind} step failed`, e);
+    const r = this.rec;
+    r.event = null;
+    if (kind === 'deal') {
+      // Dealing failed: stop dealing, so the host sees Deal again rather than a loop.
+      r.running = false; r.nextDeadline = 0;
+      try { this.schedule(); } catch { /* nothing more to do */ }
+      return;
+    }
+    // A turn (a bot's or one that ran out): check or fold for that seat, as a
+    // bot's own fallback does. Failing that, or a run-out street: the hand is
+    // called off and everyone gets back what they put in.
+    if (kind !== 'runout') {
+      try {
+        const seat = r.state.hand?.toAct;
+        const legal = legalActions(r.state, seat);
+        if (legal) { r.turnKey = ''; this.update(applyAction(r.state, seat, { type: legal.canCheck ? 'check' : 'fold' })); return; }
+      } catch { /* call it off below */ }
+    }
+    try {
+      r.turnKey = '';
+      this.update(callOffHand(r.state));
+      this.postChat({ note: true, text: 'Something went wrong with that hand, so it was called off and everyone got their chips back.' });
+    } catch (e2) { console.error('friends table: calling the hand off failed', e2); }
   }
 
   botMove() {
@@ -415,6 +537,7 @@ class Table {
     r.turnKey = '';
     const next = applyAction(r.state, seat, { type: legal.canCheck ? 'check' : 'fold' });
     this.update(sitOut(next, r.state.seats[seat].playerId));
+    this.hostIfGone();
   }
 
   meta(forId) {
@@ -427,6 +550,8 @@ class Table {
       turnMsLeft: r.turnDeadline ? Math.max(0, r.turnDeadline - this.now) : 0,
       nextHandMsLeft: r.nextDeadline ? Math.max(0, r.nextDeadline - this.now) : 0,
       dueMs: due.length ? Math.max(0, Math.min(...due) - this.now) : -1,
+      // The newest chat line's number: a browser that has fewer missed one and asks again.
+      chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
       chatMuted: r.state.seats.map(s => !!s && r.muted.includes(s.playerId)),
       server: true,
@@ -437,20 +562,28 @@ class Table {
     return { t: 'state', rev: this.rec.rev, view: viewFor(this.rec.state, forId), meta: this.meta(forId) };
   }
 
-  // Who hears about a change: everyone seated, and anyone who came by lately.
+  // Who hears about a change: everyone seated (and the host), and the
+  // MAX_WATCHERS people not seated who came by most recently. The rest are
+  // forgotten (they get the table again with their next hello).
   listeners() {
     const r = this.rec;
     const ids = new Set();
     r.state.seats.forEach(s => { if (s && !s.bot) ids.add(s.playerId); });
-    Object.entries(r.people).forEach(([id, p]) => {
-      if (this.now - (p.seen || 0) < LISTENER_MS) ids.add(id);
-      else if (!ids.has(id)) delete r.people[id];
-    });
-    return [...ids];
+    if (own(r.people, r.hostId)) ids.add(r.hostId);
+    const watchers = Object.entries(r.people)
+      .filter(([id, p]) => !ids.has(id) && this.now - (p.seen || 0) < LISTENER_MS)
+      .sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0))
+      .slice(0, MAX_WATCHERS)
+      .map(([id]) => id);
+    const keep = new Set([...ids, ...watchers]);
+    for (const id of Object.keys(r.people)) if (!keep.has(id)) delete r.people[id];
+    return [...keep];
   }
 
   finish(callerId, changed, peopleChanged = false) {
     const r = this.rec;
+    // Keep the list of people short (a stream of hellos from new ids can't grow it).
+    if (Object.keys(r.people).length > MAX_WATCHERS + r.state.seats.length + 1) { this.listeners(); peopleChanged = true; }
     if (changed || peopleChanged) { r.rev = (r.rev || 0) + 1; r.updatedAt = this.now; }
     const pushes = [];
     if (changed) {

@@ -25,7 +25,9 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const MAX_BODY = 8_000;
-// Tables nobody has touched for this long are cleared away when someone opens a new one.
+// Tables nobody has touched for this long are cleared away when someone opens a new one
+// (a closed table's row too: it's kept as { closed: true } until then, so someone
+// who missed the news is told "The host closed the table." rather than "no such code").
 const STALE_MS = 2 * 24 * 60 * 60 * 1000;
 
 const json = (body: unknown, status = 200) =>
@@ -58,10 +60,6 @@ async function insert(code: string, record: unknown) {
   if (r.status === 409) return false;
   if (!r.ok) throw new Error(`insert ${r.status}`);
   return true;
-}
-
-async function remove(code: string) {
-  await fetch(`${REST}?code=eq.${encodeURIComponent(code)}`, { method: 'DELETE', headers: HEADERS });
 }
 
 async function clearStale() {
@@ -111,11 +109,7 @@ Deno.serve(async (req) => {
       const row = await load(code);
       const res = handleRequest(row?.record || null, { ...body, code }, { now: Date.now(), rng });
       if (!row || !res.changed) return json({ ...res.reply, ms: Date.now() - started });
-      if (res.closed) {
-        await remove(code);
-        later(push(code, res.pushes));
-        return json(res.reply);
-      }
+      // (A close's record is just { closed: true }: the table itself is gone.)
       if (await save(code, row.rev, res.record)) {
         later(push(code, res.pushes));
         return json({ ...res.reply, ms: Date.now() - started });

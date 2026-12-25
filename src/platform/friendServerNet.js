@@ -138,7 +138,6 @@ async function store(mode, fn) {
 }
 const getTable = (code) => store('readonly', s => s.get(code));
 const putTable = (code, rec) => store('readwrite', s => s.put(rec, code));
-const dropTable = (code) => store('readwrite', s => s.delete(code));
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 function withLock(fn) {
@@ -173,8 +172,8 @@ export async function localHandle(req, now = Date.now()) {
     }
     const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
     const res = handleRequest(record, { ...req, code, testTiming: testTiming() }, { now, rng, allowTestTiming: true });
-    if (res.closed) await dropTable(code);
-    else if (res.changed) await putTable(code, JSON.parse(JSON.stringify(res.record)));
+    // A closed table leaves a note behind (res.record), so a late visitor is told it closed.
+    if (res.changed) await putTable(code, JSON.parse(JSON.stringify(res.record)));
     for (const p of res.pushes) outChannel(await playerTopic(code, p.to)).postMessage(p.msg);
     return res.reply;
   });

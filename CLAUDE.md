@@ -62,12 +62,19 @@
   presence on `ptt-<CODE>` says who's online, `meta.connected`). The server has no timers: clocks are deadlines in the
   record and `meta.dueMs` says when the next is due; the lowest online seat sends `{ op: 'tick' }` then, the others 1.2s
   later each in case it's gone. A seat offline 20s (presence) that the server hasn't heard from is reported (`op 'away'`)
-  and sat out. Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example).
+  and sat out; only a seated player may report, and so the server always hears from a seated player whose tab is open,
+  `TableSession` sends a heartbeat `tick` whenever it has sent nothing for 8s (`HEARTBEAT_MS`). A table gone quiet (a
+  missed push) is asked for again with `hello` (12s in a hand, 30s between), and so is one whose `meta.chatSeq` is ahead
+  of the chat this screen has. Each move carries `turn` (`actTurnKey`: hand, street, seat, actions so far); the server
+  refuses a move whose turn has moved on. Player ids are letters, digits, `-` and `_` only (`cleanPlayerId`; never a name
+  objects already have, like `__proto__`); `?player=NAME` (a fixed id, for testing) only works with `?net=local` or in
+  development. At most 20 people who aren't seated get each change (`MAX_WATCHERS`, most recently seen first). A closed
+  table's row stays as `{ closed: true }` until it's cleared, so a late visitor is told the host closed it. Needs Vercel env vars `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see .env.example).
   `?net=local` runs the same server code in the tabs against IndexedDB (one request at a time by Web Locks) with
   BroadcastChannel for pushes and presence (tests/e2e/friends*.spec.js). Request round trips: `window.__friendsRoundTrips`.
 - `components/friends/friendSession.js` still holds the old host-run `HostSession`/`GuestSession` (and friendNet.js its
   transports, with their unit tests); the Friends screen no longer uses them, only `preActionMove` and `closeNeedsConfirm`.
-- Bots: the host taps "+ Bot" on an empty seat (or "+ Add a bot" between hands) and "BOT ✕" to take one off. The host's browser
+- Bots: the host taps "+ Bot" on an empty seat (or "+ Add a bot" between hands) and "BOT ✕" to take one off. The
   server runs them with the same brains as the Bots tab (`engine/botBrain/friendBots.js`; brains and reads live in the record),
   each acting after 0.7–1.5s. Bots are never away, take a fresh stack at the next deal when they bust, and a hand only deals
   while at least one person is dealt in. Guests can't add bots or use a `bot-` id.
@@ -100,7 +107,11 @@
 - All-in run-outs: when at most one player can still bet, nobody acts and the host deals the rest of the board one street
   every 1.6s (`RUNOUT_STREET_MS`, `dealRunout` in the engine; `hand.runout` is true meanwhile), then the showdown.
 - The table outlives the host's tab: it's on the server. The host leaving (closing the tab, "Leave, keep it going") keeps
-  the table and the host's seat; the host's turns run out like anyone's. Close table ends it for everyone.
+  the table and the host's seat; the host's turns run out like anyone's. "Leave, keep it going" also hands the host's
+  powers on (`{ t: 'handoff' }`), and so does the host being gone (sat out as away, or their turn ran out, and the server
+  hasn't heard from them for 20s): the next person clockwise who is there becomes host (a chat note says so), and the old
+  host comes back as a player. Close table ends it for everyone. A clock step that fails (a bug) is logged and the table
+  moves on: a turn is checked or folded, else the hand is called off with everyone's chips given back (`callOffHand`).
 - Chat (`components/friends/TableChat.jsx`, rules and quick messages in `engine/tableChat.js`): the speech-bubble button in
   the table bar (a red count of new messages) opens the chat: the conversation, one-tap quick messages (Nice hand, Good
   bluff, Well played…, sent by id) and a box to type up to 120 characters. The panel drops from the top (left half when the
@@ -115,7 +126,8 @@
   lives in the table's record on the server and goes when the table closes. No chat at Bots
   tables (nobody to talk to). Tests: tests/unit/table-chat.test.mjs, tests/e2e/friends-chat.spec.js.
 - Limits: free Supabase projects pause after a week unused. Free plan: 500K function calls and 2M Realtime messages a month
-  (a move or tick is one call; each change is one message per player).
+  (a move or tick is one call, and each open seated tab sends a heartbeat tick about every 8s when it has sent nothing
+  else; each change is one message per player).
 
 ### Known Issues / TODOs
 - No undo/rewind during a hand — each decision is final until the hand ends
@@ -275,9 +287,9 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   the bank already holds it (bank effect). `checkHandNote` refuses a note from another hand, for other bots, with a card
   dealt twice or whose chips don't add up; the next hand is then dealt (yours counts as a fold, the bots get their deal
   stacks back). Tested with random reloads in a jsdom harness: every chip and every hand accounted for; a Friends table
-  (`friends`: code; a guest knocks again for up to 10s, is back in the seat the table kept and is dealt in again (`back`); a
-  host alone with bots keeps `HostSession.snapshot()` and opens the same table again with `restore`, the hand included; a
-  host with friends there comes back as a player, the hand called off). Also kept: the open profile and shop with its tab
+  (`friends`: code; every reload, the host's included, is just `hello` again: back in the seat the server kept, same cards,
+  the hand goes on; a player who was playing is dealt in again (`back`); the knock is retried for up to 10s, and if it still
+  fails the lobby says why: the table's own words when it said no (closed, removed), else "Could not reach the table"). Also kept: the open profile and shop with its tab
   (`overlay`), the page's scroll (`scroll`), Review a hand's pick at your decision (`review-hand`), Odds opened from a review
   (`odds-from-review`), the Trainer's set summary, the Bots setup screen (`bots-setup`: buy-in, Play now or full setup, last
   sitting's summary, hand history open), the hand open in Hand History and its replayer (`hand-history`), a busted cash table
