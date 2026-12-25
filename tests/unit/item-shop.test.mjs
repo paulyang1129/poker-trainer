@@ -17,6 +17,7 @@ import { HostSession, GuestSession } from '../../src/components/friends/friendSe
 import { setReserveReader, spendableChips } from '../../src/platform/tableChips.js';
 import { SYNCED_KEYS } from '../../src/engine/cloudSave.js';
 import { readFileSync } from 'node:fs';
+import { CARD_DESIGNS } from '../../src/ui/cardDesigns.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -38,8 +39,9 @@ await test('catalog: unique ids, every kind stocked, whole-chip prices, cheapest
   assert.ok(SHOP_ITEMS.some(i => i.price >= 40_000_000));
 });
 
-await test('every item has art (frames, table items, card designs) in Cosmetics.jsx', () => {
-  const src = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
+await test('every item has art (frames, table items, felts in Cosmetics.jsx; card designs in ui/cardDesigns.js)', () => {
+  const src = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8')
+    + readFileSync(new URL('../../src/ui/cardDesigns.js', import.meta.url), 'utf8');
   for (const i of SHOP_ITEMS.filter(x => x.kind !== 'title')) assert.ok(src.includes(`'${i.id}'`), `${i.id} drawn`);
   assert.deepEqual(ITEM_KINDS.map(k => k.id), ['frame', 'title', 'table', 'cards', 'felt']);
 });
@@ -105,6 +107,56 @@ await test('felts with designs: at least 6, priced above the plain ones they sit
   // stars of Galaxy aside, which are soft blurs or single dots).
   const alphas = [...body.slice(0, body.indexOf("'felt-galaxy'")).matchAll(/rgba\((?:255,255,255|250,204,21|220,38,38),([0-9.]+)\)/g)].map(m => Number(m[1]));
   assert.ok(alphas.length > 5 && alphas.every(a => a < 0.13), `pattern alphas ${alphas}`);
+});
+
+// WCAG contrast ratio between two #rrggbb colors.
+function contrast(a, b) {
+  const lum = (hex) => {
+    const [r, g, b2] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b2;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
+await test('every card design reads clearly: rank ink at least 4.5:1 against the face, everywhere on it', () => {
+  const ids = itemsOfKind('cards').map(i => i.id);
+  assert.ok(ids.length >= 20, `${ids.length} card designs`);
+  for (const id of ids) {
+    const d = CARD_DESIGNS[id];
+    assert.ok(d?.face && d?.back, `${id} has a face and a back`);
+    const bgs = d.face.bg.match(/#[0-9a-f]{6}/gi);
+    assert.ok(bgs?.length, `${id} face background is solid colors`);
+    const inks = d.face.ink ? Object.values(d.face.ink) : [d.face.red, d.face.black];
+    for (const ink of inks) for (const bg of bgs) {
+      const c = contrast(ink, bg);
+      assert.ok(c >= 4.5, `${id}: ink ${ink} on ${bg} is only ${c.toFixed(2)}:1`);
+    }
+    // No pattern, image or glow on a face, only a flat fill or a two-color gradient.
+    assert.ok(!/radial|repeating|url\(/.test(d.face.bg), `${id} face stays plain`);
+  }
+});
+
+await test('scenic felts in the style of Galaxy: at least 7 more, soft glows and small lights, dark in the middle', () => {
+  const cos = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
+  const start = cos.indexOf("'felt-galaxy'");
+  const after = cos.slice(start, cos.indexOf('\n};', start));
+  const scenic = itemsOfKind('felt').filter(i => i.id !== 'felt-galaxy' && after.includes(`'${i.id}'`));
+  assert.ok(scenic.length >= 7, `${scenic.length} scenic felts`);
+  assert.ok(scenic.every(i => i.price >= 15_000_000), 'scenic felts from 15M');
+  for (const i of scenic) {
+    const block = after.slice(after.indexOf(`'${i.id}'`));
+    const own = block.slice(0, block.indexOf('\n  },') + 4);
+    assert.ok((own.match(/radial-gradient\(ellipse/g) || []).length >= 1, `${i.id} has a soft glow`);
+    assert.ok(/size:/.test(own), `${i.id} has small lights`);
+    // The glows sit away from the middle (where the board is) or stay faint there.
+    for (const m of own.matchAll(/ellipse [0-9]+% [0-9]+% at ([0-9]+)% ([0-9]+)%, rgba\([0-9,]+,([0-9.]+)\)/g)) {
+      const [x, y, a] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const central = Math.abs(x - 50) < 20 && Math.abs(y - 50) < 20;
+      assert.ok(a <= 0.4 && (!central || a <= 0.12), `${i.id}: glow at ${x}% ${y}% is ${a}`);
+    }
+  }
 });
 
 await test('the shop button at the table is grey, not gold', () => {
