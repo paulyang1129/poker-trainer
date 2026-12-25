@@ -52,18 +52,18 @@ async function buy(page, id) {
 }
 
 test('IS-01 · buying takes the chips, puts the item on, and it stays after a reload', async ({ page }) => {
-  await seed(page, { bank: 1_000_000 });
+  await seed(page, { bank: 1_500_000 });
   await page.goto('/');
   await openItems(page);
-  await expect(page.getByTestId('shop-spendable')).toHaveText('1,000,000');
+  await expect(page.getByTestId('shop-spendable')).toHaveText('1,500,000');
   await expect(page.getByTestId('shop-held')).toHaveCount(0);
 
   // Buy asks once more before it spends.
   await page.getByTestId('item-frame-gold-buy').click();
   await page.getByTestId('item-frame-gold-cancel').click();
-  await expect(page.getByTestId('chip-shop-bank')).toHaveText('1,000,000');
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('1,500,000');
   await buy(page, 'frame-gold');
-  await expect(page.getByTestId('chip-shop-bank')).toHaveText('500,000');
+  await expect(page.getByTestId('chip-shop-bank')).toHaveText('1,000,000');
   await expect(page.getByTestId('shop-preview').locator('[data-frame="frame-gold"]')).toBeVisible();
 
   await page.getByTestId('item-kind-title').click();
@@ -130,23 +130,23 @@ test('IS-03 · at a Bots table only chips off the table can be spent', async ({ 
   await expect(page.getByTestId('item-frame-ruby-buy')).toBeDisabled();
   await page.getByTestId('item-kind-cards').click();
   await expect(page.getByTestId('item-cards-midnight-buy')).toBeDisabled();
-  await buy(page, 'cards-emerald');
-  await expect(page.getByTestId('shop-spendable')).toHaveText('150,000');
+  await buy(page, 'cards-classic-blue');
+  await expect(page.getByTestId('shop-spendable')).toHaveText('250,000');
   await page.getByTestId('chip-shop-close').click();
 
-  // Your seat wears it: the frame, and the emerald design on your cards.
+  // Your seat wears it: the frame, and the classic blue design on your cards.
   const seat = page.locator('[data-mode="bots"] [data-testid="hero-seat"]');
   await expect(seat.locator('[data-frame="frame-silver"]')).toBeVisible();
-  await expect(seat.locator('[data-design="cards-emerald"]').first()).toBeAttached({ timeout: 10_000 });
+  await expect(seat.locator('[data-design="cards-classic-blue"]').first()).toBeAttached({ timeout: 10_000 });
 
-  // Stand up: the stack (about 100,000, the bots fold) goes back on top of the 150,000 left.
+  // Stand up: the stack (about 100,000, the bots fold) goes back on top of the 250,000 left.
   await page.getByTestId('stand-up-btn').click();
   const yes = page.getByTestId('leave-confirm-yes');
   if (await yes.isVisible().catch(() => false)) await yes.click();
   await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible({ timeout: 10_000 });
   const bank = await page.evaluate(() => JSON.parse(localStorage.getItem('poker-trainer-botpractice-chips')).player);
-  expect(bank).toBeGreaterThan(150_000 + 90_000);
-  expect(bank).toBeLessThan(150_000 + 200_000);
+  expect(bank).toBeGreaterThan(250_000 + 90_000);
+  expect(bank).toBeLessThan(250_000 + 200_000);
   // The shop sees the whole bank again.
   await openItems(page);
   await expect(page.getByTestId('shop-spendable')).toHaveText(bank.toLocaleString('en-US'));
