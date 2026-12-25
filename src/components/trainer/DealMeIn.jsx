@@ -1411,6 +1411,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           <PreActionButtons
             toCall={toCall}
             callAllIn={callAllIn}
+            chipsIn={playerSB}
             preAction={preAction}
             onPreAction={(action) => {
               setPreAction(action);

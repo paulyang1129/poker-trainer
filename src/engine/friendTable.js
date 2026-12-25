@@ -760,8 +760,10 @@ function returnUncalled(state) {
   const [top, topBet] = bets.reduce((a, b) => (b[1] > a[1] ? b : a));
   const second = Math.max(0, ...bets.filter(([k]) => k !== top).map(([, b]) => b));
   const back = topBet - second;
-  if (back <= 0) return;
   const q = h.players[top];
+  // A folded player's chips are dead, even the biggest bet (someone who left or ran
+  // out of time with the big blind in): nothing goes back to them.
+  if (back <= 0 || q.folded) return;
   q.streetBet -= back;
   q.invested -= back;
   state.seats[top].chips += back;
@@ -773,6 +775,9 @@ function collectAll(h) {
 
 function awardUncontested(state, winner) {
   const h = state.hand;
+  // A bet nobody called goes back first, so the pot won is only what others put in
+  // plus the winner's matched chips ("wins 12,000", not 16,000 with their own 4,000).
+  returnUncalled(state);
   collectAll(h);
   state.seats[winner].chips += h.pot;
   h.toAct = -1;

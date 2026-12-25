@@ -148,7 +148,8 @@ test('everyone folds to a bet: the bettor takes the pot, nothing is shown', () =
   t = act(t, 'p1', { type: 'fold' });
   t = act(t, 'p2', { type: 'fold' });
   assert.equal(t.hand.result.showdown, false);
-  assert.deepEqual(t.hand.result.winners, [{ seat: 0, amount: 450, handName: null }]);
+  // The 200 nobody called goes back first: the pot won is 50 + 100 + the 100 they matched.
+  assert.deepEqual(t.hand.result.winners, [{ seat: 0, amount: 250, handName: null }]);
   assert.deepEqual(t.hand.result.returned, []);
   assert.equal(t.seats[0].chips, 10_150);
   assert.deepEqual(t.hand.result.shown, {});

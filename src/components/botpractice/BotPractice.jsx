@@ -2510,6 +2510,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                 <PreActionButtons
                   toCall={toCall}
                   callAllIn={callAllIn}
+                  chipsIn={playerStreetBet}
                   preAction={preAction}
                   onPreAction={(action) => {
                     setPreAction(action);

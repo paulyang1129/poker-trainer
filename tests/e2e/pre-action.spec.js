@@ -481,7 +481,7 @@ test('PA-06 · pre-select Raise always opens RaiseMenu on player turn (8 iterati
   for (let i = 0; i < ITERS; i++) {
     await reachPostflopBotWindow(page);
 
-    await queuePreAction(page, 'Raise');
+    await queuePreAction(page, '(Raise|Bet)'); // reads Bet when nothing's been bet yet
     const registered = (await getPreAction(page)) === 'raise';
 
     await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);
@@ -532,7 +532,7 @@ test('PA-07 · pre-select Raise opens menu even when bots bet (no silent discard
   for (let i = 0; i < ITERS; i++) {
     await reachPostflopBotWindow(page);
 
-    await queuePreAction(page, 'Raise');
+    await queuePreAction(page, '(Raise|Bet)'); // reads Bet when nothing's been bet yet
     const registered   = (await getPreAction(page)) === 'raise';
 
     await waitFor(page, () => !window.__POKER_STATE__?.botActing, 12_000);

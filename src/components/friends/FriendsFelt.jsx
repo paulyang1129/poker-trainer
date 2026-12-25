@@ -68,7 +68,8 @@ function Avatar({ seat, size, folded = false }) {
 // The small tag on a bot's seat. For the host it's the button that takes the bot off.
 function BotTag({ seat, sid, canRemove, send }) {
   const style = {
-    position: 'absolute', top: -6, right: -10, zIndex: 8, fontSize: 8, fontWeight: 800, lineHeight: '14px',
+    // Top-left, by the avatar: on the right it covered the cards and the bet tag on them.
+    position: 'absolute', top: -6, left: -10, zIndex: 8, fontSize: 8, fontWeight: 800, lineHeight: '14px',
     padding: '0 5px', borderRadius: 999, letterSpacing: '0.06em',
     background: canRemove ? 'rgba(17,24,39,0.95)' : 'rgba(99,102,241,0.85)', color: canRemove ? '#e5e7eb' : '#fff',
     border: canRemove ? '1px solid #4b5563' : 'none',

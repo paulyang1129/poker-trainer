@@ -745,6 +745,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
               <PreActionButtons
                 toCall={toCallNow}
                 callAllIn={callAllInNow}
+                chipsIn={myPlayer?.streetBet ?? 0}
                 preAction={preAction?.key === roundKey ? preAction.id : null}
                 onPreAction={(id) => setPreAction(id ? { id, callCost: toCallNow, key: roundKey } : null)}
               />
