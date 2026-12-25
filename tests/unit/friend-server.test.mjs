@@ -94,6 +94,21 @@ await test('only the host can use host buttons', async () => {
   assert.equal(kick.reply.t, 'error');
 });
 
+await test('a host button for a player who has since left does nothing to whoever sits there now', async () => {
+  const s = await table();
+  const oldSid = s.record().state.seats[1].sid;
+  s.call({ op: 'do', ...me('A'), m: { t: 'leave' } });
+  s.call({ op: 'hello', ...me('C') });
+  s.call({ op: 'do', ...me('C'), m: { t: 'sit', seat: 1 } });
+  const chips = s.record().state.seats[1].chips;
+  const res = s.call({ op: 'do', ...me('H'), m: { t: 'adjustChips', seat: 1, sid: oldSid, delta: 5000 } });
+  assert.equal(res.reply.t, 'error');
+  assert.equal(s.record().state.seats[1].chips, chips);
+  const ok = s.call({ op: 'do', ...me('H'), m: { t: 'adjustChips', seat: 1, sid: s.record().state.seats[1].sid, delta: 5000 } });
+  assert.equal(ok.reply.t, 'state');
+  assert.equal(s.record().state.seats[1].chips, chips + 5000);
+});
+
 await test('a move from the player to act changes the table; out of turn it is refused', async () => {
   const s = await table();
   s.call({ op: 'do', ...me('H'), m: { t: 'deal' } });

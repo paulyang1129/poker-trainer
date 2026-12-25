@@ -53,6 +53,8 @@ import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG } from '.
 export const SERVER_RECORD_VERSION = 1;
 // Same clocks the host's browser used to run.
 export const TURN_MS = 30_000;
+// Host buttons aimed at the player in a seat (they may carry that seat's sid).
+const SEAT_CMDS = new Set(['removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute']);
 export const NEXT_HAND_MS = 5_000;
 export const BOT_THINK_MS = [700, 1500];
 export const RUNOUT_STREET_MS = 1_600;
@@ -239,6 +241,11 @@ class Table {
 
   hostDo(m) {
     const s = this.rec.state;
+    // A button for one player names that player's sit-down (sid, from the view):
+    // if they've left and someone else sat there meanwhile, nothing happens.
+    if (m.sid != null && SEAT_CMDS.has(m.t) && s.seats[Number(m.seat)]?.sid !== m.sid) {
+      throw new TableError('That seat changed before your tap. Check who sits there now.');
+    }
     if (m.t === 'addBot') this.addBotAt(Number(m.seat));
     else if (m.t === 'removeBot') this.update(removeBot(s, Number(m.seat)));
     else if (m.t === 'adjustChips') this.update(adjustChips(s, Number(m.seat), Number(m.delta)));

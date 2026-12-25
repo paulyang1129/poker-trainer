@@ -184,48 +184,96 @@ var ITEM_KINDS = [
   { id: "frame", name: "Frames", one: "Frame" },
   { id: "title", name: "Titles", one: "Title" },
   { id: "table", name: "Table items", one: "Table item" },
-  { id: "cards", name: "Cards", one: "Card design" }
+  { id: "cards", name: "Cards", one: "Card design" },
+  { id: "felt", name: "Felts", one: "Table felt" }
 ];
 var K = 1e3;
 var M = 1e6;
 var SHOP_ITEMS = [
   // Frames
+  { id: "frame-bronze", kind: "frame", name: "Bronze rim", price: 100 * K },
   { id: "frame-silver", kind: "frame", name: "Silver rim", price: 150 * K },
+  { id: "frame-rose-gold", kind: "frame", name: "Rose gold", price: 300 * K },
   { id: "frame-gold", kind: "frame", name: "Gold rim", price: 500 * K },
   { id: "frame-ruby", kind: "frame", name: "Ruby", price: 1 * M },
+  { id: "frame-amethyst", kind: "frame", name: "Amethyst", price: 1.5 * M },
   { id: "frame-emerald", kind: "frame", name: "Emerald", price: 2.5 * M },
   { id: "frame-sapphire", kind: "frame", name: "Sapphire", price: 5 * M },
+  { id: "frame-obsidian", kind: "frame", name: "Obsidian", price: 7.5 * M },
   { id: "frame-neon", kind: "frame", name: "Neon", price: 10 * M },
+  { id: "frame-inferno", kind: "frame", name: "Inferno", price: 15 * M },
   { id: "frame-diamond", kind: "frame", name: "Diamond", price: 25 * M },
+  { id: "frame-aurora", kind: "frame", name: "Aurora", price: 40 * M },
+  { id: "frame-cosmic", kind: "frame", name: "Cosmic", price: 100 * M },
   // Titles (the name is the title itself)
   { id: "title-grinder", kind: "title", name: "Grinder", price: 100 * K },
+  { id: "title-station", kind: "title", name: "Calling Station", price: 150 * K },
   { id: "title-rock", kind: "title", name: "Rock Solid", price: 200 * K },
+  { id: "title-rockets", kind: "title", name: "Pocket Rockets", price: 300 * K },
   { id: "title-river-rat", kind: "title", name: "River Rat", price: 400 * K },
+  { id: "title-nut-peddler", kind: "title", name: "Nut Peddler", price: 600 * K },
   { id: "title-bluff", kind: "title", name: "Bluff Artist", price: 800 * K },
+  { id: "title-check-raise", kind: "title", name: "Check-Raiser", price: 1 * M },
   { id: "title-value-town", kind: "title", name: "Mayor of Value Town", price: 1.5 * M },
+  { id: "title-chip-leader", kind: "title", name: "Chip Leader", price: 2 * M },
   { id: "title-captain", kind: "title", name: "Table Captain", price: 3 * M },
+  { id: "title-ice-cold", kind: "title", name: "Ice Cold", price: 5 * M },
   { id: "title-shark", kind: "title", name: "Shark", price: 8 * M },
+  { id: "title-final-table", kind: "title", name: "Final Tablist", price: 12 * M },
   { id: "title-high-roller", kind: "title", name: "High Roller", price: 20 * M },
+  { id: "title-hall-of-fame", kind: "title", name: "Hall of Famer", price: 30 * M },
   { id: "title-legend", kind: "title", name: "Felt Legend", price: 50 * M },
+  { id: "title-unbeatable", kind: "title", name: "The Unbeatable", price: 100 * M },
   // Table items
   { id: "table-coffee", kind: "table", name: "Coffee", price: 150 * K },
+  { id: "table-tea", kind: "table", name: "Green tea", price: 200 * K },
   { id: "table-lemonade", kind: "table", name: "Lemonade", price: 300 * K },
+  { id: "table-cupcake", kind: "table", name: "Cupcake", price: 400 * K },
   { id: "table-coin", kind: "table", name: "Lucky coin", price: 500 * K },
   { id: "table-dice", kind: "table", name: "Pair of dice", price: 750 * K },
+  { id: "table-shades", kind: "table", name: "Sunglasses", price: 1 * M },
   { id: "table-clover", kind: "table", name: "Four-leaf clover", price: 1.2 * M },
+  { id: "table-horseshoe", kind: "table", name: "Lucky horseshoe", price: 1.5 * M },
   { id: "table-cocktail", kind: "table", name: "Cocktail", price: 2 * M },
+  { id: "table-headphones", kind: "table", name: "Headphones", price: 2.5 * M },
+  { id: "table-rose", kind: "table", name: "Red rose", price: 3 * M },
   { id: "table-gold-chip", kind: "table", name: "Gold card guard", price: 4 * M },
+  { id: "table-diamond", kind: "table", name: "Diamond", price: 8 * M },
   { id: "table-trophy", kind: "table", name: "Trophy", price: 12 * M },
+  { id: "table-gold-bars", kind: "table", name: "Gold bars", price: 25 * M },
   { id: "table-crown", kind: "table", name: "Crown", price: 40 * M },
-  // Card designs
-  { id: "cards-crimson", kind: "cards", name: "Crimson", price: 250 * K },
-  { id: "cards-emerald", kind: "cards", name: "Emerald", price: 600 * K },
-  { id: "cards-four-color", kind: "cards", name: "Four-color deck", price: 1 * M },
-  { id: "cards-midnight", kind: "cards", name: "Midnight", price: 1.5 * M },
-  { id: "cards-royal", kind: "cards", name: "Royal purple", price: 3 * M },
-  { id: "cards-ocean", kind: "cards", name: "Ocean", price: 6 * M },
-  { id: "cards-gold", kind: "cards", name: "Gold leaf", price: 15 * M },
-  { id: "cards-neon", kind: "cards", name: "Neon night", price: 30 * M }
+  { id: "table-dragon-egg", kind: "table", name: "Dragon egg", price: 75 * M },
+  // Card designs (they change every card you see, so they cost more than a
+  // frame or table item at the same step; Paul asked Dec 25 for pricier decks)
+  { id: "cards-classic-blue", kind: "cards", name: "Classic blue", price: 500 * K },
+  { id: "cards-crimson", kind: "cards", name: "Crimson", price: 750 * K },
+  { id: "cards-rose", kind: "cards", name: "Rose", price: 1 * M },
+  { id: "cards-emerald", kind: "cards", name: "Emerald", price: 1.5 * M },
+  { id: "cards-four-color", kind: "cards", name: "Four-color deck", price: 2.5 * M },
+  { id: "cards-midnight", kind: "cards", name: "Midnight", price: 4 * M },
+  { id: "cards-sunset", kind: "cards", name: "Sunset", price: 5 * M },
+  { id: "cards-royal", kind: "cards", name: "Royal purple", price: 8 * M },
+  { id: "cards-arctic", kind: "cards", name: "Arctic", price: 10 * M },
+  { id: "cards-ocean", kind: "cards", name: "Ocean", price: 15 * M },
+  { id: "cards-obsidian", kind: "cards", name: "Obsidian", price: 25 * M },
+  { id: "cards-gold", kind: "cards", name: "Gold leaf", price: 40 * M },
+  { id: "cards-platinum", kind: "cards", name: "Platinum", price: 60 * M },
+  { id: "cards-neon", kind: "cards", name: "Neon night", price: 100 * M },
+  // Table felts (pricier too, Dec 25: the whole table changes). Plain colors
+  // and, from 3M, felts with a design woven in (Paul asked Dec 25).
+  { id: "felt-blue", kind: "felt", name: "Royal blue", price: 1 * M },
+  { id: "felt-red", kind: "felt", name: "Casino red", price: 2.5 * M },
+  { id: "felt-pinstripe", kind: "felt", name: "Pinstripe", price: 3 * M },
+  { id: "felt-teal", kind: "felt", name: "Teal", price: 5 * M },
+  { id: "felt-argyle", kind: "felt", name: "Argyle", price: 6 * M },
+  { id: "felt-tartan", kind: "felt", name: "Tartan", price: 8 * M },
+  { id: "felt-purple", kind: "felt", name: "Purple velvet", price: 10 * M },
+  { id: "felt-ripple", kind: "felt", name: "Ripple", price: 12 * M },
+  { id: "felt-slate", kind: "felt", name: "Slate grey", price: 20 * M },
+  { id: "felt-sunburst", kind: "felt", name: "Sunburst", price: 30 * M },
+  { id: "felt-black", kind: "felt", name: "Black velvet", price: 40 * M },
+  { id: "felt-burgundy", kind: "felt", name: "Burgundy", price: 75 * M },
+  { id: "felt-galaxy", kind: "felt", name: "Galaxy", price: 100 * M }
 ];
 var BY_ID = new Map(SHOP_ITEMS.map((i) => [i.id, i]));
 var KIND_IDS = ITEM_KINDS.map((k) => k.id);
@@ -308,6 +356,7 @@ function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn }) {
   const chips = banked ?? checkBuyIn(state, buyIn);
   const next = clone(state);
   if (next.banked) delete next.banked[playerId];
+  next.sitSeq = (state.sitSeq || 0) + 1;
   next.seats[seatIdx] = {
     playerId,
     name: (name || "Player").slice(0, 16),
@@ -316,7 +365,8 @@ function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn }) {
     chips,
     away: false,
     sittingOut: false,
-    leaving: false
+    leaving: false,
+    sid: next.sitSeq
   };
   return next;
 }
@@ -577,8 +627,13 @@ function startHand(state, rng = Math.random) {
   const n = next.seats.length;
   const inHand = (i) => dealable(next.seats[i]);
   const live = next.seats.map((_, i) => i).filter(inHand);
-  const dealer = nextSeat(n, next.dealer < 0 ? n - 1 : next.dealer, inHand);
+  let dealer = nextSeat(n, next.dealer < 0 ? n - 1 : next.dealer, inHand);
   const headsUp = live.length === 2;
+  const lastBB = state.hand?.players?.[state.hand.bb]?.playerId;
+  if (headsUp && lastBB) {
+    const other = nextSeat(n, dealer, inHand);
+    if (next.seats[other]?.playerId === lastBB) dealer = other;
+  }
   const sb = headsUp ? dealer : nextSeat(n, dealer, inHand);
   const bb = nextSeat(n, sb, inHand);
   const deck = shuffledDeck(rng);
@@ -709,7 +764,9 @@ function settleIfOver(state) {
 function nobodyToRespond(state) {
   const h = state.hand;
   const canBet = Object.keys(h.players).map(Number).filter((s) => !h.players[s].folded && state.seats[s].chips > 0);
-  return canBet.length === 0 || canBet.length === 1 && h.players[canBet[0]].streetBet >= h.tableBet;
+  if (canBet.length !== 1) return canBet.length === 0;
+  const top = Math.max(0, ...Object.keys(h.players).map(Number).filter((s) => s !== canBet[0] && !h.players[s].folded).map((s) => h.players[s].streetBet));
+  return h.players[canBet[0]].streetBet >= top;
 }
 function roundClosed(state) {
   const h = state.hand;
@@ -734,6 +791,7 @@ function advance(state, fromSeat) {
 function endStreet(state) {
   const h = state.hand;
   const n = state.seats.length;
+  returnUncalled(state);
   Object.values(h.players).forEach((q) => {
     h.pot += q.streetBet;
     q.streetBet = 0;
@@ -768,6 +826,18 @@ function dealRunout(state) {
   h.shown = SHOWN_AT[h.street];
   return next;
 }
+function returnUncalled(state) {
+  const h = state.hand;
+  const bets = Object.keys(h.players).map(Number).map((k) => [k, h.players[k].streetBet]);
+  const [top, topBet] = bets.reduce((a, b) => b[1] > a[1] ? b : a);
+  const second = Math.max(0, ...bets.filter(([k]) => k !== top).map(([, b]) => b));
+  const back = topBet - second;
+  const q = h.players[top];
+  if (back <= 0 || q.folded) return;
+  q.streetBet -= back;
+  q.invested -= back;
+  state.seats[top].chips += back;
+}
 function collectAll(h) {
   Object.values(h.players).forEach((q) => {
     h.pot += q.streetBet;
@@ -776,6 +846,7 @@ function collectAll(h) {
 }
 function awardUncontested(state, winner) {
   const h = state.hand;
+  returnUncalled(state);
   collectAll(h);
   state.seats[winner].chips += h.pot;
   h.toAct = -1;
@@ -799,7 +870,7 @@ function showdown(state) {
   pots.forEach((pot) => {
     if (pot.eligible.length === 1) {
       const only = pot.eligible[0].id;
-      back[only] = (back[only] || 0) + pot.amount;
+      won[only] = (won[only] || 0) + pot.amount;
       return;
     }
     const winners2 = findPotWinners(pot.eligible, board).sort((a, b) => (a.id - h.dealer - 1 + n) % n - (b.id - h.dealer - 1 + n) % n);
@@ -808,6 +879,16 @@ function showdown(state) {
       won[w.id] = (won[w.id] || 0) + share + (k === 0 ? pot.amount - share * winners2.length : 0);
     });
   });
+  const top = participants.filter((p) => !p.folded).reduce((a, b) => b.investment > a.investment ? b : a);
+  const unmatched = Math.min(
+    won[top.id] || 0,
+    top.investment - Math.max(0, ...participants.filter((p) => p.id !== top.id).map((p) => p.investment))
+  );
+  if (unmatched > 0) {
+    won[top.id] -= unmatched;
+    back[top.id] = unmatched;
+    if (!won[top.id]) delete won[top.id];
+  }
   const shown = {};
   Object.keys(h.players).map(Number).forEach((seat) => {
     if (!h.players[seat].folded) shown[seat] = h.players[seat].hole;
@@ -839,6 +920,8 @@ function viewFor(state, playerId) {
       sittingOut: !!s.sittingOut,
       leaving: s.leaving,
       bot: !!s.bot,
+      // Which sit-down this is (host buttons name it, so they can't hit a newcomer).
+      sid: s.sid ?? null,
       // A chip change from the host that lands when the hand ends.
       pendingChips: state.pendingChips?.[s.playerId] || 0,
       // The seat the host is moving them to when this hand ends, if any.
@@ -2199,6 +2282,7 @@ function addChatLine(log, line) {
 // src/engine/friendServer.js
 var SERVER_RECORD_VERSION = 1;
 var TURN_MS = 3e4;
+var SEAT_CMDS = /* @__PURE__ */ new Set(["removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute"]);
 var NEXT_HAND_MS = 5e3;
 var BOT_THINK_MS = [700, 1500];
 var RUNOUT_STREET_MS = 1600;
@@ -2376,6 +2460,9 @@ var Table = class {
   }
   hostDo(m) {
     const s = this.rec.state;
+    if (m.sid != null && SEAT_CMDS.has(m.t) && s.seats[Number(m.seat)]?.sid !== m.sid) {
+      throw new TableError("That seat changed before your tap. Check who sits there now.");
+    }
     if (m.t === "addBot") this.addBotAt(Number(m.seat));
     else if (m.t === "removeBot") this.update(removeBot(s, Number(m.seat)));
     else if (m.t === "adjustChips") this.update(adjustChips(s, Number(m.seat), Number(m.delta)));
