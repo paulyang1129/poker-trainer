@@ -23,13 +23,20 @@ async function test(name, fn) {
 }
 
 // A tiny "database": one stored record, written as JSON like the real one.
-function server(start = 1_000_000) {
+// Seeded, so a run deals the same cards every time (a random deal could, now and
+// then, bust two of three players and leave no next hand to deal).
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function server(start = 1_000_000, seed = 7) {
   let stored = null;
+  const rng = seeded(seed);
   let now = start;
   const fixedTiming = { botDelay: () => 1000 };
   const call = (req) => {
     const rec = stored ? JSON.parse(stored) : null;
-    const res = handleRequest(rec, { code: 'ABCDE', ...req }, { now, rng: Math.random, timing: fixedTiming });
+    const res = handleRequest(rec, { code: 'ABCDE', ...req }, { now, rng, timing: fixedTiming });
     if (res.closed) stored = null;
     else if (res.changed) stored = JSON.stringify(res.record);
     return res;
