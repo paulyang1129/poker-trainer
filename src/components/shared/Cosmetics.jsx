@@ -225,72 +225,9 @@ export function TitleTag({ title, size = 10, testId }) {
   );
 }
 
-// Card designs (the Cards kind): how every card you see looks, back and face.
-// back: fill, edge and the lattice/emblem color ('r,g,b').
-// face: bg (fill), red / black ink (or ink per suit), font (the rank's
-// lettering on the bigger cards) and frame (a thin inner border on the bigger
-// cards). Faces stay plain on purpose: a big, high-contrast rank and suit,
-// no patterns, glows or rings, so every design reads cleanly when dealt.
-const SERIF = "Georgia, 'Times New Roman', serif";
-const CONDENSED = "'Barlow Condensed', 'Arial Narrow', sans-serif";
-export const CARD_DESIGNS = {
-  'cards-crimson': {
-    back: { bg: 'linear-gradient(145deg, #9f1239 0%, #4c0519 100%)', edge: 'rgba(255,255,255,0.55)', line: '255,255,255' },
-    face: { bg: 'linear-gradient(150deg, #fffaf2 0%, #f6e7d4 100%)', red: '#b4122f', black: '#1c1917', font: SERIF, frame: 'rgba(180,18,47,0.35)' },
-  },
-  'cards-emerald': {
-    back: { bg: 'linear-gradient(145deg, #065f46 0%, #022c22 100%)', edge: 'rgba(250,204,21,0.6)', line: '250,204,21' },
-    face: { bg: 'linear-gradient(150deg, #f3faf5 0%, #dcefe2 100%)', red: '#be123c', black: '#064e3b', font: CONDENSED, frame: 'rgba(6,78,59,0.3)' },
-  },
-  'cards-four-color': {
-    back: { bg: 'linear-gradient(145deg, #334155 0%, #0f172a 100%)', edge: 'rgba(255,255,255,0.5)', line: '148,163,184' },
-    face: { bg: '#ffffff', ink: { s: '#111111', h: '#d61f1f', d: '#1d4ed8', c: '#15803d' } },
-  },
-  'cards-midnight': {
-    back: { bg: 'linear-gradient(145deg, #1f2937 0%, #030712 100%)', edge: 'rgba(203,213,225,0.6)', line: '203,213,225' },
-    face: { bg: 'linear-gradient(150deg, #283548 0%, #172033 100%)', red: '#ff8a9a', black: '#f8fafc', frame: 'rgba(203,213,225,0.25)' },
-  },
-  'cards-royal': {
-    back: { bg: 'linear-gradient(145deg, #6d28d9 0%, #2e1065 100%)', edge: 'rgba(252,211,77,0.7)', line: '252,211,77' },
-    face: { bg: 'linear-gradient(150deg, #fffdf5 0%, #f2e8d2 100%)', red: '#9d174d', black: '#3b0764', font: SERIF, frame: 'rgba(161,98,7,0.55)' },
-  },
-  'cards-ocean': {
-    back: { bg: 'linear-gradient(145deg, #0891b2 0%, #164e63 100%)', edge: 'rgba(165,243,252,0.7)', line: '207,250,254' },
-    face: { bg: 'linear-gradient(180deg, #f2fdff 0%, #d7f2f7 100%)', red: '#e11d48', black: '#0c4a6e', font: CONDENSED, frame: 'rgba(8,145,178,0.35)' },
-  },
-  'cards-gold': {
-    back: { bg: 'linear-gradient(145deg, #fbbf24 0%, #b45309 100%)', edge: 'rgba(69,26,3,0.6)', line: '69,26,3' },
-    face: { bg: 'linear-gradient(150deg, #fffaf0 0%, #f8e3a6 100%)', red: '#991b1b', black: '#3f1d06', font: SERIF, frame: 'rgba(161,98,7,0.6)' },
-  },
-  'cards-neon': {
-    back: { bg: 'linear-gradient(145deg, #312e81 0%, #0b0b1a 100%)', edge: 'rgba(244,114,182,0.85)', line: '103,232,249' },
-    face: { bg: 'linear-gradient(150deg, #1e1b4b 0%, #111027 100%)', red: '#ff7ac6', black: '#7ff0ff', font: CONDENSED, frame: 'rgba(103,232,249,0.4)' },
-  },
-  'cards-classic-blue': {
-    back: { bg: 'linear-gradient(145deg, #1d4ed8 0%, #1e3a8a 100%)', edge: 'rgba(255,255,255,0.6)', line: '255,255,255' },
-    face: { bg: '#ffffff', red: '#c81e1e', black: '#111111', frame: 'rgba(29,78,216,0.3)' },
-  },
-  'cards-rose': {
-    back: { bg: 'linear-gradient(145deg, #ec4899 0%, #9d174d 100%)', edge: 'rgba(255,255,255,0.65)', line: '255,240,246' },
-    face: { bg: 'linear-gradient(150deg, #fffafc 0%, #fbe4ee 100%)', red: '#be123c', black: '#3f0d23', font: SERIF, frame: 'rgba(190,18,60,0.3)' },
-  },
-  'cards-sunset': {
-    back: { bg: 'linear-gradient(145deg, #fb923c 0%, #be123c 100%)', edge: 'rgba(254,243,199,0.7)', line: '254,243,199' },
-    face: { bg: 'linear-gradient(150deg, #fffbf5 0%, #fde9d3 100%)', red: '#c2261a', black: '#3b1408', font: CONDENSED, frame: 'rgba(194,65,12,0.35)' },
-  },
-  'cards-arctic': {
-    back: { bg: 'linear-gradient(145deg, #e0f2fe 0%, #7dd3fc 100%)', edge: 'rgba(14,116,144,0.55)', line: '12,74,110' },
-    face: { bg: '#ffffff', red: '#dc2626', black: '#0c4a6e', frame: 'rgba(14,116,144,0.3)' },
-  },
-  'cards-obsidian': {
-    back: { bg: 'linear-gradient(145deg, #27272a 0%, #000000 100%)', edge: 'rgba(250,204,21,0.7)', line: '250,204,21' },
-    face: { bg: 'linear-gradient(150deg, #1f1f23 0%, #0d0d10 100%)', red: '#ff7070', black: '#fde68a', font: SERIF, frame: 'rgba(250,204,21,0.35)' },
-  },
-  'cards-platinum': {
-    back: { bg: 'linear-gradient(145deg, #e5e7eb 0%, #6b7280 100%)', edge: 'rgba(17,24,39,0.5)', line: '31,41,55' },
-    face: { bg: 'linear-gradient(150deg, #ffffff 0%, #e5e7eb 100%)', red: '#b91c1c', black: '#111827', font: CONDENSED, frame: 'rgba(75,85,99,0.4)' },
-  },
-};
+// Card designs (the Cards kind) live in ui/cardDesigns.js (plain data, so the
+// unit tests can check every face's contrast).
+export { CARD_DESIGNS } from '../../ui/cardDesigns.js';
 
 // Table felts (the Felt kind): the felt of every table you see (your screen
 // only). colors: four stops of the felt's spotlight, from the middle out, like
@@ -354,6 +291,77 @@ export const FELT_DESIGNS = {
       { img: `radial-gradient(circle at 20% 30%, rgba(255,255,255,0.55) 0 ${px(0.9, k)}, transparent ${px(1.4, k)})`, size: `${px(53, k)} ${px(47, k)}` },
       { img: `radial-gradient(circle at 70% 60%, rgba(255,255,255,0.4) 0 ${px(0.7, k)}, transparent ${px(1.2, k)})`, size: `${px(37, k)} ${px(41, k)}` },
       { img: `radial-gradient(circle at 45% 85%, rgba(254,240,138,0.45) 0 ${px(0.8, k)}, transparent ${px(1.3, k)})`, size: `${px(71, k)} ${px(63, k)}` },
+    ],
+  },
+  // Scenes in the style of Galaxy (Paul asked Dec 25 for more like it, each its
+  // own): soft glows of color and a scatter of small lights, kept dark in the
+  // middle where the board and the pot sit.
+  'felt-northern-lights': {
+    colors: ['#123a4a', '#0c2a38', '#081c27', '#030d14'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 70% 16% at 35% 22%, rgba(52,211,153,0.28), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 60% 14% at 65% 30%, rgba(34,211,238,0.22), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 55% 12% at 30% 78%, rgba(168,85,247,0.18), transparent 70%)' },
+      { img: `radial-gradient(circle at 30% 40%, rgba(255,255,255,0.5) 0 ${px(0.8, k)}, transparent ${px(1.3, k)})`, size: `${px(47, k)} ${px(53, k)}` },
+      { img: `radial-gradient(circle at 70% 20%, rgba(209,250,229,0.4) 0 ${px(0.7, k)}, transparent ${px(1.2, k)})`, size: `${px(61, k)} ${px(43, k)}` },
+    ],
+  },
+  'felt-deep-sea': {
+    colors: ['#0f4c75', '#0a3a5c', '#062742', '#021424'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 60% 30% at 50% 0%, rgba(125,211,252,0.3), transparent 75%)' },
+      { img: 'radial-gradient(ellipse 30% 25% at 15% 75%, rgba(45,212,191,0.18), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 28% 22% at 85% 65%, rgba(56,189,248,0.16), transparent 70%)' },
+      { img: `radial-gradient(circle at 50% 50%, transparent 0 ${px(1.6, k)}, rgba(186,230,253,0.35) ${px(1.7, k)} ${px(2.4, k)}, transparent ${px(2.5, k)})`, size: `${px(67, k)} ${px(59, k)}` },
+      { img: `radial-gradient(circle at 30% 70%, transparent 0 ${px(1, k)}, rgba(186,230,253,0.3) ${px(1.1, k)} ${px(1.6, k)}, transparent ${px(1.7, k)})`, size: `${px(41, k)} ${px(47, k)}` },
+    ],
+  },
+  'felt-lava': {
+    colors: ['#3a1410', '#2a0d0a', '#1c0806', '#0d0303'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 28% 22% at 12% 25%, rgba(249,115,22,0.35), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 30% 24% at 88% 72%, rgba(239,68,68,0.32), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 22% 18% at 78% 18%, rgba(251,146,60,0.25), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 24% 18% at 22% 85%, rgba(234,88,12,0.28), transparent 70%)' },
+      { img: `radial-gradient(circle at 40% 40%, rgba(253,186,116,0.55) 0 ${px(0.9, k)}, transparent ${px(1.5, k)})`, size: `${px(43, k)} ${px(57, k)}` },
+    ],
+  },
+  'felt-rose-nebula': {
+    colors: ['#3b1640', '#2b0f30', '#1c0920', '#0d0410'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 45% 35% at 70% 30%, rgba(244,114,182,0.3), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 35% 30% at 25% 70%, rgba(192,132,252,0.28), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 20% 15% at 50% 50%, rgba(251,207,232,0.1), transparent 70%)' },
+      { img: `radial-gradient(circle at 25% 25%, rgba(255,255,255,0.6) 0 ${px(0.7, k)}, transparent ${px(1.2, k)})`, size: `${px(29, k)} ${px(31, k)}` },
+      { img: `radial-gradient(circle at 60% 80%, rgba(251,207,232,0.5) 0 ${px(1, k)}, transparent ${px(1.6, k)})`, size: `${px(73, k)} ${px(67, k)}` },
+    ],
+  },
+  'felt-fireflies': {
+    colors: ['#173d26', '#10301d', '#0a2114', '#04120a'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 50% 40% at 50% 110%, rgba(21,128,61,0.35), transparent 75%)' },
+      { img: `radial-gradient(circle at 30% 40%, rgba(253,224,71,0.85) 0 ${px(1.2, k)}, rgba(253,224,71,0.18) ${px(2, k)}, transparent ${px(5, k)})`, size: `${px(83, k)} ${px(71, k)}` },
+      { img: `radial-gradient(circle at 70% 65%, rgba(190,242,100,0.75) 0 ${px(1, k)}, rgba(190,242,100,0.15) ${px(1.8, k)}, transparent ${px(4.5, k)})`, size: `${px(59, k)} ${px(97, k)}` },
+      { img: `radial-gradient(circle at 15% 85%, rgba(253,230,138,0.6) 0 ${px(0.8, k)}, transparent ${px(3, k)})`, size: `${px(47, k)} ${px(53, k)}` },
+    ],
+  },
+  'felt-frost': {
+    colors: ['#3a5f80', '#2b4a68', '#1d354d', '#0f1f30'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 35% 40% at 0% 0%, rgba(224,242,254,0.3), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 35% 40% at 100% 100%, rgba(224,242,254,0.26), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 25% 30% at 100% 0%, rgba(186,230,253,0.18), transparent 70%)' },
+      { img: `radial-gradient(circle at 50% 50%, rgba(255,255,255,0.65) 0 ${px(0.8, k)}, transparent ${px(1.3, k)})`, size: `${px(37, k)} ${px(41, k)}` },
+      { img: `radial-gradient(circle at 20% 70%, rgba(224,242,254,0.45) 0 ${px(1.1, k)}, transparent ${px(1.7, k)})`, size: `${px(79, k)} ${px(61, k)}` },
+    ],
+  },
+  'felt-twilight': {
+    colors: ['#3b2a5c', '#2c1f47', '#1e1533', '#0f0a1c'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 80% 35% at 50% 105%, rgba(251,146,60,0.4), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 60% 25% at 50% 100%, rgba(244,63,94,0.3), transparent 70%)' },
+      { img: `radial-gradient(circle at 30% 30%, rgba(255,255,255,0.6) 0 ${px(0.7, k)}, transparent ${px(1.2, k)})`, size: `${px(41, k)} ${px(37, k)}` },
+      { img: `radial-gradient(circle at 70% 15%, rgba(254,240,138,0.5) 0 ${px(0.9, k)}, transparent ${px(1.4, k)})`, size: `${px(67, k)} ${px(53, k)}` },
     ],
   },
 };

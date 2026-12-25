@@ -708,7 +708,7 @@ async function itemShop(vp) {
 // Every card design on the Review tab (its card picker shows the whole deck,
 // your hand and a board), to check each design's faces read well.
 async function cardDesigns(vp) {
-  const designs = ['cards-classic-blue', 'cards-crimson', 'cards-rose', 'cards-emerald', 'cards-four-color', 'cards-midnight', 'cards-sunset', 'cards-royal', 'cards-arctic', 'cards-ocean', 'cards-obsidian', 'cards-gold', 'cards-platinum', 'cards-neon'];
+  const designs = ['cards-classic-blue', 'cards-crimson', 'cards-mint', 'cards-rose', 'cards-emerald', 'cards-coral', 'cards-four-color', 'cards-lavender', 'cards-midnight', 'cards-sunset', 'cards-forest', 'cards-royal', 'cards-arctic', 'cards-cosmos', 'cards-ocean', 'cards-aurora', 'cards-obsidian', 'cards-ember', 'cards-gold', 'cards-deep-sea', 'cards-platinum', 'cards-neon'];
   const ctx = await newContext(vp);
   const page = await ctx.newPage();
   watchErrors(page, `${vp.name}-card-designs`);
@@ -758,7 +758,7 @@ if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
 // Every felt with a design, at a 5-bot table after the flop: the cards, chips
 // and bets must still read cleanly on the pattern.
 async function feltDesigns(vp) {
-  const felts = ['felt-pinstripe', 'felt-argyle', 'felt-tartan', 'felt-ripple', 'felt-sunburst', 'felt-galaxy'];
+  const felts = ['felt-pinstripe', 'felt-argyle', 'felt-tartan', 'felt-ripple', 'felt-sunburst', 'felt-galaxy', 'felt-northern-lights', 'felt-deep-sea', 'felt-lava', 'felt-rose-nebula', 'felt-fireflies', 'felt-frost', 'felt-twilight'];
   const ctx = await newContext(vp);
   const page = await ctx.newPage();
   watchErrors(page, `${vp.name}-felt-designs`);
