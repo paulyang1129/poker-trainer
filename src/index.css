@@ -690,3 +690,19 @@ summary::-webkit-details-marker { display: none; }
 @media (max-width: 639px) {
   .shop-overlay { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
+
+/* Shop button on the corner of your own avatar at a table (shared/SeatShop.jsx).
+   Top left, where nothing else sits (a table item sits bottom left, the cards to
+   the right). The drawn button is 22px; its tap area reaches 36px. */
+.seat-shop-wrap { position: relative; display: inline-flex; }
+.seat-shop-btn {
+  position: absolute; top: -8px; left: -10px; z-index: 6;
+  width: 22px; height: 22px; border-radius: 9999px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(160deg, #f59e0b, #b45309);
+  border: 1.5px solid rgba(0,0,0,0.55);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+  cursor: pointer;
+}
+.seat-shop-btn::before { content: ''; position: absolute; inset: -7px; border-radius: 9999px; }
+.seat-shop-btn:active { transform: scale(0.92); }

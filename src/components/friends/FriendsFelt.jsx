@@ -23,6 +23,7 @@ import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
 import { fmt } from '../../engine/constants';
 import { titleOf } from '../../engine/cosmetics';
+import SeatShop from '../shared/SeatShop';
 
 // A 9-seat table needs a taller oval than the Bots one (220px) for eight seats to
 // fit around it without touching; when the screen is short, shorter seats let it
@@ -98,7 +99,7 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // (off in the Trainer, where everyone else is a bot). topAside: on a computer
 // screen, `top` goes in a column beside the table instead of above it (the
 // Trainer's practice situation story).
-export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, moveFrom = null, onMoveTo, top = null, bar = null, mode = 'friends', botTags = true, topAside = false }) {
+export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, moveFrom = null, onMoveTo, top = null, bar = null, mode = 'friends', botTags = true, topAside = false, onShop = null }) {
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
@@ -273,11 +274,12 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
         folded={myP.folded}
         chipFlash={flash}
         position={POSITION(h, view.mySeat)}
+        onShop={onShop}
       />
     ) : (
       // Seated but not in this hand (or no hand yet): no cards to show.
       <div className="flex flex-col items-center gap-1">
-        {myAvatar(<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>)}
+        <SeatShop onShop={onShop}>{myAvatar(<ChatAnchor seat={view.mySeat}><SeatAvatar avatarId={me.avatar} size={HERO_AVATAR.size} look={me.look} /></ChatAnchor>)}</SeatShop>
         <span key={flash || 'none'} data-testid="chip-player" style={CHIP_TEXT.lg}
           className={flash === 'win' ? 'chip-flash-win' : flash === 'lose' ? 'chip-flash-lose' : ''}>{fmt(me.chips)}</span>
         <span style={{ fontSize: 9, color: '#6b7280', fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase' }}>

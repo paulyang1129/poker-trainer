@@ -79,7 +79,7 @@ function useCountdown(msLeft, stamp) {
   return deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
 }
 
-export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange }) {
+export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange, onOpenShop = null }) {
   const [phase, setPhase] = useState('lobby');       // lobby | connecting | table | closed
   // What you typed in the lobby comes back after a reload.
   const [lobby0] = useState(() => (resumeOn() ? loadResume('friends-lobby') : null) || {});
@@ -355,7 +355,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       )}
 
       {phase === 'table' && view && meta && (
-        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat }} noteUp={!!(toast || note)}
+        <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat, onOpenShop }} noteUp={!!(toast || note)}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -449,7 +449,7 @@ function StackField({ stackText, setStackText, input }) {
 
 // ── The table ────────────────────────────────────────────────────────────────
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
@@ -807,7 +807,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined}
         moveFrom={meta.isHost ? moving : null}
         onMoveTo={(to) => { send({ t: 'move', seat: moving, to }); setMoving(null); }}
-        onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)} />
+        onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)}
+        onShop={onOpenShop} />
       {cardSeat != null && view.seats[cardSeat] && !meta.isHost && (
         <PlayerCard seat={view.seats[cardSeat]} onClose={() => setCardSeat(null)} />
       )}

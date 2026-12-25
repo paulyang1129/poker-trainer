@@ -15,6 +15,9 @@
  *        too), not on theirs.
  * IS-05: on a short phone screen the shop's Done button stays on screen while
  *        the list scrolls, and closes the shop.
+ * IS-07: the shop button on your own avatar at a table (Bots on a phone, and
+ *        Friends) opens the shop on Table items; what you buy shows on your
+ *        seat straight away and you're still at the table.
  */
 import { test, expect } from '@playwright/test';
 
@@ -267,4 +270,46 @@ test('IS-06 · your card design is used for the board and the bots\' cards too',
   await page.getByTestId('item-cards-gold-off').click();
   await page.getByTestId('chip-shop-close').click();
   await expect(bots.locator('[data-design]')).toHaveCount(0);
+});
+
+test('IS-07 · the shop button by your seat opens the shop on Table items', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 760 });
+  await seed(page, { bank: 1_000_000, tab: 'bots', overrides: { botFold: true, botActionDelay: 10 } });
+  await page.goto('/');
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await page.waitForFunction(() => window.__POKER_STATE__?.phase && window.__POKER_STATE__.phase !== 'setup', null, { timeout: 10_000 });
+
+  const seat = page.locator('[data-mode="bots"] [data-testid="hero-seat"]');
+  const btn = seat.getByTestId('seat-shop');
+  await expect(btn).toBeVisible();
+  // On screen and big enough to tap.
+  const box = await btn.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.width).toBeGreaterThanOrEqual(20);
+  await btn.click();
+  await expect(page.getByTestId('item-shop')).toBeVisible();
+  await expect(page.getByTestId('item-kind-table')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('shop-spendable')).toHaveText('900,000');
+  await buy(page, 'table-coffee');
+  await page.getByTestId('chip-shop-close').click();
+  await expect(seat.getByTestId('seat-table-item')).toHaveAttribute('data-item', 'table-coffee');
+  // Still seated at the table.
+  expect(await page.evaluate(() => window.__POKER_STATE__.phase)).not.toBe('setup');
+
+  // A Friends table: the same button by your own avatar (here the host, not dealt in yet).
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId('stand-up-btn').click();
+  const yes = page.getByTestId('leave-confirm-yes');
+  if (await yes.isVisible().catch(() => false)) await yes.click();
+  await hostTable(page, 'Paul');
+  const friendsBtn = page.locator('[data-mode="friends"]').getByTestId('seat-shop');
+  await expect(friendsBtn).toBeVisible();
+  // The host's own avatar still opens their seat controls.
+  await expect(page.getByTestId('friends-manage-me')).toBeVisible();
+  await friendsBtn.click();
+  await expect(page.getByTestId('item-kind-table')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('item-table-coffee')).toHaveAttribute('data-worn', 'true');
+  await page.getByTestId('chip-shop-close').click();
+  await expect(page.getByTestId('friends-host-panel')).toHaveCount(0);
 });

@@ -12,6 +12,7 @@
 //                    (crowded tables on short screens)
 // The sizes of top/side/row/mini are in src/ui/seatLayout.js (SEAT_SIZES): keep them in step.
 import Card from './Card';
+import SeatShop from './SeatShop';
 import { fmt } from '../../engine/constants';
 import { botAvatarStyle, HERO_AVATAR, CHIP_TEXT } from '../../ui/theme';
 
@@ -106,6 +107,7 @@ export default function PlayerSeat({
   acting = false,    // this seat is deciding right now: gold ring on the avatar
   lastAction = null, // what this seat did last on this street, e.g. "Call 2,000"
   showCards = true,  // false: a seat that isn't in this hand (Friends), no card backs
+  onShop = null,     // hero only: a shop button on the avatar's corner (shared/SeatShop.jsx)
 }) {
   const avatarSizes = { hero: HERO_AVATAR.size, opp: 46, top: 32, side: 28, row: 28, mini: 24 };
   const avSize = avatarSizes[variant] ?? HERO_AVATAR.size;
@@ -127,7 +129,7 @@ export default function PlayerSeat({
   if (variant === 'hero') {
     return (
       <div className="hero-seat" data-testid="hero-seat">
-        <div className="hero-avatar drop-shadow-lg">{avatar}</div>
+        <div className="hero-avatar drop-shadow-lg"><SeatShop onShop={onShop}>{avatar}</SeatShop></div>
         <div className="hero-cards flex gap-2 drop-shadow-lg">
           {[0, 1].map(i => (
             // On a fold the card turns face down where it lies, then slides flat onto
