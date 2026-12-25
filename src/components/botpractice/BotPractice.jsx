@@ -1,3 +1,4 @@
+import { joinNames } from './joinNames';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { buildSidePots, findPotWinners, splitPot, uncalledExcess } from '../../engine/sidePots.js';
 import Card from '../shared/Card';
@@ -1088,18 +1089,24 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         }
         const lost     = startChips - newPlayerChips;
         const handName = evaluateBestHand([...bestBot.holeCards, ...board])?.name || '';
+        // Bots that tie the best hand share the pot with it: name them all
+        // (two bots splitting used to read "Blake wins!").
+        const winners  = activeBots.filter(b => b === bestBot
+          || compareHands([...b.holeCards, ...board], [...bestBot.holeCards, ...board]) === 'split');
+        const names    = joinNames(winners.map(b => b.name));
+        const plural   = winners.length > 1;
         if (playerNet > 0) {
           // A short all-in bot won the main pot, but the player won the bigger side
           // pot (this read "Alex wins! −$-40,000" before).
           const mine = evaluateBestHand([...pCards, ...board])?.name || '';
           message = `You win the side pot! +${fmt(playerNet)}`;
-          sub = `${bestBot.name} won the main pot${handName ? ` with ${handName}` : ''}${mine ? ` · you had ${mine}` : ''}`;
+          sub = `${names} ${plural ? 'split' : 'won'} the main pot${handName ? ` with ${handName}` : ''}${mine ? ` · you had ${mine}` : ''}`;
         } else if (playerNet === 0) {
-          message = `${bestBot.name} wins the main pot. You broke even`;
-          sub = handName ? `${bestBot.name} had ${handName}` : '';
+          message = `${names} ${plural ? 'split' : 'wins'} the main pot. You broke even`;
+          sub = handName ? `${plural ? 'Each' : bestBot.name} had ${handName}` : '';
         } else {
-          message = `${bestBot.name} wins! −${fmt(lost)}`;
-          sub = handName ? `${bestBot.name} had ${handName}` : '';
+          message = `${names} ${plural ? 'win' : 'wins'}! −${fmt(lost)}`;
+          sub = handName ? `${plural ? 'Each' : bestBot.name} had ${handName}` : '';
         }
       }
     }
@@ -2206,7 +2213,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <p className="text-base font-bold text-white tabular-nums">{lastSession.hands}</p>
-                <p className="text-[10px] text-gray-400">hands</p>
+                <p className="text-[10px] text-gray-400">{lastSession.hands === 1 ? 'hand' : 'hands'}</p>
               </div>
               <div className="rounded-xl py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <p className="text-base font-bold text-white tabular-nums">{lastSession.biggestWin > 0 ? fmt(lastSession.biggestWin) : '—'}</p>
@@ -2214,7 +2221,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
               </div>
               <div className="rounded-xl py-2" style={{ background: 'rgba(255,255,255,0.04)' }}>
                 <p className="text-base font-bold tabular-nums" style={{ color: lastSession.mistakes ? '#fca5a5' : '#fff' }}>{lastSession.mistakes}</p>
-                <p className="text-[10px] text-gray-400">mistakes</p>
+                <p className="text-[10px] text-gray-400">{lastSession.mistakes === 1 ? 'mistake' : 'mistakes'}</p>
               </div>
             </div>
             <button
