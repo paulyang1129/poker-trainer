@@ -1,0 +1,203 @@
+/**
+ * tableSession.js — one player's seat at a server-run friends table (no React).
+ *
+ * The server (engine/friendServer.js behind platform/friendServerNet.js) holds
+ * the table; this only sends your requests, takes the views it gets back or
+ * has pushed to it (your own cards and what's public), and keeps two small
+ * jobs a server without timers can't do itself:
+ *   - Ticking: when a clock is due (a bot's move, the next run-out street, a turn
+ *     that ran out, the next deal) one browser asks the server to run it. The
+ *     player in the lowest seat that's online goes first; everyone else waits a
+ *     little longer, so it still happens if that player's tab is gone.
+ *   - Away: a seated person whose tab has been gone a while is reported, and the
+ *     server sits them out if it hasn't heard from them either.
+ *
+ * Same hooks as the old host-run sessions: onView(view, meta), onError(msg),
+ * onClosed(msg), onChat(lines). meta.connected comes from presence here.
+ */
+import { playerTopic, AWAY_MS } from '../../engine/friendServer.js';
+import { NetError } from '../../platform/friendNet.js';
+
+const TICK_SLACK_MS = 60;        // a little after the deadline, so the server sees it as due
+const TICK_STAGGER_MS = 1_200;   // each browser further down the line waits this much longer
+// A push can go missing (a dropped connection). While a hand is on and nothing
+// has come from the table for this long, ask for it again.
+const QUIET_RESYNC_MS = 12_000;
+
+export class TableSession {
+  constructor({ net, me, onView, onError, onClosed, onChat, onNote }) {
+    Object.assign(this, { net, me, onView, onError, onClosed, onChat, onNote });
+    this.rev = -1;
+    this.view = null; this.meta = null;
+    this.missing = new Map();    // seat → when presence last lost it
+  }
+
+  get isHost() { return !!this.meta?.isHost; }
+
+  async open(settings) {
+    const reply = await this.net.call({ op: 'open', ...this.me, settings });
+    if (reply.t !== 'state') throw new NetError(reply.msg || 'Could not open a table. Try again.');
+    this.code = reply.meta.code;
+    await this.attach();
+    this.take(reply);
+    return this.code;
+  }
+
+  async join(code) {
+    this.code = code;
+    const reply = await this.net.call({ op: 'hello', code, ...this.me });
+    if (reply.t === 'closed') throw new NetError(reply.msg || 'That table has closed.', 'closed');
+    if (reply.t !== 'state') throw new NetError(reply.msg || 'Could not join that table.');
+    await this.attach();
+    this.take(reply);
+  }
+
+  async attach() {
+    this.topic = await playerTopic(this.code, this.me.playerId);
+    this.unlisten = this.net.listen(this.topic, (m) => this.take(m), () => this.resync());
+    this.pres = this.net.presence(this.code, () => this.presenceChanged());
+    this.awayTimer = setInterval(() => { this.checkAway(); this.checkQuiet(); }, 4_000);
+    // Back from the background (a phone): pushes may have been missed.
+    this.onVisible = () => { if (document.visibilityState === 'visible') this.resync(); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisible);
+  }
+
+  // Everything from the server lands here: replies and pushes alike.
+  take(m) {
+    if (this.done || !m || typeof m !== 'object') return;
+    this.note(`in ${m.t}${m.rev != null ? ` r${m.rev}` : ''}${m.view?.hand ? ` h${m.view.hand.num} ${m.view.hand.street} act${m.view.hand.toAct}${m.view.hand.result ? ' result' : ''}` : ''}${m.meta ? ` due${m.meta.dueMs}` : ''}${m.msg ? ` ${m.msg}` : ''}`);
+    if (m.chatLog && Array.isArray(m.chatLog)) this.onChat?.(m.chatLog);
+    if (Array.isArray(m.chat)) this.onChat?.(m.chat);
+    if (m.t === 'state') {
+      // Pushes can overtake each other: an older table than we have is ignored.
+      if (typeof m.rev === 'number' && m.rev < this.rev) return;
+      // The same table again (a tick that found nothing due yet): don't ask again straight away.
+      this.sameRev = typeof m.rev === 'number' && m.rev === this.rev;
+      this.rev = typeof m.rev === 'number' ? m.rev : this.rev;
+      this.view = m.view; this.meta = m.meta; this.metaAt = Date.now(); this.heardAt = Date.now();
+      this.pres?.set({ seat: m.view?.mySeat ?? -1 });
+      this.emit();
+      this.scheduleTick();
+    } else if (m.t === 'chat' && m.line) this.onChat?.([m.line]);
+    else if (m.t === 'error') { if (m.state) this.take(m.state); this.onError?.(m.msg); }
+    else if (m.t === 'closed') { this.finish(); this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
+  }
+
+  onlineSeats() {
+    const seats = new Set();
+    for (const p of this.pres?.list() || []) if (Number.isInteger(p?.seat) && p.seat >= 0) seats.add(p.seat);
+    return seats;
+  }
+
+  // Hands the screen the latest view. Presence alone (who's online) only
+  // redraws when someone came or went, and the clocks are counted down from
+  // when the server sent them, so a redraw never restarts the turn clock.
+  emit(onlyIfOnlineChanged = false) {
+    if (!this.view) return;
+    const online = this.onlineSeats();
+    if (this.view.mySeat >= 0) online.add(this.view.mySeat);
+    const connected = this.view.seats.map((s, i) => !!s && (!!s.bot || online.has(i)));
+    const key = connected.join();
+    if (onlyIfOnlineChanged && key === this.connectedKey) return;
+    this.connectedKey = key;
+    const gone = Date.now() - (this.metaAt || Date.now());
+    const left = (ms) => (ms > 0 ? Math.max(1, ms - gone) : ms);
+    // A move sent and not yet answered: your buttons go grey straight away, so a
+    // second tap can't go in on the old turn.
+    const view = this.moving ? { ...this.view, legal: null } : this.view;
+    this.onView(view, {
+      ...this.meta, connected,
+      turnMsLeft: left(this.meta?.turnMsLeft), nextHandMsLeft: left(this.meta?.nextHandMsLeft),
+    });
+  }
+
+  presenceChanged() {
+    this.emit(true);
+    // Whoever goes first at ticking may have changed.
+    this.scheduleTick();
+  }
+
+  // My place in line to send a due tick: the lowest online seat goes first.
+  tickRank() {
+    const online = [...this.onlineSeats()].filter(i => this.view?.seats[i] && !this.view.seats[i].bot).sort((a, b) => a - b);
+    const mine = this.view?.mySeat ?? -1;
+    const i = online.indexOf(mine);
+    return i >= 0 ? i : online.length;
+  }
+
+  scheduleTick() {
+    clearTimeout(this.tickTimer);
+    const due = this.meta?.dueMs;
+    if (this.done || !(due >= 0)) return;
+    const wait = due + TICK_SLACK_MS + this.tickRank() * TICK_STAGGER_MS - (Date.now() - (this.metaAt || Date.now()));
+    this.tickTimer = setTimeout(() => this.request({ op: 'tick' }, true), Math.max(this.sameRev ? 300 : 0, wait));
+  }
+
+  checkAway() {
+    if (this.done || !this.view || this.tickRank() !== 0) return;
+    const online = this.onlineSeats();
+    const now = Date.now();
+    const report = [];
+    this.view.seats.forEach((s, i) => {
+      if (!s || s.bot || s.away || online.has(i) || i === this.view.mySeat) { this.missing.delete(i); return; }
+      if (!this.missing.has(i)) this.missing.set(i, now);
+      else if (now - this.missing.get(i) >= AWAY_MS) report.push(i);
+    });
+    if (report.length) { report.forEach(i => this.missing.set(i, now)); this.request({ op: 'away', m: { seats: report } }, true); }
+  }
+
+  checkQuiet() {
+    const h = this.view?.hand;
+    if (this.done || !h || h.result) return;
+    if (Date.now() - (this.heardAt || 0) >= QUIET_RESYNC_MS) { this.heardAt = Date.now(); this.request({ op: 'tick' }, true); }
+  }
+
+  resync() { if (!this.done && this.code) this.request({ op: 'hello', ...this.me }, true); }
+
+  // The last few things this session saw and sent, for the e2e tests' failure output (?net=local only).
+  note(line) {
+    if (this.net?.name !== 'local') return;
+    const t = (this.trace ||= []);
+    t.push(`${(performance.now() / 1000).toFixed(2)} ${line}`);
+    if (t.length > 80) t.shift();
+    if (typeof window !== 'undefined') window.__friendsTrace = t;
+  }
+
+  async request(req, quiet = false) {
+    if (this.done) return;
+    this.note(`out ${req.op}${req.m?.t ? ` ${req.m.t}` : ''}${req.m?.action?.type ? ` ${req.m.action.type}` : ''} (had r${this.rev})`);
+    this.inFlight = (this.inFlight || 0) + 1;
+    try {
+      const reply = await this.net.call({ ...req, code: this.code, playerId: this.me.playerId });
+      this.take(reply);
+    } catch (e) {
+      if (!quiet) this.onError?.(e?.message || 'Could not reach the table service.');
+    } finally { this.inFlight -= 1; }
+  }
+
+  // A move or a host button (the server checks which you may do).
+  async send(m) {
+    if (m?.t !== 'act') return this.request({ op: 'do', m });
+    if (this.moving) return;
+    this.moving = true; this.emit();
+    try { await this.request({ op: 'do', m }); } finally { this.moving = false; this.emit(); }
+  }
+  hostDo(m) { return this.send(m); }
+  deal() { return this.send({ t: 'deal' }); }
+  pause() { return this.send({ t: 'pause' }); }
+
+  finish() {
+    if (this.done) return;
+    this.done = true;
+    clearTimeout(this.tickTimer); clearInterval(this.awayTimer);
+    this.unlisten?.(); this.pres?.close();
+    if (typeof document !== 'undefined' && this.onVisible) document.removeEventListener('visibilitychange', this.onVisible);
+  }
+
+  // Off this screen, seat kept (the table carries on without you watching).
+  detach() { this.finish(); }
+  // Give up the seat (chips are kept for you if you sit down again).
+  leaveSeat() { const r = this.request({ op: 'do', m: { t: 'leave' } }, true); this.finish(); return r; }
+  // The host ends the table for everyone.
+  close() { const code = this.code; this.finish(); return this.net.call({ op: 'close', code, playerId: this.me.playerId }).catch(() => {}); }
+}
