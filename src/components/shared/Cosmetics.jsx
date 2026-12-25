@@ -7,6 +7,13 @@ const svgBox = { width: '100%', height: '100%', display: 'block' };
 
 // Ring colors for each frame: the ring's fill and an optional glow.
 export const FRAME_LOOKS = {
+  'frame-bronze':    { ring: 'linear-gradient(135deg, #fcd9b8, #b45309 40%, #f4a460 60%, #7c2d12)' },
+  'frame-rose-gold': { ring: 'linear-gradient(135deg, #ffe4e6, #d68a8f 38%, #fbcfe8 58%, #a85a66)', glow: 'rgba(244,114,182,0.35)' },
+  'frame-amethyst':  { ring: 'linear-gradient(135deg, #e9d5ff, #7e22ce 40%, #c084fc 60%, #581c87)', glow: 'rgba(168,85,247,0.5)' },
+  'frame-obsidian':  { ring: 'linear-gradient(135deg, #9ca3af, #0a0a0a 40%, #4b5563 60%, #000000)', glow: 'rgba(148,163,184,0.35)' },
+  'frame-inferno':   { ring: 'conic-gradient(#fde047, #f97316, #dc2626, #f97316, #fde047)', glow: 'rgba(249,115,22,0.7)' },
+  'frame-aurora':    { ring: 'conic-gradient(#34d399, #22d3ee, #818cf8, #e879f9, #34d399)', glow: 'rgba(52,211,153,0.6)' },
+  'frame-cosmic':    { ring: 'conic-gradient(#312e81, #7c3aed, #f0abfc, #38bdf8, #312e81, #a78bfa, #312e81)', glow: 'rgba(167,139,250,0.75)' },
   'frame-silver':   { ring: 'linear-gradient(135deg, #f8fafc, #94a3b8 40%, #e2e8f0 60%, #64748b)' },
   'frame-gold':     { ring: 'linear-gradient(135deg, #fde68a, #d97706 40%, #fef3c7 60%, #b45309)', glow: 'rgba(245,158,11,0.45)' },
   'frame-ruby':     { ring: 'linear-gradient(135deg, #fecdd3, #be123c 40%, #fb7185 60%, #881337)', glow: 'rgba(225,29,72,0.5)' },
@@ -102,6 +109,96 @@ const ART = {
       <circle cx="4" cy="11" r="1.6" fill="#fef3c7" /><circle cx="16" cy="6" r="1.6" fill="#fef3c7" /><circle cx="28" cy="11" r="1.6" fill="#fef3c7" />
     </svg>
   ),
+  'table-tea': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <ellipse cx="15" cy="28.5" rx="11" ry="2" fill="#e7e5e4" />
+      <path d="M23 14 h2 a3 3 0 0 1 0 6 h-2.5" stroke="#fafaf9" strokeWidth="2" fill="none" />
+      <path d="M7 11 h16 v11 a6 6 0 0 1 -6 6 h-4 a6 6 0 0 1 -6 -6 Z" fill="#fafaf9" />
+      <path d="M8.5 12.5 h13 v2 h-13 Z" fill="#65a30d" />
+      <path d="M13 12.5 L17.5 4.5" stroke="#d6d3d1" strokeWidth="0.8" />
+      <rect x="16.3" y="1.6" width="4.4" height="4.4" rx="0.6" fill="#84cc16" stroke="#3f6212" strokeWidth="0.6" transform="rotate(18 18.5 3.8)" />
+    </svg>
+  ),
+  'table-cupcake': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <path d="M8 17 h16 l-2.5 12 h-11 Z" fill="#f472b6" stroke="#9d174d" strokeWidth="0.8" />
+      <path d="M11.5 17 l1 12 M16 17 v12 M20.5 17 l-1 12" stroke="#fbcfe8" strokeWidth="1" />
+      <path d="M6.5 17.5 C5 13.5 9.5 12.5 10.5 10.5 C12 7.5 20 7.5 21.5 10.5 C22.5 12.5 27 13.5 25.5 17.5 Z" fill="#fef3c7" stroke="#d6d3d1" strokeWidth="0.8" />
+      <path d="M10 14.5 Q16 12.5 22 14.5" stroke="#fde68a" strokeWidth="1.2" fill="none" />
+      <path d="M10.5 12 l1.5 -0.6 M19.5 11.2 l1.3 0.8 M14 15.6 l1.4 0.3 M22 15.8 l1 -0.9" stroke="#3b82f6" strokeWidth="1" strokeLinecap="round" />
+      <path d="M13 10.8 l1.3 -0.8 M17.5 14.4 l1.4 0.2 M8.6 15.8 l1.2 0.6" stroke="#22c55e" strokeWidth="1" strokeLinecap="round" />
+      <path d="M16 5 Q16.8 2.2 19.6 1.8" stroke="#15803d" strokeWidth="1" fill="none" />
+      <circle cx="16" cy="7.2" r="2.6" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.6" />
+    </svg>
+  ),
+  'table-shades': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <g transform="translate(0 3)">
+        <path d="M2 11.5 L5 10.5 M30 11.5 L27 10.5" stroke="#facc15" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M4.5 10.5 h9 v4 a4.5 4.5 0 0 1 -9 0 Z" fill="#111827" stroke="#facc15" strokeWidth="1.1" />
+        <path d="M18.5 10.5 h9 v4 a4.5 4.5 0 0 1 -9 0 Z" fill="#111827" stroke="#facc15" strokeWidth="1.1" />
+        <path d="M13.5 11.5 Q16 10 18.5 11.5" stroke="#facc15" strokeWidth="1.3" fill="none" />
+        <path d="M6.5 13 l3 -1.2 M20.5 13 l3 -1.2" stroke="rgba(255,255,255,0.65)" strokeWidth="1" strokeLinecap="round" />
+      </g>
+    </svg>
+  ),
+  'table-horseshoe': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <g transform="translate(0 2)">
+        <path d="M8 4 V14 a8 8 0 0 0 16 0 V4" stroke="#b45309" strokeWidth="5.5" fill="none" strokeLinecap="round" />
+        <path d="M8 4 V14 a8 8 0 0 0 16 0 V4" stroke="#fcd34d" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        <g fill="#78350f"><circle cx="8" cy="8" r="0.9" /><circle cx="8" cy="14" r="0.9" /><circle cx="24" cy="8" r="0.9" /><circle cx="24" cy="14" r="0.9" /><circle cx="12" cy="20" r="0.9" /><circle cx="20" cy="20" r="0.9" /></g>
+      </g>
+    </svg>
+  ),
+  'table-headphones': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <path d="M6.5 19 V15 a9.5 9.5 0 0 1 19 0 V19" stroke="#d1d5db" strokeWidth="2.6" fill="none" />
+      <rect x="3" y="16" width="7.5" height="11.5" rx="3.2" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
+      <rect x="21.5" y="16" width="7.5" height="11.5" rx="3.2" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
+      <rect x="5" y="18.5" width="2.2" height="6.5" rx="1.1" fill="#fca5a5" />
+      <rect x="23.5" y="18.5" width="2.2" height="6.5" rx="1.1" fill="#fca5a5" />
+    </svg>
+  ),
+  'table-rose': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <path d="M16 15 Q15 22 17 30" stroke="#15803d" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+      <path d="M16.4 22.5 C19.5 19.5 24.5 20 24.5 20 C22.5 24 18.5 24.5 16.4 22.5 Z" fill="#22c55e" stroke="#14532d" strokeWidth="0.6" />
+      <circle cx="16" cy="10" r="7" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1" />
+      <path d="M12.2 10.2 C12 6.2 20 6 20 10 C20 13.2 13.4 13.4 14 9.6 C14.6 7.6 17.8 8 17.4 10" stroke="#7f1d1d" strokeWidth="1" fill="none" strokeLinecap="round" />
+      <path d="M9.6 12.4 C10.6 16.6 21.4 16.6 22.4 12.4" stroke="#991b1b" strokeWidth="1" fill="none" />
+    </svg>
+  ),
+  'table-diamond': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <path d="M4.5 12 L10 5 H22 L27.5 12 L16 28 Z" fill="#a5f3fc" stroke="#0e7490" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M10 5 L13 12 L4.5 12 Z" fill="#ecfeff" />
+      <path d="M22 5 L19 12 L27.5 12 Z" fill="#67e8f9" />
+      <path d="M4.5 12 H27.5 M10 5 L13 12 L16 5 L19 12 L22 5 M13 12 L16 28 L19 12" stroke="#0e7490" strokeWidth="0.8" fill="none" strokeLinejoin="round" />
+      <path d="M7.5 9.5 l2 -2.4" stroke="#fff" strokeWidth="1.1" strokeLinecap="round" />
+    </svg>
+  ),
+  'table-gold-bars': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <g stroke="#92400e" strokeWidth="1" strokeLinejoin="round">
+        <path d="M2 28 L5 21 H15 L18 28 Z" fill="#f59e0b" />
+        <path d="M14 28 L17 21 H27 L30 28 Z" fill="#f59e0b" />
+        <path d="M8 21 L11 14 H21 L24 21 Z" fill="#fbbf24" />
+      </g>
+      <path d="M6 22.5 H14 M18 22.5 H26 M12 15.5 H20" stroke="#fef3c7" strokeWidth="1" strokeLinecap="round" />
+    </svg>
+  ),
+  'table-dragon-egg': (
+    <svg viewBox="0 0 32 32" style={svgBox}>
+      <ellipse cx="16" cy="29" rx="9.5" ry="2" fill="#78350f" />
+      <path d="M16 4 C22 4 25.5 13.5 25.5 19 C25.5 25 21.5 29 16 29 C10.5 29 6.5 25 6.5 19 C6.5 13.5 10 4 16 4 Z" fill="#7c3aed" stroke="#2e1065" strokeWidth="1" />
+      <path d="M10 12 q1.5 1.6 3 0 q1.5 1.6 3 0 q1.5 1.6 3 0 q1.5 1.6 3 0" stroke="#c4b5fd" strokeWidth="0.9" fill="none" />
+      <path d="M8 17 q2 2 4 0 q2 2 4 0 q2 2 4 0 q2 2 4 0" stroke="#c4b5fd" strokeWidth="0.9" fill="none" />
+      <path d="M7.5 22 q2.1 2 4.2 0 q2.1 2 4.2 0 q2.1 2 4.2 0 q2.1 2 4.2 0" stroke="#c4b5fd" strokeWidth="0.9" fill="none" />
+      <path d="M12 7.5 C11 9 10.5 10.5 10.2 12" stroke="#ede9fe" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+      <path d="M17 14 l1.4 3 -1 2.4 1.6 2.6" stroke="#fbbf24" strokeWidth="0.9" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
 };
 
 // A table item's picture, size px square.
@@ -169,4 +266,69 @@ export const CARD_DESIGNS = {
     back: { bg: 'linear-gradient(145deg, #312e81 0%, #0b0b1a 100%)', edge: 'rgba(244,114,182,0.85)', line: '103,232,249' },
     face: { bg: 'linear-gradient(150deg, #1e1b4b 0%, #111027 100%)', red: '#ff7ac6', black: '#7ff0ff', font: CONDENSED, frame: 'rgba(103,232,249,0.4)' },
   },
+  'cards-classic-blue': {
+    back: { bg: 'linear-gradient(145deg, #1d4ed8 0%, #1e3a8a 100%)', edge: 'rgba(255,255,255,0.6)', line: '255,255,255' },
+    face: { bg: '#ffffff', red: '#c81e1e', black: '#111111', frame: 'rgba(29,78,216,0.3)' },
+  },
+  'cards-rose': {
+    back: { bg: 'linear-gradient(145deg, #ec4899 0%, #9d174d 100%)', edge: 'rgba(255,255,255,0.65)', line: '255,240,246' },
+    face: { bg: 'linear-gradient(150deg, #fffafc 0%, #fbe4ee 100%)', red: '#be123c', black: '#3f0d23', font: SERIF, frame: 'rgba(190,18,60,0.3)' },
+  },
+  'cards-sunset': {
+    back: { bg: 'linear-gradient(145deg, #fb923c 0%, #be123c 100%)', edge: 'rgba(254,243,199,0.7)', line: '254,243,199' },
+    face: { bg: 'linear-gradient(150deg, #fffbf5 0%, #fde9d3 100%)', red: '#c2261a', black: '#3b1408', font: CONDENSED, frame: 'rgba(194,65,12,0.35)' },
+  },
+  'cards-arctic': {
+    back: { bg: 'linear-gradient(145deg, #e0f2fe 0%, #7dd3fc 100%)', edge: 'rgba(14,116,144,0.55)', line: '12,74,110' },
+    face: { bg: '#ffffff', red: '#dc2626', black: '#0c4a6e', frame: 'rgba(14,116,144,0.3)' },
+  },
+  'cards-obsidian': {
+    back: { bg: 'linear-gradient(145deg, #27272a 0%, #000000 100%)', edge: 'rgba(250,204,21,0.7)', line: '250,204,21' },
+    face: { bg: 'linear-gradient(150deg, #1f1f23 0%, #0d0d10 100%)', red: '#ff7070', black: '#fde68a', font: SERIF, frame: 'rgba(250,204,21,0.35)' },
+  },
+  'cards-platinum': {
+    back: { bg: 'linear-gradient(145deg, #e5e7eb 0%, #6b7280 100%)', edge: 'rgba(17,24,39,0.5)', line: '31,41,55' },
+    face: { bg: 'linear-gradient(150deg, #ffffff 0%, #e5e7eb 100%)', red: '#b91c1c', black: '#111827', font: CONDENSED, frame: 'rgba(75,85,99,0.4)' },
+  },
 };
+
+// Table felts (the Felt kind): the felt of every table you see (your screen
+// only). Four stops of the felt's spotlight, from the middle out, like the
+// standard green (ui/theme.js TABLE.backgroundImage).
+export const FELT_DESIGNS = {
+  'felt-blue':     ['#2f6fd1', '#1d4fa3', '#123673', '#0a1f45'],
+  'felt-red':      ['#c23a3a', '#9b2323', '#6e1515', '#3f0a0a'],
+  'felt-teal':     ['#23a59a', '#157c74', '#0d5751', '#06302d'],
+  'felt-purple':   ['#7b4bc4', '#5b2f9c', '#3e1e70', '#220f40'],
+  'felt-slate':    ['#6b7686', '#4b5563', '#333b47', '#1c2129'],
+  'felt-black':    ['#3a3a3a', '#232323', '#141414', '#070707'],
+  'felt-burgundy': ['#8e2a45', '#6d1a31', '#4c1022', '#2a0812'],
+};
+const STANDARD_FELT = ['#2a8a52', '#186b3a', '#0d4d28', '#072c17'];
+
+// The felt's background (a table's backgroundImage), the standard green when
+// id is not a felt.
+export function feltBackground(id) {
+  const [a, b, c, d] = FELT_DESIGNS[id] || STANDARD_FELT;
+  return [
+    `radial-gradient(ellipse at 50% 35%, ${a} 0%, ${b} 38%, ${c} 68%, ${d} 100%)`,
+    'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)',
+  ].join(', ');
+}
+
+// A panel tinted like a felt (the shop preview, a player's card).
+export function feltPanel(id) {
+  const [, b, , d] = FELT_DESIGNS[id] || ['', '#1d6b40', '', '#0e3d25'];
+  return `linear-gradient(160deg, ${b}, ${d})`;
+}
+
+// A felt's swatch on its shop row: a small table with its wooden rail.
+export function FeltSwatch({ feltId, width = 40, height = 28 }) {
+  return (
+    <span aria-hidden="true" data-felt-swatch={feltId} style={{
+      display: 'inline-block', width, height, flexShrink: 0, borderRadius: height / 2, boxSizing: 'border-box',
+      border: '3px solid #2a0f05', boxShadow: '0 0 0 1px rgba(100,42,8,0.6), 0 2px 6px rgba(0,0,0,0.6)',
+      backgroundImage: feltBackground(feltId),
+    }} />
+  );
+}

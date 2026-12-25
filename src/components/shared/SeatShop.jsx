@@ -7,8 +7,8 @@
 function BagIcon({ size = 13 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M3.2 5.5h9.6l-.8 8a1 1 0 0 1-1 .9H5a1 1 0 0 1-1-.9z" fill="#fde68a" stroke="#78350f" strokeWidth="1" strokeLinejoin="round" />
-      <path d="M5.6 7V4.6a2.4 2.4 0 0 1 4.8 0V7" stroke="#78350f" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M3.2 5.5h9.6l-.8 8a1 1 0 0 1-1 .9H5a1 1 0 0 1-1-.9z" fill="#f3f4f6" stroke="#1f2937" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M5.6 7V4.6a2.4 2.4 0 0 1 4.8 0V7" stroke="#1f2937" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   );
 }

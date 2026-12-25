@@ -699,7 +699,7 @@ summary::-webkit-details-marker { display: none; }
   position: absolute; top: -8px; left: -10px; z-index: 6;
   width: 22px; height: 22px; border-radius: 9999px;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(160deg, #f59e0b, #b45309);
+  background: linear-gradient(160deg, #9ca3af, #4b5563);
   border: 1.5px solid rgba(0,0,0,0.55);
   box-shadow: 0 2px 6px rgba(0,0,0,0.55);
   cursor: pointer;

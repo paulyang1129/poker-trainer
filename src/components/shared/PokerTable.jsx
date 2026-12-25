@@ -1,8 +1,11 @@
 // Shared oval poker table — dark-mahogany rail, deep-green felt.
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
+import { useSyncExternalStore } from 'react';
 import ChipStack from './ChipStack';
 import { TABLE } from '../../ui/theme';
+import { feltBackground, FELT_DESIGNS } from './Cosmetics';
+import { getFeltDesign, subscribeFeltDesign } from '../../ui/feltDesign';
 import { fmt } from '../../engine/constants';
 import { aimAt, rememberPotPile, startAtPotPile } from '../../ui/chipFlight';
 
@@ -90,10 +93,14 @@ export default function PokerTable({
   playerBetX = 0,    // your bet pile's offset from the centre (the Trainer moves it left, clear of the pot)
   children,
 }) {
+  // The felt you wear from the item shop (ui/feltDesign.js), green otherwise.
+  const felt = useSyncExternalStore(subscribeFeltDesign, getFeltDesign, getFeltDesign);
+  const feltId = felt && FELT_DESIGNS[felt] ? felt : null;
   return (
     <div
       data-testid="poker-table"
       data-pot-top={potTop}
+      data-felt={feltId || undefined}
       className={`relative ${flex ? 'flex-1 min-w-0' : 'w-full'}`}
       style={{
         height,
@@ -101,7 +108,7 @@ export default function PokerTable({
         ...(maxWidth ? { maxWidth, marginLeft: 'auto', marginRight: 'auto' } : {}),
         border: TABLE.border,
         boxShadow: TABLE.boxShadow,
-        backgroundImage: TABLE.backgroundImage,
+        backgroundImage: feltId ? feltBackground(feltId) : TABLE.backgroundImage,
       }}
     >
       {children}

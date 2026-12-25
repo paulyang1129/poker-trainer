@@ -20,6 +20,7 @@ import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
 import { TitleTag } from './components/shared/Cosmetics';
 import { setCardDesign } from './ui/cardDesign';
+import { setFeltDesign } from './ui/feltDesign';
 import { REVIEW_EVENT } from './ui/reviewHandoff';
 
 const HOLE_COUNT = 2;
@@ -230,8 +231,10 @@ export default function App() {
   const playerLook = useMemo(() => lookOf(items), [items]);
   // Your card design is used for every card on your screen (Card.jsx): set
   // before the first cards draw, then whenever it changes.
-  useState(() => setCardDesign(lookOf(loadItems()).cards));
+  // Your felt likewise for every table (PokerTable.jsx).
+  useState(() => { const l = lookOf(loadItems()); setCardDesign(l.cards); setFeltDesign(l.felt); });
   useLayoutEffect(() => { setCardDesign(playerLook.cards); }, [playerLook.cards]);
+  useLayoutEffect(() => { setFeltDesign(playerLook.felt); }, [playerLook.felt]);
   useEffect(() => {
     const handler = (e) => setItems(e.detail ?? loadItems());
     window.addEventListener('poker-items-changed', handler);

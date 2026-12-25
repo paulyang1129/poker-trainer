@@ -656,8 +656,8 @@ async function itemShop(vp) {
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 100_000_000 }));
     localStorage.setItem('poker-trainer-botLevel', 'beginner');
     localStorage.setItem('poker-trainer-items', JSON.stringify({
-      owned: ['frame-gold', 'frame-neon', 'title-shark', 'table-cocktail', 'cards-neon', 'cards-emerald'],
-      equipped: { frame: 'frame-neon', title: 'title-shark', table: 'table-cocktail', cards: 'cards-neon' },
+      owned: ['frame-gold', 'frame-neon', 'title-shark', 'table-cocktail', 'cards-neon', 'cards-emerald', 'felt-blue'],
+      equipped: { frame: 'frame-neon', title: 'title-shark', table: 'table-cocktail', cards: 'cards-neon', felt: 'felt-blue' },
     }));
   });
   try {
@@ -668,13 +668,16 @@ async function itemShop(vp) {
     await shot(page, `${label}-profile.png`);
     await page.getByTestId('open-item-shop').click();
     await page.getByTestId('item-shop').waitFor();
-    for (const kind of ['frame', 'table', 'cards']) {
+    for (const kind of ['frame', 'title', 'table', 'cards', 'felt']) {
       await page.getByTestId(`item-kind-${kind}`).click();
       await page.waitForTimeout(150);
       const box = await page.getByTestId('chip-shop').locator('> div').boundingBox();
       if (box && (box.x < 0 || box.x + box.width > vp.width + 1)) problems.push(`${label}: the shop runs off the side of the screen`);
       if (await wide()) problems.push(`${label}: the page scrolls sideways (shop ${kind})`);
       await shot(page, `${label}-${kind}.png`);
+      // The kind tabs fit on one row (five of them on a phone).
+      const tabs = await page.locator('[data-testid^="item-kind-"]').evaluateAll(els => els.map(e => ({ top: e.getBoundingClientRect().top, over: e.scrollWidth > e.clientWidth + 1 })));
+      if (new Set(tabs.map(t => Math.round(t.top))).size > 1 || tabs.some(t => t.over)) problems.push(`${label}: the shop's kind tabs don't fit on one row`);
     }
     // Scrolled to the bottom of the list, Done must still be on screen.
     await page.getByTestId('chip-shop-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
@@ -694,6 +697,7 @@ async function itemShop(vp) {
     await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
     await page.waitForTimeout(900);
     await check(page, `${label}-bots5`, 'bots', '[data-testid^="bot-seat-"]', '[data-testid^="bet-chip-"]');
+    if (await page.locator('[data-mode="bots"] [data-testid="poker-table"][data-felt="felt-blue"]').count() !== 1) problems.push(`${label}: the Bots table isn't on the blue felt`);
     await shot(page, `${label}-bots5.png`);
   } catch (e) {
     problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
@@ -704,7 +708,7 @@ async function itemShop(vp) {
 // Every card design on the Review tab (its card picker shows the whole deck,
 // your hand and a board), to check each design's faces read well.
 async function cardDesigns(vp) {
-  const designs = ['cards-crimson', 'cards-emerald', 'cards-four-color', 'cards-midnight', 'cards-royal', 'cards-ocean', 'cards-gold', 'cards-neon'];
+  const designs = ['cards-classic-blue', 'cards-crimson', 'cards-rose', 'cards-emerald', 'cards-four-color', 'cards-midnight', 'cards-sunset', 'cards-royal', 'cards-arctic', 'cards-ocean', 'cards-obsidian', 'cards-gold', 'cards-platinum', 'cards-neon'];
   const ctx = await newContext(vp);
   const page = await ctx.newPage();
   watchErrors(page, `${vp.name}-card-designs`);
