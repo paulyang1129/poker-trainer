@@ -43,7 +43,9 @@ function getBotName(record, actorId) {
   return bot?.name ?? `Bot ${actorId}`;
 }
 
-function actionText(entry, record) {
+// `to` is the seat's total on this street after the action, so a raise reads
+// "raises to $6,000" (the amount in the record is only the chips added).
+function actionText(entry, record, to) {
   const isPlayer = entry.actor === 'player';
   const name = isPlayer ? 'You' : getBotName(record, entry.actor);
   const { action, amount } = entry;
@@ -53,7 +55,7 @@ function actionText(entry, record) {
     case 'check':  return `${name} check${isPlayer ? '' : 's'}`;
     case 'call':   return `${name} call${isPlayer ? '' : 's'} ${fmt(amount)}`;
     case 'bet':    return `${name} bet${isPlayer ? '' : 's'} ${fmt(amount)}`;
-    case 'raise':  return `${name} raise${isPlayer ? '' : 's'} ${fmt(amount)}`;
+    case 'raise':  return `${name} raise${isPlayer ? '' : 's'} to ${fmt(to ?? amount)}`;
     case 'all-in': return `${name} ${isPlayer ? 'go' : 'goes'} all-in (${fmt(amount)})`;
     default:       return `${name} ${action}`;
   }
@@ -142,6 +144,12 @@ function DetailView({ record, onBack, onReplay, onReview }) {
         {STREETS_ORDER.map(street => {
           const acts = (record.actions || []).filter(a => a.street === street);
           if (!acts.length) return null;
+          // Each seat's running total on this street, for "raises to".
+          const streetTotals = {};
+          const totalsAfter = acts.map(a => {
+            streetTotals[a.actor] = (streetTotals[a.actor] || 0) + Math.max(0, a.amount || 0);
+            return streetTotals[a.actor];
+          });
           const newCards = streetNewCards(board, street);
           return (
             <div key={street}>
@@ -159,7 +167,7 @@ function DetailView({ record, onBack, onReplay, onReview }) {
               <div className="space-y-1.5 pl-1">
                 {acts.map((entry, i) => {
                   const isPlayerAct = entry.actor === 'player';
-                  const text = actionText(entry, record);
+                  const text = actionText(entry, record, totalsAfter[i]);
                   const showGrade = isPlayerAct && entry.grade && entry.action !== 'blind';
                   return (
                     <div
@@ -280,7 +288,11 @@ function DetailView({ record, onBack, onReplay, onReview }) {
 function resultWords(record) {
   const msg = record.result?.message || '';
   const fold = record.actions?.find(a => a.actor === 'player' && a.action === 'fold');
-  if (fold) return `Folded ${fold.street === 'preflop' ? 'preflop' : `on the ${fold.street}`}`;
+  const onStreet = st => (st === 'preflop' ? 'preflop' : `on the ${st}`);
+  // Standing up mid-hand is saved as a fold with its own message.
+  if (/^You left/i.test(msg)) return `Left mid-hand ${onStreet(fold?.street ?? 'preflop')}`;
+  if (fold && /^You folded and left/i.test(msg)) return `Folded ${onStreet(fold.street)}, then left`;
+  if (fold) return `Folded ${onStreet(fold.street)}`;
   if (/all folded/i.test(msg)) return 'Won, everyone folded';
   const m = msg.match(/^(.+?) wins!/);
   if (m) return `Lost to ${m[1]} at showdown`;

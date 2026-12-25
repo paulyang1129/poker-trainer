@@ -17,6 +17,7 @@ import FriendsFelt from './FriendsFelt';
 import { ChatButton, ChatPanel, ChatBubble, SeatChatBubbles, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
 import { mergeChat } from '../../engine/tableChat';
 import { preActionMove, closeNeedsConfirm } from './friendSession';
+import { queuedCallStale } from './preActionStale';
 import { TableSession } from './tableSession';
 import { cleanTableCode, isTableCode } from '../../platform/friendNet';
 import { pickServerNet, roundTrips } from '../../platform/friendServerNet';
@@ -421,7 +422,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
   // betting round it was picked in.
-  const [preAction, setPreAction] = useState(null); // { id, callCost, key }
+  const [preAction, setPreAction] = useState(null); // { id, callCost, tableBet, key }
   const [rebuyOpen, setRebuyOpen] = useState(false);
   // The open seat you tapped: pick your buy-in before you sit. Someone coming
   // back to the table sits straight down with the stack they left with.
@@ -519,11 +520,17 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const waitingInHand = !!h && !h.result && !h.runout && !!myPlayer && !myPlayer.folded && !legal && (me?.chips ?? 0) > 0;
   const myHandLive = !!h && !h.result && !!myPlayer && !myPlayer.folded;
   useEffect(() => { setPreAction(p => (p && p.key === roundKey ? p : null)); }, [roundKey]);
+  // A queued Check / Call is dropped as soon as someone raises past the bet it
+  // was queued against (queuedCallStale: the capped call price alone can't tell
+  // an all-in call of a bigger bet from the one you agreed to).
+  const tableBetNow = h?.tableBet ?? 0;
+  useEffect(() => { setPreAction(p => (p && queuedCallStale(p, tableBetNow) ? null : p)); }, [tableBetNow]);
   useEffect(() => {
     if (!legal || !preAction) return;
     const queued = preAction;
     setPreAction(null);
     if (queued.key !== roundKey) return;
+    if (queuedCallStale(queued, tableBetNow)) return;
     // preActionMove: a queued fold checks when checking is free; a queued call is
     // dropped if the price went up; a queued raise opens the raise sheet.
     const move = preActionMove(queued, legal);
@@ -715,7 +722,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
                 callAllIn={callAllInNow}
                 chipsIn={myPlayer?.streetBet ?? 0}
                 preAction={preAction?.key === roundKey ? preAction.id : null}
-                onPreAction={(id) => setPreAction(id ? { id, callCost: toCallNow, key: roundKey } : null)}
+                onPreAction={(id) => setPreAction(id ? { id, callCost: toCallNow, tableBet: tableBetNow, key: roundKey } : null)}
               />
             )}
           </div>

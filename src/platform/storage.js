@@ -2,7 +2,8 @@
 // small preferences. Everything goes through localStorage today. A native build
 // can swap this one file for Capacitor Preferences without touching the screens.
 import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
-import { SYNCED_KEYS } from '../engine/cloudSave.js';
+import { SYNCED_KEYS, STARTING_BANK } from '../engine/cloudSave.js';
+import { parseBank, noteAfterBankChange } from './botTableNote.js';
 import { normalizeCollection } from '../engine/cosmetics.js';
 import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
 
@@ -130,27 +131,53 @@ export function resetStats() {
 
 // ── Bot Practice chip persistence (separate from Trainer) ────────────────────
 
-const BOT_CHIPS_KEY = 'poker-trainer-botpractice-chips';
+export const BOT_CHIPS_KEY = 'poker-trainer-botpractice-chips';
 
+// A damaged or edited bank (not a number, negative, fractional) reads as a
+// whole number of chips, or the starting bank when there's nothing usable.
 export function loadBotChips() {
   try {
     const raw = localStorage.getItem(BOT_CHIPS_KEY);
-    if (!raw) return { player: 1_000_000 };
-    const p = JSON.parse(raw);
-    return { player: p.player ?? 1_000_000 };
+    if (!raw) return { player: STARTING_BANK };
+    return { player: parseBank(JSON.parse(raw), STARTING_BANK) };
   } catch {
-    return { player: 1_000_000 };
+    return { player: STARTING_BANK };
   }
 }
 
 // source: who changed the bank. Bot Practice saves its own changes with
 // source 'table' and ignores those events; anything else (the header's + Chips,
-// a progress reset) is news to an open table.
+// a progress reset) is news to an open table. A change from anywhere else also
+// goes to the reserve of a cash table saved in this tab, so a reload seats you
+// with the same stack (the open table rewrites its note too, when it hears).
+// A bank that isn't a whole, non-negative number of chips is never saved.
 export function saveBotChips(player, source = 'other') {
+  const n = Number(player);
+  if (!Number.isFinite(n) || n < 0) return;
+  const chips = Math.floor(n);
   try {
-    setSaved(BOT_CHIPS_KEY, JSON.stringify({ player }));
-    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player, source } }));
+    const before = source === 'table' ? null : loadBotChips().player;
+    setSaved(BOT_CHIPS_KEY, JSON.stringify({ player: chips }));
+    if (before != null && chips !== before) moveBankChangeToSavedTable(chips - before);
+    window.dispatchEvent(new CustomEvent('poker-chips-changed', { detail: { player: chips, source } }));
   } catch {}
+}
+
+// The Bots table notes this tab keeps (BotPractice): the table, its hand, a
+// finished table on screen.
+export const BOTS_RESUME_KEYS = ['bots', 'bots-hand', 'bots-over'];
+
+function moveBankChangeToSavedTable(delta) {
+  for (const key of ['bots', 'bots-over']) {
+    const note = loadResume(key);
+    const next = noteAfterBankChange(note, delta);
+    if (next !== note) saveResume(key, next);
+  }
+}
+
+// Forget the Bots table this tab kept (cloud save replaced the bank under it).
+export function clearBotsResume() {
+  for (const key of BOTS_RESUME_KEYS) clearResume(key);
 }
 
 // ── Chip shop: when each free package was last claimed ───────────────────────

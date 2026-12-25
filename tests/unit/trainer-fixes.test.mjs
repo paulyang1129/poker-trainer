@@ -19,7 +19,9 @@ const free = { pot: 20000, toCall: 0, tableBet: 0, stack: 80000 };
   // K♣Q♣ on A-7-2-7 facing a bet: the pair of sevens is the board's; folding is fine.
   const g = grade('turn', 'fold', ['Kc', 'Qc'], ['Ah', '7s', '2d', '7d'], { pot: 12000, toCall: 4000, tableBet: 4000, stack: 90000 }, 'BTN');
   ok(g.isCorrect && g.rating.tier === 'optimal', 'KQ on A-7-2-7: folding to a bet is right (not "one pair, Mistake")');
-  ok(g.handInfo.playsBoard === true && !/one pair \(/i.test(g.feedback.split('board itself')[0]), 'KQ on A-7-2-7: feedback says the pair is the board\'s');
+  // Bug sweep 2 (B6): K-Q play as kickers on a four-card board, so this isn't strictly
+  // "playing the board" any more — it's graded as no pair of your own (kickersOnly).
+  ok(g.handInfo.kickersOnly === true && !g.handInfo.playsBoard && !/makes one pair \(/i.test(g.feedback) && /on the board for everyone/.test(g.feedback), 'KQ on A-7-2-7: feedback says the pair is the board\'s');
 
   // 6-2 on K-K-9 facing a bet: playing the board's pair.
   const k = grade('flop', 'fold', ['6c', '2d'], ['Kh', 'Ks', '9h'], { pot: 8000, toCall: 2000, tableBet: 2000, stack: 80000 }, 'BTN');
@@ -44,7 +46,10 @@ const free = { pot: 20000, toCall: 0, tableBet: 0, stack: 80000 };
   ok(!fh.handInfo.playsBoard, 'T♥ on five hearts: a better flush (here a royal) is the player\'s own');
 
   // Pocket pair counterfeited by a double-paired board plays the board; a pair that uses a hole card doesn't.
-  ok(grade('turn', 'fold', ['5c', '5d'], ['Kh', 'Ks', '9d', '9c'], { pot: 8000, toCall: 2000, tableBet: 2000, stack: 80000 }).handInfo.playsBoard, '55 on K-K-9-9: counterfeited, plays the board');
+  // Bug sweep 2 (B6): the 5 still plays as a kicker on a four-card board, so this is
+  // graded as no pair of your own (kickersOnly) rather than strictly playing the board.
+  const cf = grade('turn', 'fold', ['5c', '5d'], ['Kh', 'Ks', '9d', '9c'], { pot: 8000, toCall: 2000, tableBet: 2000, stack: 80000 });
+  ok(cf.handInfo.kickersOnly && cf.isCorrect, '55 on K-K-9-9: counterfeited, graded as no pair of your own; folding is fine');
   ok(!grade('flop', 'call', ['Kc', 'Qd'], ['Kh', '7s', '2d'], { pot: 7000, toCall: 1000, tableBet: 1000, stack: 95000 }).handInfo.playsBoard, 'KQ on K-7-2: top pair is the player\'s own');
   // Flush draw on a paired board still counts as a draw.
   const d = grade('flop', 'call', ['6h', '2h'], ['Kh', 'Ks', '9h'], { pot: 8000, toCall: 2000, tableBet: 2000, stack: 80000 });
@@ -53,10 +58,14 @@ const free = { pot: 20000, toCall: 0, tableBet: 0, stack: 80000 };
 
 // ── 2. A play listed as correct scores 0 ─────────────────────────────────────
 {
-  // A♥2♥ makes a flush with three hearts on the board: raise first, check also listed.
+  // Bug sweep 2 (B2): a flush with no bet to face is a bet, so check is no longer
+  // listed for it (the advice says "Don't check a flush"). A spot that does list
+  // both: the board-trips kicker battle with a strong kicker.
   const board = ['Kh', '8h', '7h', '3c', '4d'];
-  const chk = grade('river', 'check', ['Ah', '2h'], board, free);
-  ok(chk.correctActions.includes('check') && chk.correctActions[0] === 'raise', 'flush, no bet: raise and check both listed');
+  const fl = grade('river', 'check', ['Ah', '2h'], board, free);
+  ok(fl.correctActions.join() === 'raise' && !fl.isCorrect, 'flush, no bet: only the bet is listed');
+  const chk = grade('river', 'check', ['Ac', 'Qd'], ['7h', '7s', '7c', 'Kd', '2h'], free);
+  ok(chk.correctActions.includes('check') && chk.correctActions[0] === 'raise', 'board trips with a strong kicker, no bet: raise and check both listed');
   ok(chk.isCorrect && chk.evDelta === 0 && chk.rating.tier === 'optimal', 'a listed check is not "Slightly Off"');
   const call = grade('river', 'call', ['Ah', '2h'], board, facing);
   ok(call.correctActions.includes('call') && call.isCorrect && call.evDelta === 0 && call.rating.tier === 'optimal', 'a listed river call is not "Slightly Off"');

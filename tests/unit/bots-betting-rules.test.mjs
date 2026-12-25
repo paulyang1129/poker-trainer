@@ -76,16 +76,17 @@ console.log('\nfull raise re-opens');
 console.log('\nbot raises below the minimum');
 {
   // Facing a 3,000 open (last raise 2,000), a bot asks to raise to 4,000: that's
-  // not a legal raise unless all-in, so it becomes the minimum, 5,000.
+  // not a legal raise unless all-in, so it becomes the minimum, 5,000. (The
+  // player opened and still has chips, so someone can answer the raise.)
   const r = runBotTurns({
     bots: [bot(0, 0)], startSeat: 1, pending: new Set([1]), tableBet: 3000, raiseCount: 1, raiseCap: 4,
-    heroCanAct: false, pot: 4500, lastRaise: 2000, callOnly: new Set(),
+    heroCanAct: true, pot: 4500, lastRaise: 2000, callOnly: new Set(),
     decide: () => ({ action: 'raise', target: 4000 }),
   });
   check('raised to the 5,000 minimum', r.bots[0].streetBet, 5000);
   const s = runBotTurns({
     bots: [bot(0, 0, 3500)], startSeat: 1, pending: new Set([1]), tableBet: 3000, raiseCount: 1, raiseCap: 4,
-    heroCanAct: false, pot: 4500, lastRaise: 2000, callOnly: new Set(),
+    heroCanAct: true, pot: 4500, lastRaise: 2000, callOnly: new Set(),
     decide: () => ({ action: 'raise', target: 4000 }),
   });
   check('a short stack may still go all-in for less', s.bots[0].streetBet, 3500);
