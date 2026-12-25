@@ -755,6 +755,44 @@ if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
     if (!ONLY || ONLY.test(vp.name)) await cardDesigns(vp);
   }
 }
+// Every felt with a design, at a 5-bot table after the flop: the cards, chips
+// and bets must still read cleanly on the pattern.
+async function feltDesigns(vp) {
+  const felts = ['felt-pinstripe', 'felt-argyle', 'felt-tartan', 'felt-ripple', 'felt-sunburst', 'felt-galaxy'];
+  const ctx = await newContext(vp);
+  const page = await ctx.newPage();
+  watchErrors(page, `${vp.name}-felt-designs`);
+  try {
+    for (const id of felts) {
+      await page.addInitScript((id) => {
+        window.__POKER_TEST_OVERRIDES__ = { botCall: true, botActionDelay: 50, nextHandDelay: 600000 };
+        localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 1_000_000 }));
+        localStorage.setItem('poker-trainer-botLevel', 'beginner');
+        localStorage.setItem('poker-trainer-tab', 'bots');
+        localStorage.setItem('poker-trainer-items', JSON.stringify({ owned: [id], equipped: { felt: id } }));
+      }, id);
+      await page.goto(BASE, { waitUntil: 'networkidle' });
+      await page.locator('[data-mode="bots"] button').filter({ hasText: /^5$/ }).click();
+      await page.locator('button', { hasText: 'Start Playing' }).click();
+      const call = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: /Call|Check/ }).first();
+      await call.waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForFunction(() => !window.__POKER_STATE__?.botActing, null, { timeout: 20_000 });
+      await call.click();
+      await page.waitForFunction(() => window.__POKER_STATE__?.phase && !['preflop', 'setup'].includes(window.__POKER_STATE__.phase), null, { timeout: 20_000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      if (await page.locator(`[data-mode="bots"] [data-testid="poker-table"][data-felt="${id}"]`).count() !== 1) problems.push(`${vp.name}-felt-designs: the table isn't on ${id}`);
+      await shot(page, `${vp.name}-felt-${id.slice(5)}-table.png`);
+    }
+  } catch (e) {
+    problems.push(`${vp.name}-felt-designs: could not capture (${e.message.split('\n')[0]})`);
+  }
+  await ctx.close();
+}
+if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'desktop')]) {
+    if (!ONLY || ONLY.test(vp.name)) await feltDesigns(vp);
+  }
+}
 if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
   // phone-se-bars: an iPhone SE with Safari's address and tool bars both showing.
   for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, VIEWPORTS.find(v => v.name === 'phone-se'), { name: 'phone-se-bars', width: 375, height: 553, phone: true }, VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {

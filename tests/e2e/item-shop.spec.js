@@ -20,6 +20,8 @@
  *        seat straight away and you're still at the table. The button is grey.
  * IS-08: a table felt bought at the table turns the felt that color at once,
  *        stays after a reload, and Take off brings the green back.
+ * IS-09: a felt with a design (Argyle) draws its pattern on the table and on
+ *        its shop swatch.
  */
 import { test, expect } from '@playwright/test';
 
@@ -347,4 +349,28 @@ test('IS-08 · a table felt changes the table at once and stays after a reload',
   await page.getByTestId('item-felt-blue-off').click();
   await page.getByTestId('chip-shop-close').click();
   await expect(page.locator('[data-mode="bots"] [data-testid="poker-table"]')).not.toHaveAttribute('data-felt', /./);
+});
+
+test('IS-09 · a felt with a design draws its pattern on the table and its swatch', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 760 });
+  await seed(page, {
+    bank: 1_000_000, tab: 'bots', overrides: { botFold: true, botActionDelay: 10 },
+    items: { owned: ['felt-argyle'], equipped: { felt: 'felt-argyle' } },
+  });
+  await page.goto('/');
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  const table = page.locator('[data-mode="bots"] [data-testid="poker-table"]');
+  await expect(table).toHaveAttribute('data-felt', 'felt-argyle');
+  const bg = await table.evaluate(el => getComputedStyle(el).backgroundImage);
+  // The lattice (two diagonal line layers and a stitch) over the blue spotlight.
+  expect((bg.match(/repeating-linear-gradient/g) || []).length).toBeGreaterThanOrEqual(4);
+  expect(bg).toContain('rgb(44, 95, 192)');
+
+  await openItems(page);
+  await page.getByTestId('item-kind-felt').click();
+  const swatch = page.locator('[data-felt-swatch="felt-argyle"]');
+  await expect(swatch).toBeVisible();
+  expect(await swatch.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('repeating-linear-gradient');
+  await expect(page.getByTestId('item-felt-argyle')).toHaveAttribute('data-worn', 'true');
 });
