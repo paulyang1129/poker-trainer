@@ -63,8 +63,12 @@ async function checkDown(pages, steps = 40) {
       });
       // While it isn't your turn the buttons show too, greyed out under the
       // "queue next action" strip, so only an enabled button is a turn.
-      if (await check.isVisible() && await check.isEnabled()) { acted = await tap(check); break; }
-      if (await call.isVisible() && await call.isEnabled()) { acted = await tap(call); break; }
+      // isEnabled waits for its button, and Check and Call swap as the betting
+      // moves on (a bot acts, a street is dealt), so it gets a short timeout:
+      // without one a button that just went away stalls the whole loop.
+      const ready = async (b) => (await b.isVisible()) && b.isEnabled({ timeout: 500 }).catch(() => false);
+      if (await ready(check)) { acted = await tap(check); break; }
+      if (await ready(call)) { acted = await tap(call); break; }
     }
     if (!acted) await pages[0].waitForTimeout(150);
   }

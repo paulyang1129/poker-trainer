@@ -50,7 +50,7 @@ test('CF-05 · Friends table: folds and showdowns leave no stray or doubled chip
       const tap = (b) => b.click({ timeout: 2_000 }).then(() => true, () => false);
       // While it isn't your turn the buttons show too, greyed out under the
       // "queue next action" strip, so only an enabled button is a turn.
-      const live = async (b) => (await b.isVisible()) && (await b.isEnabled());
+      const live = async (b) => (await b.isVisible()) && b.isEnabled({ timeout: 500 }).catch(() => false);
       if (await live(fold) && rand() < 0.25) { await tap(fold); break; }
       if (await live(check)) { await tap(check); break; }
       if (await live(call)) { await tap(call); break; }
