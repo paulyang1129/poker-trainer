@@ -41,7 +41,49 @@ await test('catalog: unique ids, every kind stocked, whole-chip prices, cheapest
 await test('every item has art (frames, table items, card designs) in Cosmetics.jsx', () => {
   const src = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
   for (const i of SHOP_ITEMS.filter(x => x.kind !== 'title')) assert.ok(src.includes(`'${i.id}'`), `${i.id} drawn`);
-  assert.deepEqual(ITEM_KINDS.map(k => k.id), ['frame', 'title', 'table', 'cards']);
+  assert.deepEqual(ITEM_KINDS.map(k => k.id), ['frame', 'title', 'table', 'cards', 'felt']);
+});
+
+await test('a bigger shop: at least 7 of every kind, a few under 200K and goals past 50M', () => {
+  for (const k of ITEM_KINDS) assert.ok(itemsOfKind(k.id).length >= 7, `${k.id}: ${itemsOfKind(k.id).length} items`);
+  assert.ok(SHOP_ITEMS.length >= 70, `${SHOP_ITEMS.length} items`);
+  assert.ok(SHOP_ITEMS.filter(i => i.price <= 200_000).length >= 5, 'cheap items for a new bank');
+  assert.ok(SHOP_ITEMS.some(i => i.price >= 75_000_000), 'something to aim for');
+  // No two items of a kind share a name.
+  for (const k of ITEM_KINDS) {
+    const names = itemsOfKind(k.id).map(i => i.name);
+    assert.equal(new Set(names).size, names.length, `${k.id} names unique`);
+  }
+});
+
+await test('a table felt is worn like any item, travels in the look and draws on every table', async () => {
+  let c = buyItem(1_000_000, 1_000_000, emptyCollection(), 'felt-blue').collection;
+  assert.deepEqual(lookOf(c), { felt: 'felt-blue' });
+  c = equipItem(c, 'felt', null);
+  assert.deepEqual(lookOf(c), {});
+  assert.deepEqual(cleanLook({ felt: 'felt-red', cards: 'felt-red' }), { felt: 'felt-red' });
+  // Every felt has its colors, and the table reads the worn felt.
+  const cos = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
+  for (const i of itemsOfKind('felt')) assert.match(cos, new RegExp(`'${i.id}':\\s*\\['#[0-9a-f]{6}'`), `${i.id} colors`);
+  const table = readFileSync(new URL('../../src/components/shared/PokerTable.jsx', import.meta.url), 'utf8');
+  assert.match(table, /feltBackground\(feltId\)/);
+  const { getFeltDesign, setFeltDesign, subscribeFeltDesign } = await import('../../src/ui/feltDesign.js');
+  let calls = 0;
+  const off = subscribeFeltDesign(() => calls++);
+  setFeltDesign('felt-teal'); setFeltDesign('felt-teal');
+  assert.equal(getFeltDesign(), 'felt-teal');
+  setFeltDesign(undefined);
+  assert.equal(getFeltDesign(), null);
+  assert.equal(calls, 2, 'only real changes tell the tables');
+  off();
+});
+
+await test('the shop button at the table is grey, not gold', () => {
+  const css = readFileSync(new URL('../../src/index.css', import.meta.url), 'utf8');
+  const rule = css.slice(css.indexOf('.seat-shop-btn {'), css.indexOf('}', css.indexOf('.seat-shop-btn {')));
+  assert.match(rule, /background: linear-gradient\(160deg, #9ca3af, #4b5563\)/);
+  const bag = readFileSync(new URL('../../src/components/shared/SeatShop.jsx', import.meta.url), 'utf8');
+  assert.ok(!/#fde68a|#78350f|#f59e0b|#b45309/.test(rule + bag), 'no gold left on the button');
 });
 
 await test('a card design is worn like any item and travels in the look', () => {

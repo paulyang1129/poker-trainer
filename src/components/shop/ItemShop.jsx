@@ -1,4 +1,5 @@
-// The Items side of the shop: frames, titles and table items bought with play
+// The Items side of the shop: frames, titles, table items, card designs and
+// table felts bought with play
 // chips from the bank. A preview of how you look at the top, one kind of item
 // at a time below, and each item with Buy (tap again to confirm), Wear or
 // Take off. Rules and prices: engine/cosmetics.js. Art: shared/Cosmetics.jsx.
@@ -6,7 +7,7 @@ import { useState } from 'react';
 import { ITEM_KINDS, itemsOfKind, titleOf } from '../../engine/cosmetics';
 import { shortAmount } from '../../engine/chipShop';
 import { SeatAvatar } from '../shared/PlayerAvatars';
-import { TableItemArt, TitleTag } from '../shared/Cosmetics';
+import { TableItemArt, TitleTag, FeltSwatch, feltPanel } from '../shared/Cosmetics';
 import Card from '../shared/Card';
 
 // A card design shown as a back, a black ace and a red king, small and fanned.
@@ -37,6 +38,7 @@ function ItemArt({ item, avatarId }) {
   if (item.kind === 'frame') return <SeatAvatar avatarId={avatarId} size={34} look={{ frame: item.id }} />;
   if (item.kind === 'table') return <TableItemArt itemId={item.id} size={30} />;
   if (item.kind === 'cards') return <CardPair design={item.id} />;
+  if (item.kind === 'felt') return <FeltSwatch feltId={item.id} />;
   return (
     <span aria-hidden="true" className="flex items-center justify-center rounded-md text-[15px]"
       style={{ width: 34, height: 34, background: 'rgba(252,211,77,0.1)', border: '1px solid rgba(252,211,77,0.3)', color: '#fcd34d' }}>
@@ -57,7 +59,7 @@ export default function ItemShop({ collection, look, spendable, bank, avatarId, 
     <div className="space-y-3" data-testid="item-shop">
       {/* How you look now */}
       <div data-testid="shop-preview" className="flex items-center gap-3 rounded-xl px-3 py-2.5"
-        style={{ background: 'linear-gradient(160deg, #1d6b40, #0e3d25)', border: '1px solid rgba(255,255,255,0.08)' }}>
+        style={{ background: feltPanel(look.felt), border: '1px solid rgba(255,255,255,0.08)' }}>
         <div style={{ paddingLeft: look.table ? 16 : 0 }}>
           <SeatAvatar avatarId={avatarId} size={48} look={look} />
         </div>
@@ -122,7 +124,7 @@ export default function ItemShop({ collection, look, spendable, bank, avatarId, 
           );
         })}
       </div>
-      <p className="text-[11px] text-gray-500">Bought with play chips, yours for good. Frames and table items show at every table, and at a Friends table everyone sees them and can tap your seat for your title. Your card design is used for every card you see.</p>
+      <p className="text-[11px] text-gray-500">Bought with play chips, yours for good. Frames and table items show at every table, and at a Friends table everyone sees them and can tap your seat for your title. Your card design is used for every card you see, and your felt for every table you sit at (on your screen).</p>
     </div>
   );
 }

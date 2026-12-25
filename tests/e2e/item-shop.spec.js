@@ -17,7 +17,9 @@
  *        the list scrolls, and closes the shop.
  * IS-07: the shop button on your own avatar at a table (Bots on a phone, and
  *        Friends) opens the shop on Table items; what you buy shows on your
- *        seat straight away and you're still at the table.
+ *        seat straight away and you're still at the table. The button is grey.
+ * IS-08: a table felt bought at the table turns the felt that color at once,
+ *        stays after a reload, and Take off brings the green back.
  */
 import { test, expect } from '@playwright/test';
 
@@ -283,6 +285,8 @@ test('IS-07 · the shop button by your seat opens the shop on Table items', asyn
   const seat = page.locator('[data-mode="bots"] [data-testid="hero-seat"]');
   const btn = seat.getByTestId('seat-shop');
   await expect(btn).toBeVisible();
+  // Grey, not gold.
+  expect(await btn.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('rgb(156, 163, 175)');
   // On screen and big enough to tap.
   const box = await btn.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -312,4 +316,35 @@ test('IS-07 · the shop button by your seat opens the shop on Table items', asyn
   await expect(page.getByTestId('item-table-coffee')).toHaveAttribute('data-worn', 'true');
   await page.getByTestId('chip-shop-close').click();
   await expect(page.getByTestId('friends-host-panel')).toHaveCount(0);
+});
+
+test('IS-08 · a table felt changes the table at once and stays after a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 760 });
+  await seed(page, { bank: 5_000_000, tab: 'bots', overrides: { botFold: true, botActionDelay: 10 } });
+  await page.goto('/');
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await page.waitForFunction(() => window.__POKER_STATE__?.phase && window.__POKER_STATE__.phase !== 'setup', null, { timeout: 10_000 });
+
+  const table = page.locator('[data-mode="bots"] [data-testid="poker-table"]');
+  await expect(table).not.toHaveAttribute('data-felt', /./);
+  await page.locator('[data-mode="bots"] [data-testid="hero-seat"]').getByTestId('seat-shop').click();
+  await page.getByTestId('item-kind-felt').click();
+  await expect(page.getByTestId('item-felt-blue')).toBeVisible();
+  await buy(page, 'felt-blue');
+  await page.getByTestId('chip-shop-close').click();
+  await expect(table).toHaveAttribute('data-felt', 'felt-blue');
+  expect(await table.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('rgb(47, 111, 209)');
+
+  // A reload (automated browsers come back to the table setup): the felt is still worn.
+  await page.reload();
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  await expect(page.locator('[data-mode="bots"] [data-testid="poker-table"]')).toHaveAttribute('data-felt', 'felt-blue');
+
+  await openItems(page);
+  await page.getByTestId('item-kind-felt').click();
+  await page.getByTestId('item-felt-blue-off').click();
+  await page.getByTestId('chip-shop-close').click();
+  await expect(page.locator('[data-mode="bots"] [data-testid="poker-table"]')).not.toHaveAttribute('data-felt', /./);
 });
