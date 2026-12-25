@@ -62,8 +62,9 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
           const opening = id === 'raise' && !facingBet && chipsIn <= 0;
           const label = opening ? 'Bet' : btn.label;
           const sub = id === 'call' ? fmt(toCall) : opening ? 'open bet' : btn.sub;
-          // A call that takes your whole stack says so on its own short line, so a
-          // long amount still fits a phone-width button.
+          // A call that takes your whole stack says so in a small tag along the
+          // button's bottom edge: it fits a phone-width button with a long amount
+          // and doesn't make the button any taller.
           const allInNote = id === 'call' && callAllIn;
           const isDisabled = disabled || (id === 'raise' && raiseLocked);
           return (
@@ -72,7 +73,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
               data-testid={`action-${id}`}
               onClick={() => !isDisabled && onAction(id)}
               disabled={isDisabled}
-              className={`action-btn rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
+              className={`action-btn relative rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
                 transition-all duration-150 active:scale-95 active:brightness-90
                 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer
                 ${btn.hoverCls}`}
@@ -87,7 +88,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
                 </span>
               )}
               {allInNote && (
-                <span data-testid="call-all-in" style={{ color: btn.textColor, fontSize: 9 }} className="uppercase tracking-widest font-bold -mt-1">
+                <span data-testid="call-all-in" style={{ color: btn.textColor, fontSize: 9, lineHeight: '12px' }} className="absolute left-0 right-0 bottom-1 text-center uppercase tracking-widest font-bold pointer-events-none">
                   all in
                 </span>
               )}
