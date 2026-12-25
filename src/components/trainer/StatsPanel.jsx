@@ -141,7 +141,7 @@ export default function StatsPanel({ stats, onReset }) {
       {recentSlice.length > 0 && (
         <div className="space-y-2">
           <p className="uppercase" style={{ fontSize: 9, color: '#6b7280', letterSpacing: '0.18em' }}>
-            Last {recentSlice.length} hands
+            Last {recentSlice.length} {recentSlice.length === 1 ? 'hand' : 'hands'}
           </p>
           <div className="flex items-center gap-1.5">
             {[...recentSlice].reverse().map((h, i) => {

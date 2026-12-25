@@ -369,7 +369,8 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
   }
   if (action === 'raise') {
     if (score === 0 && !dStr) return `${toCall > 0 ? 'Raising' : 'Betting'} with no pair or draw (${eq}%) is a losing bluff — ${toCall > 0 ? 'fold' : 'check'} instead.`;
-    return `With ${eq}% equity, raising over-commits chips — call or check instead.`;
+    if (!(toCall > 0)) return `With ${eq}% equity, betting mostly gets called by better hands — check instead.`;
+    return `With ${eq}% equity, raising over-commits chips — ${correctActions.includes('call') || !correctActions.includes('fold') ? 'call' : 'fold'} instead.`;
   }
   return `Minor deviation from the optimal line.`;
 }

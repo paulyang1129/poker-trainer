@@ -150,6 +150,17 @@ const free = { pot: 1000, toCall: 0 };
   ok(!/flush is possible/i.test(st3.feedback), 'flop straight on a two-tone board: a flush draw, not "a flush is possible"');
 }
 
+// ── A bet with no bet to face isn't called a raise ────────────────────────────
+{
+  // A pair of sevens bets the river after a check (found playing the preview).
+  const g = grade('river', 'raise', '7h 3s', '8h 9s 2h 7c Kh', { pot: 10500, toCall: 0 });
+  if (!g.isCorrect) {
+    ok(!/raising/i.test(g.shortFeedback) && !/\bcall\b/i.test(g.shortFeedback), `river bet, no bet to face: text says betting and check (${g.shortFeedback})`);
+  } else ok(true, 'river bet graded correct');
+  const r = grade('river', 'raise', '7h 3s', '8h 9s 2h 7c Kh', { pot: 10500, toCall: 5000 });
+  if (!r.isCorrect) ok(!/call or check/.test(r.shortFeedback), `river raise vs a bet: no "call or check" (${r.shortFeedback})`);
+}
+
 // ── B10. The replay gives back an uncalled bet ───────────────────────────────
 {
   const C = s => cs(s);
