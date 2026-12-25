@@ -56,6 +56,22 @@ await test('a bigger shop: at least 7 of every kind, a few under 200K and goals 
   }
 });
 
+await test('card decks and felts cost more than frames and table items (Dec 25)', () => {
+  const cheapest = (k) => Math.min(...itemsOfKind(k).map(i => i.price));
+  const dearest = (k) => Math.max(...itemsOfKind(k).map(i => i.price));
+  for (const k of ['cards', 'felt']) {
+    assert.ok(cheapest(k) >= 500_000, `${k} start at 500K or more`);
+    assert.ok(cheapest(k) > cheapest('frame') && cheapest(k) > cheapest('table'), `${k} start above frames and table items`);
+    assert.ok(dearest(k) >= 75_000_000, `${k} top out at 75M or more`);
+  }
+  // Items bought at the old prices stay yours and stay worn: a collection
+  // keeps item ids, never what was paid.
+  const old = { owned: ['cards-crimson', 'felt-blue'], equipped: { cards: 'cards-crimson', felt: 'felt-blue' } };
+  assert.deepEqual(normalizeCollection(old), old);
+  assert.deepEqual(lookOf(old), { cards: 'cards-crimson', felt: 'felt-blue' });
+  assert.equal(buyItem(10_000_000, 10_000_000, old, 'cards-crimson').error, 'owned');
+});
+
 await test('a table felt is worn like any item, travels in the look and draws on every table', async () => {
   let c = buyItem(1_000_000, 1_000_000, emptyCollection(), 'felt-blue').collection;
   assert.deepEqual(lookOf(c), { felt: 'felt-blue' });
@@ -87,7 +103,7 @@ await test('the shop button at the table is grey, not gold', () => {
 });
 
 await test('a card design is worn like any item and travels in the look', () => {
-  let c = buyItem(2_000_000, 2_000_000, emptyCollection(), 'cards-four-color').collection;
+  let c = buyItem(3_000_000, 3_000_000, emptyCollection(), 'cards-four-color').collection;
   assert.deepEqual(lookOf(c), { cards: 'cards-four-color' });
   c = buyItem(1_000_000, 1_000_000, c, 'cards-crimson').collection;
   assert.equal(lookOf(c).cards, 'cards-crimson', 'one design at a time: the new one goes on');
