@@ -80,9 +80,9 @@ await test('a table felt is worn like any item, travels in the look and draws on
   assert.deepEqual(cleanLook({ felt: 'felt-red', cards: 'felt-red' }), { felt: 'felt-red' });
   // Every felt has its colors, and the table reads the worn felt.
   const cos = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
-  for (const i of itemsOfKind('felt')) assert.match(cos, new RegExp(`'${i.id}':\\s*\\['#[0-9a-f]{6}'`), `${i.id} colors`);
+  for (const i of itemsOfKind('felt')) assert.match(cos, new RegExp(`'${i.id}':\\s*\\{\\s*\\n?\\s*colors: \\['#[0-9a-f]{6}'`), `${i.id} colors`);
   const table = readFileSync(new URL('../../src/components/shared/PokerTable.jsx', import.meta.url), 'utf8');
-  assert.match(table, /feltBackground\(feltId\)/);
+  assert.match(table, /feltStyle\(feltId\)/);
   const { getFeltDesign, setFeltDesign, subscribeFeltDesign } = await import('../../src/ui/feltDesign.js');
   let calls = 0;
   const off = subscribeFeltDesign(() => calls++);
@@ -92,6 +92,19 @@ await test('a table felt is worn like any item, travels in the look and draws on
   assert.equal(getFeltDesign(), null);
   assert.equal(calls, 2, 'only real changes tell the tables');
   off();
+});
+
+await test('felts with designs: at least 6, priced above the plain ones they sit beside, faint enough to read cards on', () => {
+  const cos = readFileSync(new URL('../../src/components/shared/Cosmetics.jsx', import.meta.url), 'utf8');
+  const start = cos.indexOf('export const FELT_DESIGNS');
+  const body = cos.slice(start, cos.indexOf('\n};', start));
+  const patterned = itemsOfKind('felt').filter(i => new RegExp(`'${i.id}':\\s*\\{[^}]*\\n\\s*pattern:`).test(body));
+  assert.ok(patterned.length >= 6, `${patterned.length} patterned felts`);
+  assert.ok(patterned.every(i => i.price >= 3_000_000), 'designed felts from 3M');
+  // Every white or gold line in a pattern is under 10% opaque (the nebulas and
+  // stars of Galaxy aside, which are soft blurs or single dots).
+  const alphas = [...body.slice(0, body.indexOf("'felt-galaxy'")).matchAll(/rgba\((?:255,255,255|250,204,21|220,38,38),([0-9.]+)\)/g)].map(m => Number(m[1]));
+  assert.ok(alphas.length > 5 && alphas.every(a => a < 0.13), `pattern alphas ${alphas}`);
 });
 
 await test('the shop button at the table is grey, not gold', () => {
