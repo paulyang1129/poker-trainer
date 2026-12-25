@@ -47,7 +47,9 @@ const BTN = {
 // chipsIn: chips the player already has in this street (a blind). With nothing to
 // call, putting more in is a raise over that blind (the big blind's option), not
 // an opening bet.
-export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLocked = false, chipsIn = 0 }) {
+// toCall is what Call puts in, already capped at your stack; callAllIn says that
+// amount is your whole stack (the bet was as big as your stack or bigger).
+export default function ActionButtons({ onAction, disabled, toCall = 0, callAllIn = false, raiseLocked = false, chipsIn = 0 }) {
   const facingBet = toCall > 0;
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 
@@ -60,6 +62,10 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
           const opening = id === 'raise' && !facingBet && chipsIn <= 0;
           const label = opening ? 'Bet' : btn.label;
           const sub = id === 'call' ? fmt(toCall) : opening ? 'open bet' : btn.sub;
+          // A call that takes your whole stack says so in a small tag along the
+          // button's bottom edge: it fits a phone-width button with a long amount
+          // and doesn't make the button any taller.
+          const allInNote = id === 'call' && callAllIn;
           const isDisabled = disabled || (id === 'raise' && raiseLocked);
           return (
             <button
@@ -67,7 +73,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
               data-testid={`action-${id}`}
               onClick={() => !isDisabled && onAction(id)}
               disabled={isDisabled}
-              className={`action-btn rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
+              className={`action-btn relative rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
                 transition-all duration-150 active:scale-95 active:brightness-90
                 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer
                 ${btn.hoverCls}`}
@@ -79,6 +85,11 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
               {sub && (
                 <span style={{ color: btn.subColor, fontSize: 10 }} className="uppercase tracking-widest font-semibold">
                   {sub}
+                </span>
+              )}
+              {allInNote && (
+                <span data-testid="call-all-in" style={{ color: btn.textColor, fontSize: 9, lineHeight: '12px' }} className="absolute left-0 right-0 bottom-1 text-center uppercase tracking-widest font-bold pointer-events-none">
+                  all in
                 </span>
               )}
             </button>
