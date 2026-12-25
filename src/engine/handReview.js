@@ -12,6 +12,7 @@
 
 import { buildSpot, BOARD_COUNT, STREETS } from './spotBuilder.js';
 import { adviseSpot, adviceBlocker, gradeMove, equityVsHands } from './spotAdvisor.js';
+import { winnablePot } from './callCost.js';
 
 // Your decisions in the hand, oldest first:
 // [{ n (1, 2, …), index (place in setup.actions), street, move, before (the
@@ -98,8 +99,13 @@ export function equityByStreet(setup, spot = buildSpot(setup), { iterations = 60
 
 // What the Odds tool needs to look at one decision: your hand and the others'
 // (real cards where you've added them, empty = any hand), the board on that
-// street, and the pot and the call in big blinds.
+// street, and the pot and the call in big blinds. The pot is the part a call
+// can win: chips the others bet above your stack aren't in it.
 export function oddsHandoff(setup, spot, liveOpponents) {
+  const hero = spot.players?.find(p => p.pos === setup.hero);
+  const pot = hero
+    ? winnablePot(spot.pot, hero.streetBet, hero.stack, spot.players.filter(p => p.pos !== setup.hero).map(p => p.streetBet))
+    : spot.pot;
   const board = (setup.board || []).slice(0, BOARD_COUNT[spot.street]);
   const opps = (liveOpponents || []).slice(0, 5).map(pos => {
     const cs = setup.oppCards?.[pos];
@@ -108,7 +114,7 @@ export function oddsHandoff(setup, spot, liveOpponents) {
   return {
     players: [[setup.heroCards[0] || null, setup.heroCards[1] || null], ...(opps.length ? opps : [[null, null]])],
     board: [...board, ...Array(5 - board.length).fill(null)],
-    pot: spot.pot,
+    pot,
     toCall: spot.options?.toCall || 0,
   };
 }

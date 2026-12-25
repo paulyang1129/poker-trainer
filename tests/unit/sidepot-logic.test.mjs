@@ -15,7 +15,7 @@
  * Run: node tests/unit/sidepot-logic.test.mjs
  */
 
-import { buildSidePots, pickWinners } from '../../src/engine/sidePots.js';
+import { buildSidePots, pickWinners, splitPot } from '../../src/engine/sidePots.js';
 
 const G  = s => `\x1b[32m${s}\x1b[0m`;
 const R  = s => `\x1b[31m${s}\x1b[0m`;
@@ -56,16 +56,19 @@ const findPotWinners = (eligible) =>
   pickWinners(eligible, (a, b) => a.score > b.score ? 'win' : a.score === b.score ? 'split' : 'lose');
 
 // Run a full payout simulation given participants (with .score for hand strength).
-// Returns { winnings } map of id→chips won.
-function simulatePayout(participants) {
+// Returns { winnings } map of id→chips won. Same as BotPractice.doEndHand:
+// participants are in seat order (index = seat), and a split pot's odd chips go
+// one at a time to the winners left of the button (dealer = the button's seat).
+function simulatePayout(participants, dealer = 0) {
   const sidePots = buildSidePots(participants);
   const winnings = Object.fromEntries(participants.map(p => [p.id, 0]));
+  const n = participants.length;
+  const fromButton = (w) => (participants.indexOf(w) - dealer - 1 + n * 2) % n;
   for (const sp of sidePots) {
     const winners = findPotWinners(sp.eligible);
     if (winners.length === 0) continue;
-    const share     = Math.floor(sp.amount / winners.length);
-    const remainder = sp.amount - share * winners.length;
-    winners.forEach((w, i) => { winnings[w.id] += share + (i === 0 ? remainder : 0); });
+    const shares = splitPot(sp.amount, winners, fromButton);
+    winners.forEach((w, i) => { winnings[w.id] += shares[i]; });
   }
   return winnings;
 }
@@ -227,6 +230,42 @@ console.log(B('\n══ STEP 2-F: split pot — two winners share a side pot ═
   check('player wins half of 1500', winnings['player'], 750);
   check('botA wins half of 1500', winnings['botA'], 750);
   check('botB wins 0', winnings['botB'], 0);
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+console.log(B('\n══ STEP 2-F2: split pot odd chips go left of the button ══'));
+// ═════════════════════════════════════════════════════════════════════════════
+{
+  // 1001 split two ways (a folded seat's 1 chip is dead money in it).
+  const parts = () => [
+    { id: 'player', investment: 500, folded: false, score: 9 },
+    { id: 'botA',   investment: 500, folded: false, score: 9 },
+    { id: 'botB',   investment: 1,   folded: true,  score: 0 },
+  ];
+  // Button on botA (seat 1): left of it is botB (folded), then the player.
+  let w = simulatePayout(parts(), 1);
+  check('button botA: pot conserved', totalWinnings(w), 1001);
+  check('button botA: the player (first winner left of the button) gets the odd chip', w['player'], 501);
+  check('button botA: botA gets 500', w['botA'], 500);
+  // Button on the player (seat 0): botA is left of it and gets the odd chip,
+  // not the player (it always went to the player before).
+  w = simulatePayout(parts(), 0);
+  check('button player: botA gets the odd chip', w['botA'], 501);
+  check('button player: the player gets 500', w['player'], 500);
+}
+{
+  // Three winners, two odd chips: one each to the first two winners left of the button.
+  const parts = [
+    { id: 'player', investment: 334, folded: false, score: 7 },
+    { id: 'botA',   investment: 334, folded: false, score: 7 },
+    { id: 'botB',   investment: 334, folded: false, score: 7 },
+    { id: 'botC',   investment: 2,   folded: true,  score: 0 },   // 2 dead chips: 1004 in all
+  ];
+  const w = simulatePayout(parts, 0); // button = player: order botA, botB, botC, player
+  check('three-way split: pot conserved', totalWinnings(w), 1004);
+  check('three-way split: botA +1', w['botA'], 335);
+  check('three-way split: botB +1', w['botB'], 335);
+  check('three-way split: player (on the button) gets no odd chip', w['player'], 334);
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

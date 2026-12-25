@@ -29,7 +29,7 @@ import SetSummary from './SetSummary';
 import { DAILY_GOAL, practiceStatus, setSummary } from '../../engine/dailyPractice.js';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
-  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation,
+  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters,
   gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers, knownKind, knownPosition,
 } from '../../engine/situations.js';
 import {
@@ -302,12 +302,21 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     return true;
   };
 
+  // A move queued while the opponent thought only counts for the betting round
+  // it was picked in: a new street or the end of the hand calls it off.
+  const clearQueued = () => {
+    setPreAction(null);
+    setPreActionCallCost(0);
+    setPreActionOppSB(0);
+  };
+
   const finishHand = (playerFolded, oppFolded, currentPot, pChips, oChips, allDecisions, pSBOverride, oSBOverride) => {
     const handId = handIdRef.current;
     if (finishedIdRef.current === handId) return;
     finishedIdRef.current = handId;
     const live = () => handIdRef.current === handId;
     isResolvingRef.current = false;
+    clearQueued();
     setShowingOutcome(true);
     setIsOppThinking(false);
     // Cancel any in-flight bet animations — fold ends the hand immediately.
@@ -449,6 +458,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   const goNextStreet = (nextIdx, currentPot, pChips, oChips, pSBOverride, oSBOverride, allDec) => {
     isResolvingRef.current = false;
+    clearQueued();
     captureOutgoingBets(pSBOverride ?? playerSB, oSBOverride ?? oppSB);
 
     // All-in: neither player can bet — run out remaining streets automatically.
@@ -541,12 +551,17 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
       ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack, drillPlayers, drillKind, drillPos);
+    // The stack and kind the deal picks a depth by, after the same fallback the
+    // pick made (and the picker shows): a filter with no spot here is 'any', so
+    // it can't pull the deal to a depth of another kind (River + Vs all-in +
+    // Deep: no deep all-in river spot, so the all-in at its own depth).
+    const used = resolveFilters(drillGroup, { stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos });
     const args = {
       sitId: sit.id,
       variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
-      stack: drillStack,
-      kind: drillKind,
+      stack: used.stack,
+      kind: used.kind,
       seed: newSeed(),
       ...(leakPick ? { leakId: focus.id, leakTitle: focus.title } : {}),
     };
@@ -739,12 +754,14 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     if (!replay || !handTurn) return;
     const move = replay;
     setReplay(null);
-    if (move.action === 'raise' && Number.isFinite(move.raiseTo)) handleRaise(move.raiseTo);
-    else if (['fold', 'call', 'check'].includes(move.action)) handleAction(move.action);
+    // The queued move goes back first: if the replayed move closes the betting
+    // round, goNextStreet (or the raise being answered) calls it off again.
     const q = move.queued;
     if (q && ['fold', 'checkCall', 'raise'].includes(q.preAction) && move.action !== 'fold') {
       setPreAction(q.preAction); setPreActionCallCost(Number(q.callCost) || 0); setPreActionOppSB(Number(q.oppSB) || 0);
     }
+    if (move.action === 'raise' && Number.isFinite(move.raiseTo)) handleRaise(move.raiseTo);
+    else if (['fold', 'call', 'check'].includes(move.action)) handleAction(move.action);
   }, [replay, handTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back to the Trainer's start screen from a situation: the starting stacks
@@ -1052,7 +1069,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   useEffect(() => {
     if (isOppThinking || !preAction || !STREETS.includes(phase)) return;
     if (showingOutcome || handOutcome) return;
-    if (isResolvingRef.current) return;
+    // Your raise is being answered: the betting round closes with it, so a move
+    // queued meanwhile has no turn left on this street. Call it off rather than
+    // let it fire on a later street.
+    if (isResolvingRef.current) { clearQueued(); return; }
 
     const newToCall      = Math.max(0, oppSB - playerSB);
     const pendingAction  = preAction;
@@ -1391,6 +1411,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           <PreActionButtons
             toCall={toCall}
             callAllIn={callAllIn}
+            chipsIn={playerSB}
             preAction={preAction}
             onPreAction={(action) => {
               setPreAction(action);

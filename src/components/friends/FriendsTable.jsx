@@ -465,8 +465,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const [hostPanel, setHostPanel] = useState(null);
   // The host is moving this seat's player: the empty seats on the felt say
   // "Move here" until one is tapped (or Cancel).
+  // movingSid: who sat there when the host picked them (a newcomer in that seat ends it).
   const [moving, setMoving] = useState(null);
-  useEffect(() => { if (moving != null && !view.seats[moving]) setMoving(null); }, [moving, moving != null && !!view.seats[moving]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [movingSid, setMovingSid] = useState(null);
+  const movingWho = moving == null ? null : view.seats[moving] ? `sid:${view.seats[moving].sid ?? ''}` : 'empty';
+  useEffect(() => { if (moving != null && movingWho !== `sid:${movingSid ?? ''}`) setMoving(null); }, [moving, movingWho]); // eslint-disable-line react-hooks/exhaustive-deps
   // Someone's seat you tapped (not the host): their card.
   const [cardSeat, setCardSeat] = useState(null);
   // The host's Close table asks first while it would end a game: a hand is
@@ -477,9 +480,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
   const seated = view.seats.filter(Boolean).length;
   const bots = view.seats.filter(s => s?.bot).length;
+  // The next empty seat that isn't kept free for a player moving there after this hand.
   const openSeat = (() => {
     const n = view.seats.length, from = Math.max(0, view.mySeat);
-    for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (!view.seats[i]) return i; }
+    const saved = view.seats.map(x => x?.movingTo).filter(x => x != null);
+    for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (!view.seats[i] && !saved.includes(i)) return i; }
     return -1;
   })();
   const me = view.mySeat >= 0 ? view.seats[view.mySeat] : null;
@@ -740,6 +745,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
               <PreActionButtons
                 toCall={toCallNow}
                 callAllIn={callAllInNow}
+                chipsIn={myPlayer?.streetBet ?? 0}
                 preAction={preAction?.key === roundKey ? preAction.id : null}
                 onPreAction={(id) => setPreAction(id ? { id, callCost: toCallNow, key: roundKey } : null)}
               />
@@ -810,7 +816,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       <FriendsFelt view={view} meta={meta} stamp={stamp} send={send} onSit={onSit} top={top} bar={bar}
         onManageSeat={meta.isHost ? (seat) => setHostPanel(seat) : undefined}
         moveFrom={meta.isHost ? moving : null}
-        onMoveTo={(to) => { send({ t: 'move', seat: moving, to }); setMoving(null); }}
+        onMoveTo={(to) => { send({ t: 'move', seat: moving, sid: movingSid, to }); setMoving(null); }}
         onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)}
         onShop={onOpenShop} />
       {cardSeat != null && view.seats[cardSeat] && !meta.isHost && (
@@ -827,7 +833,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       )}
       {hostPanel != null && meta.isHost && (
         <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
-          onMove={(seat) => { setHostPanel(null); setMoving(seat); }}
+          onMove={(seat) => { setHostPanel(null); setMovingSid(view.seats[seat]?.sid ?? null); setMoving(seat); }}
           chatMuted={meta.chatMuted || []} />
       )}
       {moving != null && meta.isHost && view.seats[moving] && (

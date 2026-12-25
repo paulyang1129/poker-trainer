@@ -101,8 +101,8 @@ test('FR-02 a raise, a fold and a call move the chips the same on every screen',
   const samScreen = sam.getByTestId('friends-screen');
   await expect(samScreen.getByTestId('action-call')).toContainText('1,000');
   await samScreen.getByTestId('action-fold').click();
-  await expect(page.getByTestId('friends-status')).toContainText('You win 3,000');
-  await expect(sam.getByTestId('friends-status')).toContainText('Paul wins 3,000');
+  await expect(page.getByTestId('friends-status')).toContainText('You win 2,000'); // the 1,000 Sam didn't call comes back first
+  await expect(sam.getByTestId('friends-status')).toContainText('Paul wins 2,000');
   // Same chip counts on both screens once the pot has landed.
   await expect(page.getByTestId('friends-seat-0')).toContainText('101,000');
   await expect(page.getByTestId('friends-seat-3')).toContainText('99,000');

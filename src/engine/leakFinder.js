@@ -150,7 +150,12 @@ export function spotsForKind(kindId, street = 'any') {
 const conf = (n, full) => Math.min(1, n / full);
 
 // Only entries for spots that still exist (a saved spot may have been removed).
-const validEntry = e => e && SITUATION_BY_ID[e.id] && Array.isArray(e.best) && typeof e.did === 'string';
+// The saved list is cloud-synced, so an entry may come back damaged: best and
+// ok are kept to their strings (ok missing reads as no close plays), so the
+// mistake tests never call .includes on something that isn't a list.
+const validEntry = e => e && typeof e === 'object' && SITUATION_BY_ID[e.id] && Array.isArray(e.best) && typeof e.did === 'string';
+const strings = l => (Array.isArray(l) ? l.filter(a => typeof a === 'string') : []);
+const normalEntry = e => ({ ...e, best: strings(e.best), ok: strings(e.ok), facing: !!e.facing, correct: !!e.correct });
 
 function kindLeaks(grades) {
   const out = [];
@@ -307,7 +312,7 @@ function mergeSpots(...lists) {
  *   ready       there's enough to say something (or a leak was found anyway)
  */
 export function findLeaks({ grades = [], drillStats = {}, playStats = null, max = 3 } = {}) {
-  const g = (Array.isArray(grades) ? grades : []).filter(validEntry);
+  const g = (Array.isArray(grades) ? grades : []).filter(validEntry).map(normalEntry);
   const drill = drillStats && typeof drillStats === 'object' ? drillStats : {};
   let leaks = [
     ...kindLeaks(g),

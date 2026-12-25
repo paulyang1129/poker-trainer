@@ -37,13 +37,42 @@ export function firstToActSeat(street, dealerIdx, numSeats) {
  * there's nothing to bet into, so the bots don't act — but the player is kept
  * in the set when they still have chips, because the UI's all-in run-out waits
  * for the player to have acted once.
+ *
+ * tableBet — the bet to match as the round opens (preflop: the biggest blind).
+ * A seat with chips that hasn't matched it still has to call or fold even when
+ * nobody else can bet (heads-up, your all-in big blind: the small blind owes the
+ * rest). Pass openingCallOnly's seats as runBotTurns' callOnly, so it can only
+ * call or fold.
  */
-export function openingPending(heroChips, heroFolded, bots) {
+export function openingPending(heroChips, heroFolded, bots, tableBet = 0) {
   const canAct = [];
   if (!heroFolded && heroChips > 0) canAct.push(0);
   bots.forEach((b, i) => { if (!b.folded && b.chips > 0) canAct.push(i + 1); });
-  if (canAct.length < 2) return new Set(canAct.includes(0) ? [0] : []);
+  if (canAct.length < 2) {
+    const owe = canAct.filter(s => s === 0 || (bots[s - 1].streetBet || 0) < tableBet);
+    return new Set(owe);
+  }
   return new Set(canAct);
+}
+
+/**
+ * Whether anyone could answer a raise: the player (hero true when they are live
+ * with chips) or a bot other than exceptBot that is live with chips. With nobody
+ * left to answer, a raise only puts chips in that come straight back, so the
+ * seat may only call or fold.
+ */
+export function canAnswerRaise(bots, { exceptBot = -1, hero = false } = {}) {
+  return hero || bots.some((b, i) => i !== exceptBot && !b.folded && b.chips > 0);
+}
+
+/**
+ * Bot seats in pending that may only call or fold as a round opens, because
+ * nobody else could answer a raise (e.g. the lone bot facing your all-in big
+ * blind). heroCanAct: the player is live with chips. Goes to runBotTurns as
+ * callOnly.
+ */
+export function openingCallOnly(pending, bots, heroCanAct) {
+  return new Set([...pending].filter(s => s > 0 && !canAnswerRaise(bots, { exceptBot: s - 1, hero: heroCanAct })));
 }
 
 /**
@@ -195,6 +224,21 @@ export function uncalledTopBet(bets) {
 }
 
 /**
+ * Gives a bot back the uncalled part of its bet once a betting round is over
+ * (a bot's bet over the player's all-in that no other bot called). heroBet is
+ * the player's street bet, bots carry their streetBet. Only a live bot's excess
+ * comes back here; the player's own uncalled raise goes back where they raised.
+ * returns { bots, refunded } (bots unchanged and refunded 0 when nothing is due)
+ */
+export function refundBotUncalled(heroBet, bots) {
+  const u = uncalledTopBet([heroBet, ...bots.map(b => b.streetBet || 0)]);
+  if (!u || u.seat === 0 || bots[u.seat - 1].folded) return { bots, refunded: 0 };
+  const back = bots.map((b, i) => (i === u.seat - 1
+    ? { ...b, chips: b.chips + u.amount, streetBet: (b.streetBet || 0) - u.amount } : b));
+  return { bots: back, refunded: u.amount };
+}
+
+/**
  * The next hand's dealer seat when seats may have emptied (a bot busted).
  *   prevIds       — seat ids of the hand just played, in seat order ('player', bot ids…)
  *   prevDealerIdx — the dealer's seat index in prevIds
@@ -202,9 +246,24 @@ export function uncalledTopBet(bets) {
  * The button moves to the next seat clockwise from the last dealer that is still
  * at the table, so nobody skips a blind or gets the button twice because the
  * seat numbers shrank. With no previous hand the player has the button (seat 0).
+ *
+ * Heads-up the button is the small blind, so a plain button move could make the
+ * same player post the big blind twice in a row when the table goes from three
+ * players to two. Heads-up the big blind moves instead: it goes to the next
+ * seated player after last hand's big blind, and the other seat has the button
+ * (a dead-button style rule; from heads-up to heads-up it is the usual swap).
  */
 export function nextDealerSeat(prevIds, prevDealerIdx, newIds) {
   if (!prevIds || prevIds.length === 0 || prevDealerIdx == null) return 0;
+  if (newIds.length === 2) {
+    const n = prevIds.length;
+    const prevBB = n === 2 ? (prevDealerIdx + 1) % n : (prevDealerIdx + 2) % n;
+    for (let step = 1; step <= n; step++) {
+      const at = newIds.indexOf(prevIds[(prevBB + step) % n]);
+      if (at >= 0) return 1 - at;
+    }
+    return 0;
+  }
   for (let step = 1; step <= prevIds.length; step++) {
     const id = prevIds[(prevDealerIdx + step) % prevIds.length];
     const at = newIds.indexOf(id);

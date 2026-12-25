@@ -193,8 +193,11 @@ const MAX_HANDS = 100;
 
 export function saveHandToHistory(record) {
   try {
-    const raw     = localStorage.getItem(HISTORY_KEY);
-    const history = raw ? JSON.parse(raw) : [];
+    // A damaged history (not JSON, or not a list) starts over rather than
+    // making every later save fail.
+    let history = [];
+    try { history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { history = []; }
+    if (!Array.isArray(history)) history = [];
     history.push(record);
     // Evict oldest when over cap
     const capped = history.length > MAX_HANDS

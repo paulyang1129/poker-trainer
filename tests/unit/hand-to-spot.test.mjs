@@ -57,5 +57,10 @@ ok(handToSpot(null) === null, 'no record, no setup');
 const even = handToSpot({ ...record, players: record.players.map(p => ({ ...p, start: 100000 })) });
 ok(even.stackBB === 100 && Object.keys(even.stacks).length === 0, 'equal stacks read as one stack for everyone');
 
+// Different stacks: "Others" shows what most of the other seats had, not your stack.
+const deep = handToSpot({ ...record, players: [
+  { id: 'player', position: 'BTN', start: 100000 }, { id: 1, position: 'SB', start: 1000000 }, { id: 2, position: 'BB', start: 1000000 }] });
+ok(deep.stackBB === 1000 && deep.stacks.BTN === 100, 'others\u2019 common stack is the shared one; yours stays per seat');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
