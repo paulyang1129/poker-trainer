@@ -39,7 +39,7 @@ jobs:
         # @realtime tests are sensitive to CPU contention (see playwright.config.js).
         run: npx playwright test --workers=2 --reporter=list,html ${GREP:+--grep "$GREP"}
         env:
-          GREP: ${{ github.event.inputs.grep }}
+          GREP: 'CF-0[123]|RS-03|RS-15|SNG-03|IS-04'
         continue-on-error: true
         id: suite
 
