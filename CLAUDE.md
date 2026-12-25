@@ -63,7 +63,8 @@
   record and `meta.dueMs` says when the next is due; the lowest online seat sends `{ op: 'tick' }` then, the others 1.2s
   later each in case it's gone. A seat offline 20s (presence) that the server hasn't heard from is reported (`op 'away'`)
   and sat out; only a seated player may report, and so the server always hears from a seated player whose tab is open,
-  `TableSession` sends a heartbeat `tick` whenever it has sent nothing for 8s (`HEARTBEAT_MS`). A table gone quiet (a
+  `TableSession` sends a heartbeat `tick` whenever it has sent nothing for 8s (`HEARTBEAT_MS`), hidden tab or not
+  (the server saves `seen` to 10s steps, `SEEN_BUCKET_MS`, so "heard from" counts from the end of the saved step). A table gone quiet (a
   missed push) is asked for again with `hello` (12s in a hand, 30s between), and so is one whose `meta.chatSeq` is ahead
   of the chat this screen has. Each move carries `turn` (`actTurnKey`: hand, street, seat, actions so far); the server
   refuses a move whose turn has moved on. Player ids are letters, digits, `-` and `_` only (`cleanPlayerId`; never a name

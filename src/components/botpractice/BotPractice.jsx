@@ -21,8 +21,8 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { setReserveReader } from '../../platform/tableChips';
 import { loadBotChips, addBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume, clearBotsResume, BOT_CHIPS_KEY } from '../../platform/storage';
-import { claimSeat, releaseSeat, writeSeatShare, SEAT_KEY, BANK_EPOCH_KEY } from '../../platform/botsSeat.js';
-import { overNoteReserve } from '../../platform/botTableNote.js';
+import { claimSeat, releaseSeat, writeSeatShare, clearStaleSeat, seatModeElsewhere, parseSeat, SEAT_KEY, BANK_EPOCH_KEY } from '../../platform/botsSeat.js';
+import { noteShare, overNoteShare } from '../../platform/botTableNote.js';
 import { resumeOn } from '../../ui/automation';
 import { makeHandNote, makeEndedNote, checkHandNote, roundFromNote } from '../../engine/botHandResume.js';
 import { botsHandSummary } from '../../engine/playerStats.js';
@@ -188,6 +188,14 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     tableShareRef.current = n;
     writeSeatShare(n);
     if (d) addBotChips(d, 'table');
+    // The table note keeps the share it counts in the bank (a reload sits back
+    // down with it), so it follows every write. Called only after the first draw,
+    // when keepNote and noteRef below exist.
+    const note = noteRef.current;
+    if (keepNote && note && note.mode === 'cash' && note.share !== n) {
+      noteRef.current = { ...note, share: n };
+      saveResume(RESUME_KEY, noteRef.current);
+    }
   };
   // Bumped when the bank changes at the table, so the buy-back dialog shows the new reserve.
   const [, setBankTick]    = useState(0);
@@ -458,6 +466,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         setSeatNote(null);
         return;
       }
+      // The table there changed (it started a Sit & Go, or went back to cash).
+      if (e.key === SEAT_KEY && seatNoteRef.current === 'elsewhere') {
+        setElsewhereMode(parseSeat(e.newValue)?.mode === 'sng' ? 'sng' : 'cash');
+        return;
+      }
       if (e.key !== BOT_CHIPS_KEY && e.key !== null) return;
       if (phaseRef.current === 'setup') {
         const total = loadBotChips().player;
@@ -477,9 +490,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // Sitting down takes the browser's Bots seat. When another tab has it, this
   // tab shows "open in another tab" with Play here instead (which takes it over;
   // that tab then stands up). seatNote: null | 'elsewhere' (that screen) |
-  // 'moved' (this tab's table moved to another tab) | 'replaced' (a cloud save
-  // replaced the bank under it).
+  // 'moved' (this tab's table moved to another tab) | 'movedSng' (the same, and
+  // the Sit & Go here ended) | 'replaced' (a cloud save replaced the bank under it).
   const [seatNote, setSeatNote] = useState(null);
+  // On the "open in another tab" screen: what the table there is ('sng' warns
+  // that playing here ends that Sit & Go).
+  const [elsewhereMode, setElsewhereMode] = useState('cash');
   const seatNoteRef = useRef(seatNote);
   seatNoteRef.current = seatNote;
   const claimingRef = useRef(false);
@@ -497,6 +513,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         // A table noted in this tab is an older copy of the one open there
         // (a duplicated tab): it never comes back.
         clearBotsResume();
+        setElsewhereMode(seatModeElsewhere() === 'sng' ? 'sng' : 'cash');
         setSeatNote('elsewhere');
         // (Play again from a finished Sit & Go's result: that screen shows it.)
         if (phaseRef.current !== 'setup') { exitSng(); returnToSetup(); }
@@ -505,7 +522,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       setSeatNote(null);
       let seated = false;
       try { seated = sit() === true; } finally {
-        if (seated) writeSeatShare(tableShareRef.current);
+        if (seated) writeSeatShare(tableShareRef.current, sngRef.current ? 'sng' : 'cash');
         else { tableShareRef.current = 0; releaseSeat(); }
       }
     });
@@ -518,6 +535,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     claimSeat({ steal: true }).then(() => {
       claimingRef.current = false;
       releaseSeat();
+      // The tab it was taken from may have written its record after this tab
+      // took the seat (before it heard); nobody holds the seat now, so that
+      // record goes (once the lock is let go).
+      setTimeout(() => { clearStaleSeat(); }, 0);
       clearBotsResume();
       setSeatNote(null);
       const total = loadBotChips().player;
@@ -1307,6 +1328,10 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       mode: t ? 'sng' : 'cash',
       levelId: levelRef.current.id,
       reserve: reserveNow(),
+      // The table's share of the bank: a reload sits back down with it, so a
+      // bank change made meanwhile where this tab couldn't hear it (another tab
+      // while this one was discarded) stays in the reserve, never in the stack.
+      share: t ? 0 : tableShareRef.current,
       sng: t,
       seats: lastSeatsRef.current,
       dealerIdx: dealerIdxRef.current,
@@ -1326,7 +1351,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // bring back a finished tournament, and a reload then showed the setup screen.
   const makeOverNote = () => {
     const t = sngRef.current;
-    return { sng: t?.finish ? t : null, playerChips: playerChipsRef.current, reserve: t ? null : reserveNow() };
+    return { sng: t?.finish ? t : null, playerChips: playerChipsRef.current, reserve: t ? null : reserveNow(), share: t ? 0 : tableShareRef.current };
   };
   const prevPhaseRef = useRef(phase);
   useEffect(() => {
@@ -1351,7 +1376,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
       takeSeat(() => {
         const bank = loadBotChips().player;
         const stack = Math.max(0, Math.min(Math.floor(o.playerChips), bank));
-        tableShareRef.current = bank - overNoteReserve(o, bank, stack);
+        tableShareRef.current = overNoteShare(o, bank, stack);
         setPlayerChips(stack);
         setPhase('gameover');
         return true;
@@ -1417,7 +1442,6 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const sng = r.mode === 'sng' ? r.sng : null;
     if (r.mode === 'sng' && (!sng || typeof sng !== 'object' || sng.finish || !Number.isFinite(sng.handsPlayed))) return false;
     const bank = loadBotChips().player;
-    const reserve = sng ? bank : Math.max(0, Math.min(bank, Math.floor(Number(r.reserve)) || 0));
 
     // The table itself: level, button, what the bots have learned, the tournament.
     setLevelId(L.id);
@@ -1425,8 +1449,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     dealerIdxRef.current = Number(r.dealerIdx) || 0;
     handNumRef.current = Number(r.handNum) || 0;
     readsRef.current = r.reads && typeof r.reads === 'object' && r.reads.players ? r.reads : createReads();
-    // Between hands your stack is what the bank holds beyond the reserve left behind.
-    tableShareRef.current = bank - reserve;
+    // Between hands your stack is the share the note kept (none at a Sit & Go:
+    // its stacks are tournament chips).
+    tableShareRef.current = sng ? 0 : noteShare(r, bank);
     setTableMode(sng ? 'sng' : 'cash');
     setLastSession(null);
     if (sng) { sngRef.current = sng; setSng(sng); sessionRef.current = null; }
@@ -1726,9 +1751,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // the worst place still open), and say where the table went.
   seatLostRef.current = () => {
     setConfirmLeave(false);
-    setSeatNote('moved');
+    const wasSng = !!sngRef.current && !sngRef.current.finish;
+    setSeatNote(wasSng ? 'movedSng' : 'moved');
     if (phaseRef.current === 'setup') return;
-    const wasSng = !!sngRef.current;
     handleLeave();
     if (wasSng) { exitSng(); setPhase('setup'); }
   };
@@ -2068,6 +2093,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             You can sit at one Bots table at a time in this browser, so your chips only count once.
             Play there, or close the table there and play here.
           </p>
+          {elsewhereMode === 'sng' && (
+            <p data-testid="seat-elsewhere-sng" className="text-sm mt-2" style={{ color: '#f0a500' }}>
+              Playing here ends the Sit & Go open there: you finish in the worst place left.
+            </p>
+          )}
         </div>
         <button
           data-testid="seat-play-here"
@@ -2082,13 +2112,15 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   }
 
   // Why this tab is back at the setup screen, when it wasn't you.
-  const seatBanner = (seatNote === 'moved' || seatNote === 'replaced') && (
+  const seatBanner = (seatNote === 'moved' || seatNote === 'movedSng' || seatNote === 'replaced') && (
     <div data-testid="seat-note" role="status" className="rounded-2xl border px-4 py-3 flex items-start justify-between gap-2"
       style={{ background: '#121215', borderColor: 'rgba(240,165,0,0.3)' }}>
       <p className="text-sm text-gray-300">
         {seatNote === 'moved'
           ? 'You sat down in another tab, so you stood up here. Your chips from this table are in your bank.'
-          : 'Your cloud save replaced the chips on this device, so your table here closed.'}
+          : seatNote === 'movedSng'
+            ? 'You sat down in another tab, so your Sit & Go here ended (you finished in the worst place left).'
+            : 'Your cloud save replaced the chips on this device, so your table here closed.'}
       </p>
       <button
         onClick={() => setSeatNote(null)}

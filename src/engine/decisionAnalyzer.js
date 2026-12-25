@@ -196,7 +196,7 @@ function pairIsTheBoards(holeCards, best) {
 }
 
 // Estimate equity against opponent's likely range, accounting for board structure and aggression
-function estimateEquity(score, handCtx, bStruct, oppAggressive, drawEqVal) {
+function estimateEquity(score, handCtx, bStruct, oppAggressive, drawEqVal, streetsLeft = 2) {
   const { hasBoardTrips, hasBoardQuads, hasBoardPair, isWet } = bStruct;
 
   if (hasBoardTrips && handCtx.tripsInfo) {
@@ -222,8 +222,12 @@ function estimateEquity(score, handCtx, bStruct, oppAggressive, drawEqVal) {
   // penalty made "price is too steep" show beside a grade that says raise (B25).
   if (hasBoardPair && score === 2) base -= 0.05;
 
-  // For draws (score 0-1): blend in draw equity
-  if (score === 0 && drawEqVal > 0) base = Math.max(base, drawEqVal - 0.04);
+  // For draws (score 0-1): blend in draw equity. With two cards to come the rule
+  // of 4 overstates the odds (15 outs: 60% against ~54%), so 4 points come off.
+  // With one card to come the rule of 2 already understates them (9 outs: 18%
+  // against ~19.6%): taking 4 more off showed "9 outs (flush draw, ~14% equity)"
+  // beside the 18% its own rule gives, and folded a draw a bet needing 17% priced in.
+  if (score === 0 && drawEqVal > 0) base = Math.max(base, streetsLeft >= 2 ? drawEqVal - 0.04 : drawEqVal);
   if (score === 1 && drawEqVal > 0) base = Math.max(base, base + drawEqVal * 0.4);
 
   return Math.max(0.08, Math.min(0.97, base));
@@ -609,7 +613,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
   if (tripsBranch) handCtx.tripsInfo = tripsScenario(holeCards, tripsRank);
 
   // Equity estimate against opponent's likely range
-  const equity    = estimateEquity(score, handCtx, playsBoard ? { ...bStruct, hasBoardQuads: false } : bStruct, oppBet, drawEq);
+  const equity    = estimateEquity(score, handCtx, playsBoard ? { ...bStruct, hasBoardQuads: false } : bStruct, oppBet, drawEq, streetsLeft);
   const equityPct = Math.round(equity * 100);
   const eqLabel   = `~${equityPct}%`;
 
@@ -995,7 +999,8 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
       fb = `${h} on ${bs} — no pair, but ${drawDesc}.${kickerNote} ${v}`;
     } else {
       // Complete air
-      const noEqNote = `${h} on ${bs} — no pair${kickersOnly ? ' of your own' : ''}, no significant draw (${eqLabel} equity)`;
+      // (No draws on the river: no cards are to come.)
+      const noEqNote = `${h} on ${bs} — no pair${kickersOnly ? ' of your own' : ''}${streetsLeft > 0 ? ', no significant draw' : ''} (${eqLabel} equity)`;
       // Facing a bet, the price decides (the same bands as the grade): a bet so
       // small that even this equity beats the pot odds is a call; close is either.
       const priceGood  = poReqPct != null && equityPct > poReqPct + 2;

@@ -135,7 +135,8 @@ export default function SpotBuilder({ onOpenOdds }) {
     // Your own move with its answer already worked out: keep that answer for the review.
     if (mv.pos === setup.hero && advice && advice !== 'working') {
       const next = { ...setup, actions: [...setup.actions, mv] };
-      const d = heroDecisions(next).at(-1);
+      const ds = heroDecisions(next);
+      const d = ds[ds.length - 1];
       if (d && d.index === setup.actions.length) remember(d, advice);
     }
     change(s => ({ ...s, actions: [...s.actions, mv] }));
@@ -257,7 +258,7 @@ export default function SpotBuilder({ onOpenOdds }) {
   const canPass = !spot.done && !heroTurn && !heroActedThisStreet
     && (spot.street === 'preflop' || spot.options?.canCheck);
   const boardMissing = !spot.done && setup.board.slice(0, BOARD_COUNT[spot.street]).some(c => !c);
-  const lastHero = reviews.at(-1);
+  const lastHero = reviews[reviews.length - 1];
 
   return (
     // On a computer: the table set-up on the left, the action, the advice and the review beside it.

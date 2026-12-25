@@ -206,7 +206,9 @@ await test('away: only someone the server hasn\'t heard from for a while is sat 
   const s = await table();
   s.call({ op: 'away', ...me('A'), m: { seats: [2] } });
   assert.equal(s.record().state.seats[2].sittingOut, false, 'B was just here');
-  s.later(25_000);
+  // 31s: past AWAY_MS (20s) from the end of the 10s step B's last request was
+  // saved in (sweep 4 D3: requests inside the same step aren't saved).
+  s.later(31_000);
   s.call({ op: 'away', ...me('A'), m: { seats: [2, 0] } });
   assert.equal(s.record().state.seats[2].sittingOut, true);
   assert.equal(s.record().state.seats[2].away, true);

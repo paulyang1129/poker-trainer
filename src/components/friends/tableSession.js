@@ -194,7 +194,10 @@ export class TableSession {
       this.heardAt = now;
       // A hello also brings back chat lines that were missed (a tab in the background just ticks).
       if (visible()) this.resync(); else this.request({ op: 'tick' }, true);
-    } else if (this.view.mySeat >= 0 && visible() && now - this.sentAt >= HEARTBEAT_MS) {
+    } else if (this.view.mySeat >= 0 && now - this.sentAt >= HEARTBEAT_MS) {
+      // Hidden or not: a player whose tab is in the background is still at the
+      // table (pushes keep heardAt fresh there, so the branch above doesn't
+      // fire), and a host the server stops hearing from is handed over.
       this.request({ op: 'tick' }, true);
     }
   }

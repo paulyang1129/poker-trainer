@@ -30,13 +30,17 @@ export const TAB_ID = Math.random().toString(36).slice(2) + Date.now().toString(
 const locksApi = () => (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null);
 
 // ── The record (pure rules, tested in tests/unit) ────────────────────────────
-// { tab, ts, share }: who holds the seat, when it last said so, its table's share.
+// { tab, ts, share, mode? }: who holds the seat, when it last said so, its
+// table's share, and mode 'sng' when that table is a Sit & Go (taking the seat
+// over ends the tournament there; no mode is a cash table).
 export function parseSeat(raw) {
   try {
     const r = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!r || typeof r !== 'object' || typeof r.tab !== 'string') return null;
     const share = Math.floor(Number(r.share));
-    return { tab: r.tab, ts: Number(r.ts) || 0, share: Number.isFinite(share) && share > 0 ? share : 0 };
+    const rec = { tab: r.tab, ts: Number(r.ts) || 0, share: Number.isFinite(share) && share > 0 ? share : 0 };
+    if (r.mode === 'sng') rec.mode = 'sng';
+    return rec;
   } catch { return null; }
 }
 
@@ -59,7 +63,9 @@ function readRecord() {
   try { return parseSeat(localStorage.getItem(SEAT_KEY)); } catch { return null; }
 }
 function writeRecord(share) {
-  try { localStorage.setItem(SEAT_KEY, JSON.stringify({ tab: TAB_ID, ts: Date.now(), share: Math.max(0, Math.floor(share) || 0) })); } catch {}
+  const rec = { tab: TAB_ID, ts: Date.now(), share: Math.max(0, Math.floor(share) || 0) };
+  if (mode === 'sng') rec.mode = 'sng';
+  try { localStorage.setItem(SEAT_KEY, JSON.stringify(rec)); } catch {}
 }
 function removeOwnRecord() {
   try { if (readRecord()?.tab === TAB_ID) localStorage.removeItem(SEAT_KEY); } catch {}
@@ -69,8 +75,18 @@ export function seatShareElsewhere() {
   return otherTableShare(readRecord(), TAB_ID, Date.now(), { trustRecord: !!locksApi() });
 }
 
+// What another tab's open table is: 'sng' (a Sit & Go), 'cash', or null when
+// no other tab holds the seat. (The "open in another tab" screen warns that
+// playing here ends a Sit & Go there.)
+export function seatModeElsewhere() {
+  const rec = readRecord();
+  if (!heldElsewhere(rec, TAB_ID, Date.now(), { trustRecord: !!locksApi() })) return null;
+  return rec.mode === 'sng' ? 'sng' : 'cash';
+}
+
 let held = false;
 let share = 0;
+let mode = 'cash';
 let releaseLock = null;   // resolves the held lock (locks)
 let beat = null;          // the record's heartbeat (no locks)
 let onLost = null;
@@ -78,9 +94,11 @@ let pageHooked = false;
 
 export function holdsSeat() { return held; }
 
-// The chips this tab's table counts in the bank, for other tabs.
-export function writeSeatShare(n) {
+// The chips this tab's table counts in the bank, for other tabs. m: 'cash' or
+// 'sng' (left out: the table's mode stays as it was).
+export function writeSeatShare(n, m) {
   share = Math.max(0, Math.floor(Number(n)) || 0);
+  if (m === 'sng' || m === 'cash') mode = m;
   if (held) writeRecord(share);
 }
 
@@ -111,6 +129,11 @@ function lose() {
   held = false;
   releaseLock = null;
   clearInterval(beat); beat = null;
+  // A share written here after the other tab took the seat (before this tab
+  // heard) left this tab's record in place of that tab's; with locks the record
+  // is trusted, so other tabs' shops would keep counting it. (Only a record
+  // that is this tab's is removed.)
+  removeOwnRecord();
   const cb = onLost;
   onLost = null;
   try { cb?.(); } catch {}
@@ -158,6 +181,7 @@ function claimWithRecord(steal, lost) {
 // Let the seat go (Stand Up, the setup screen). Nothing is written to the bank.
 export function releaseSeat() {
   share = 0;
+  mode = 'cash';
   if (!held) return;
   held = false;
   onLost = null;

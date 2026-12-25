@@ -336,7 +336,7 @@ function createFriendTable({ bigBlind = 100, smallBlind, startingStack = FRIEND_
   };
 }
 var clone = (s) => JSON.parse(JSON.stringify(s));
-var own = (map, id) => map && id != null && Object.hasOwn(map, id) ? map[id] : void 0;
+var own = (map, id) => map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : void 0;
 function actTurnKey(hand) {
   return hand ? `${hand.num}:${hand.street}:${hand.toAct}:${(hand.log || []).length}` : "";
 }
@@ -2322,6 +2322,7 @@ var NEXT_HAND_MS = 5e3;
 var BOT_THINK_MS = [700, 1500];
 var RUNOUT_STREET_MS = 1600;
 var AWAY_MS = 2e4;
+var SEEN_BUCKET_MS = 1e4;
 var LISTENER_MS = 6 * 60 * 60 * 1e3;
 var MAX_WATCHERS = 20;
 var NO_TABLE_MSG = "No open table has that code. Check the code with the host.";
@@ -2344,7 +2345,7 @@ function cleanPlayerId(raw) {
   if (id.startsWith(BOT_ID_PREFIX)) id = `p-${id}`;
   return id;
 }
-var own2 = (map, id) => map && Object.hasOwn(map, id) ? map[id] : void 0;
+var own2 = (map, id) => map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : void 0;
 function defaultTiming(rng) {
   return {
     turnMs: TURN_MS,
@@ -2467,10 +2468,10 @@ var Table = class {
     this.out = [];
     this.sendChatLog = false;
   }
-  // Names and looks, and when each person was last heard from (to the nearest 10s,
-  // so a tick every second doesn't mean a database write every second).
+  // Names and looks, and when each person was last heard from (to the nearest
+  // SEEN_BUCKET_MS, so a tick every second doesn't mean a database write every second).
   peopleFingerprint() {
-    return JSON.stringify(Object.entries(this.rec.people).map(([id, p]) => [id, p.name, p.avatar, p.look, Math.floor((p.seen || 0) / 1e4)]));
+    return JSON.stringify(Object.entries(this.rec.people).map(([id, p]) => [id, p.name, p.avatar, p.look, Math.floor((p.seen || 0) / SEEN_BUCKET_MS)]));
   }
   fingerprint() {
     const r = this.rec;
@@ -2537,9 +2538,16 @@ var Table = class {
   // nobody could deal, pause, kick or close. It goes to the next person
   // clockwise from the host's seat who is there (not a bot, not away, heard from
   // lately). The old host stays seated and comes back as a player.
+  // The saved `seen` is the first request in its SEEN_BUCKET_MS step: later ones
+  // in the same step aren't written (peopleFingerprint), so the person may have
+  // been heard from as late as the end of that step. Counting from there, a
+  // host whose heartbeats arrive on time is never judged gone (counting from
+  // `seen` handed the table over with the host's tab open and ticking).
   heardLately(playerId) {
     const p = own2(this.rec.people, playerId);
-    return !!p && this.now - (p.seen || 0) < this.timing.awayMs;
+    if (!p) return false;
+    const lastPossible = (Math.floor((p.seen || 0) / SEEN_BUCKET_MS) + 1) * SEEN_BUCKET_MS;
+    return this.now - Math.min(lastPossible, this.now) < this.timing.awayMs;
   }
   nextHost(lately = true) {
     const r = this.rec;
@@ -2837,6 +2845,7 @@ export {
   NEXT_HAND_MS,
   NO_TABLE_MSG,
   RUNOUT_STREET_MS,
+  SEEN_BUCKET_MS,
   SERVER_RECORD_VERSION,
   TURN_MS,
   cleanPlayerId,

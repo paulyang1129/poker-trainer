@@ -66,6 +66,8 @@ export const BOT_THINK_MS = [700, 1500];
 export const RUNOUT_STREET_MS = 1_600;
 // A seat whose browser hasn't been online (and hasn't sent anything) this long is sat out.
 export const AWAY_MS = 20_000;
+// `seen` is saved to this step (peopleFingerprint), so the saved one can be this much behind.
+export const SEEN_BUCKET_MS = 10_000;
 // People the table still sends news to after their last request (lobby watchers who never sat).
 const LISTENER_MS = 6 * 60 * 60 * 1000;
 // At most this many people who aren't seated hear about each change (the most
@@ -103,7 +105,8 @@ export function cleanPlayerId(raw) {
   if (id.startsWith(BOT_ID_PREFIX)) id = `p-${id}`;
   return id;
 }
-const own = (map, id) => (map && Object.hasOwn(map, id) ? map[id] : undefined);
+// (Object.prototype.hasOwnProperty, not Object.hasOwn: that is Safari 15.4+, and the iOS app runs from 15.0.)
+const own = (map, id) => (map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : undefined);
 
 function defaultTiming(rng) {
   return {
@@ -230,10 +233,10 @@ class Table {
     this.sendChatLog = false;
   }
 
-  // Names and looks, and when each person was last heard from (to the nearest 10s,
-  // so a tick every second doesn't mean a database write every second).
+  // Names and looks, and when each person was last heard from (to the nearest
+  // SEEN_BUCKET_MS, so a tick every second doesn't mean a database write every second).
   peopleFingerprint() {
-    return JSON.stringify(Object.entries(this.rec.people).map(([id, p]) => [id, p.name, p.avatar, p.look, Math.floor((p.seen || 0) / 10_000)]));
+    return JSON.stringify(Object.entries(this.rec.people).map(([id, p]) => [id, p.name, p.avatar, p.look, Math.floor((p.seen || 0) / SEEN_BUCKET_MS)]));
   }
 
   fingerprint() {
@@ -311,9 +314,16 @@ class Table {
   // nobody could deal, pause, kick or close. It goes to the next person
   // clockwise from the host's seat who is there (not a bot, not away, heard from
   // lately). The old host stays seated and comes back as a player.
+  // The saved `seen` is the first request in its SEEN_BUCKET_MS step: later ones
+  // in the same step aren't written (peopleFingerprint), so the person may have
+  // been heard from as late as the end of that step. Counting from there, a
+  // host whose heartbeats arrive on time is never judged gone (counting from
+  // `seen` handed the table over with the host's tab open and ticking).
   heardLately(playerId) {
     const p = own(this.rec.people, playerId);
-    return !!p && this.now - (p.seen || 0) < this.timing.awayMs;
+    if (!p) return false;
+    const lastPossible = (Math.floor((p.seen || 0) / SEEN_BUCKET_MS) + 1) * SEEN_BUCKET_MS;
+    return this.now - Math.min(lastPossible, this.now) < this.timing.awayMs;
   }
 
   nextHost(lately = true) {

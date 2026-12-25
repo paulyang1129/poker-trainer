@@ -104,7 +104,8 @@ const clone = (s) => JSON.parse(JSON.stringify(s));
 // A map keyed by player id (banked, banned, pendingChips, pendingMoves), read
 // for that id's own entry only: an id like "__proto__" or "constructor" must
 // never read what every object inherits.
-const own = (map, id) => (map && id != null && Object.hasOwn(map, id) ? map[id] : undefined);
+// (Object.prototype.hasOwnProperty, not Object.hasOwn: that is Safari 15.4+, and the iOS app runs from 15.0.)
+const own = (map, id) => (map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : undefined);
 
 /**
  * Which turn a move is for: the hand, street, seat to act and how many actions

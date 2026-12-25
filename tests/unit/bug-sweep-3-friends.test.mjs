@@ -24,7 +24,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  handleRequest, cleanPlayerId, CLOSED_MSG, MAX_WATCHERS,
+  handleRequest, cleanPlayerId, CLOSED_MSG, MAX_WATCHERS, AWAY_MS, SEEN_BUCKET_MS,
 } from '../../src/engine/friendServer.js';
 import {
   createFriendTable, sitDown, startHand, applyAction, legalActions, totalChips, isBanned, viewFor, REMOVED_MSG,
@@ -121,6 +121,9 @@ await test('C4 a stranger can\'t report anyone away; a seated reporter can\'t si
   srv.call({ op: 'away', playerId: 'stranger', m: { seats: [0, 1, 2] } });
   assert.ok(srv.rec().state.seats.slice(0, 3).every(s => !s.away && !s.sittingOut), 'a stranger sat nobody out');
   assert.equal(srv.rec().people.stranger, undefined, 'and is not remembered');
+  // Past AWAY_MS from the end of the 10s step A was last saved in (sweep 4 D3:
+  // a request inside the same step isn't saved, so the server counts from there).
+  srv.now += SEEN_BUCKET_MS;
   // A heartbeat from H and B (TableSession sends one every 8s); A's tab is gone.
   srv.call({ op: 'tick', playerId: 'H' });
   srv.call({ op: 'tick', playerId: 'B' });
@@ -180,7 +183,8 @@ await test('C6 "Leave, keep it going" hands the host\'s powers to the next perso
 
 await test('C6 a host who is gone (sat out as away) hands the table to someone who is there', () => {
   const srv = table(['A', 'B']);
-  srv.now += 21_000;
+  // Past AWAY_MS from the end of the 10s step H was last saved in (sweep 4 D3).
+  srv.now += AWAY_MS + SEEN_BUCKET_MS + 1_000;
   srv.call({ op: 'tick', playerId: 'B' });          // B is there; H and A have gone quiet
   srv.call({ op: 'away', playerId: 'B', m: { seats: [0, 1] } });
   assert.equal(hostId(srv), 'B');

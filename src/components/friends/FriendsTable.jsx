@@ -420,7 +420,7 @@ function TripTimes() {
   const at = (q) => t[Math.min(t.length - 1, Math.floor(q * t.length))];
   return (
     <span data-testid="friends-rtt" className="block text-[10px] leading-4 text-gray-400 whitespace-nowrap">
-      Server {roundTrips.at(-1)}ms · median {at(0.5)}ms · slowest {t.at(-1)}ms · {roundTrips.length} calls
+      Server {roundTrips[roundTrips.length - 1]}ms · median {at(0.5)}ms · slowest {t[t.length - 1]}ms · {roundTrips.length} calls
     </span>
   );
 }
@@ -473,7 +473,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // ── Chat ──
   const [chatOpen, setChatOpen] = useState(false);
   const [seenId, setSeenId] = useState(null);   // the last line you've had on screen with the panel open
-  const lastLine = chat.at(-1);
+  const lastLine = chat[chat.length - 1];
   useEffect(() => { if (chatOpen && lastLine) setSeenId(lastLine.id); }, [chatOpen, lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const unread = chatOpen ? 0 : unreadCount(chat, seenId, view.mySeat);
   // A new message pops up in a bubble from the sender's avatar at the table
