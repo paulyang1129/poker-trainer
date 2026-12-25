@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import ChipStack from './ChipStack';
 import { TABLE } from '../../ui/theme';
-import { feltBackground, FELT_DESIGNS } from './Cosmetics';
+import { feltStyle, FELT_DESIGNS } from './Cosmetics';
 import { getFeltDesign, subscribeFeltDesign } from '../../ui/feltDesign';
 import { fmt } from '../../engine/constants';
 import { aimAt, rememberPotPile, startAtPotPile } from '../../ui/chipFlight';
@@ -108,7 +108,7 @@ export default function PokerTable({
         ...(maxWidth ? { maxWidth, marginLeft: 'auto', marginRight: 'auto' } : {}),
         border: TABLE.border,
         boxShadow: TABLE.boxShadow,
-        backgroundImage: feltId ? feltBackground(feltId) : TABLE.backgroundImage,
+        ...(feltId ? feltStyle(feltId) : { backgroundImage: TABLE.backgroundImage }),
       }}
     >
       {children}

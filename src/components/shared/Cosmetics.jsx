@@ -293,42 +293,108 @@ export const CARD_DESIGNS = {
 };
 
 // Table felts (the Felt kind): the felt of every table you see (your screen
-// only). Four stops of the felt's spotlight, from the middle out, like the
-// standard green (ui/theme.js TABLE.backgroundImage).
+// only). colors: four stops of the felt's spotlight, from the middle out, like
+// the standard green (ui/theme.js TABLE.backgroundImage). pattern (optional):
+// a design woven into the felt, as CSS layers drawn over the spotlight; k
+// scales it (1 at a table, smaller on a shop swatch). Patterns stay faint
+// (white or gold at under 10%) so cards, chips and bets read cleanly on top.
+const px = (n, k) => `${Math.max(1, Math.round(n * k * 10) / 10)}px`;
 export const FELT_DESIGNS = {
-  'felt-blue':     ['#2f6fd1', '#1d4fa3', '#123673', '#0a1f45'],
-  'felt-red':      ['#c23a3a', '#9b2323', '#6e1515', '#3f0a0a'],
-  'felt-teal':     ['#23a59a', '#157c74', '#0d5751', '#06302d'],
-  'felt-purple':   ['#7b4bc4', '#5b2f9c', '#3e1e70', '#220f40'],
-  'felt-slate':    ['#6b7686', '#4b5563', '#333b47', '#1c2129'],
-  'felt-black':    ['#3a3a3a', '#232323', '#141414', '#070707'],
-  'felt-burgundy': ['#8e2a45', '#6d1a31', '#4c1022', '#2a0812'],
+  'felt-blue':     { colors: ['#2f6fd1', '#1d4fa3', '#123673', '#0a1f45'] },
+  'felt-red':      { colors: ['#c23a3a', '#9b2323', '#6e1515', '#3f0a0a'] },
+  'felt-teal':     { colors: ['#23a59a', '#157c74', '#0d5751', '#06302d'] },
+  'felt-purple':   { colors: ['#7b4bc4', '#5b2f9c', '#3e1e70', '#220f40'] },
+  'felt-slate':    { colors: ['#6b7686', '#4b5563', '#333b47', '#1c2129'] },
+  'felt-black':    { colors: ['#3a3a3a', '#232323', '#141414', '#070707'] },
+  'felt-burgundy': { colors: ['#8e2a45', '#6d1a31', '#4c1022', '#2a0812'] },
+  // Thin gold pinstripes on charcoal, like a suit.
+  'felt-pinstripe': {
+    colors: ['#3d4250', '#2b2f3a', '#1c1f27', '#0e1015'],
+    pattern: (k) => [
+      { img: `repeating-linear-gradient(90deg, rgba(250,204,21,0.09) 0 ${px(1, k)}, transparent ${px(1, k)} ${px(16, k)})` },
+    ],
+  },
+  // A diamond lattice over royal blue, with a faint stitched cross line.
+  'felt-argyle': {
+    colors: ['#2c5fc0', '#1d4492', '#132f68', '#0a1a3d'],
+    pattern: (k) => [
+      { img: `repeating-linear-gradient(45deg, rgba(255,255,255,0.07) 0 ${px(1.5, k)}, transparent ${px(1.5, k)} ${px(26, k)})` },
+      { img: `repeating-linear-gradient(-45deg, rgba(255,255,255,0.07) 0 ${px(1.5, k)}, transparent ${px(1.5, k)} ${px(26, k)})` },
+      { img: `repeating-linear-gradient(45deg, rgba(250,204,21,0.05) 0 ${px(1, k)}, transparent ${px(1, k)} ${px(13, k)})` },
+    ],
+  },
+  // A tartan of crossing bands on a deep green.
+  'felt-tartan': {
+    colors: ['#1f7a4a', '#165c37', '#0f4027', '#072313'],
+    pattern: (k) => [
+      { img: `repeating-linear-gradient(0deg, rgba(220,38,38,0.12) 0 ${px(6, k)}, transparent ${px(6, k)} ${px(30, k)}, rgba(250,204,21,0.07) ${px(30, k)} ${px(32, k)}, transparent ${px(32, k)} ${px(60, k)})` },
+      { img: `repeating-linear-gradient(90deg, rgba(220,38,38,0.12) 0 ${px(6, k)}, transparent ${px(6, k)} ${px(30, k)}, rgba(250,204,21,0.07) ${px(30, k)} ${px(32, k)}, transparent ${px(32, k)} ${px(60, k)})` },
+    ],
+  },
+  // Rings spreading from the middle, like a drop in still water.
+  'felt-ripple': {
+    colors: ['#1fa3a6', '#147a7d', '#0d5658', '#062f31'],
+    pattern: (k) => [
+      { img: `repeating-radial-gradient(ellipse at 50% 50%, rgba(255,255,255,0.07) 0 ${px(1.5, k)}, transparent ${px(1.5, k)} ${px(22, k)})` },
+    ],
+  },
+  // Gold rays from the middle of the table on purple.
+  'felt-sunburst': {
+    colors: ['#8a4fd0', '#6431a8', '#44207a', '#25104a'],
+    pattern: () => [
+      { img: 'repeating-conic-gradient(from 0deg at 50% 50%, rgba(250,204,21,0.07) 0deg 5deg, transparent 5deg 15deg)' },
+    ],
+  },
+  // A night sky: two soft nebulas and a scatter of small stars.
+  'felt-galaxy': {
+    colors: ['#24305e', '#18204a', '#0f1433', '#06081b'],
+    pattern: (k) => [
+      { img: 'radial-gradient(ellipse 30% 40% at 22% 30%, rgba(217,70,239,0.22), transparent 70%)' },
+      { img: 'radial-gradient(ellipse 35% 45% at 80% 70%, rgba(56,189,248,0.2), transparent 70%)' },
+      { img: `radial-gradient(circle at 20% 30%, rgba(255,255,255,0.55) 0 ${px(0.9, k)}, transparent ${px(1.4, k)})`, size: `${px(53, k)} ${px(47, k)}` },
+      { img: `radial-gradient(circle at 70% 60%, rgba(255,255,255,0.4) 0 ${px(0.7, k)}, transparent ${px(1.2, k)})`, size: `${px(37, k)} ${px(41, k)}` },
+      { img: `radial-gradient(circle at 45% 85%, rgba(254,240,138,0.45) 0 ${px(0.8, k)}, transparent ${px(1.3, k)})`, size: `${px(71, k)} ${px(63, k)}` },
+    ],
+  },
 };
 const STANDARD_FELT = ['#2a8a52', '#186b3a', '#0d4d28', '#072c17'];
+const WEAVE = 'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)';
 
-// The felt's background (a table's backgroundImage), the standard green when
-// id is not a felt.
-export function feltBackground(id) {
-  const [a, b, c, d] = FELT_DESIGNS[id] || STANDARD_FELT;
-  return [
-    `radial-gradient(ellipse at 50% 35%, ${a} 0%, ${b} 38%, ${c} 68%, ${d} 100%)`,
-    'repeating-linear-gradient(45deg,rgba(0,0,0,0.022) 0px,rgba(0,0,0,0.022) 1px,transparent 1px,transparent 10px)',
-  ].join(', ');
+// The felt's style for a table ({ backgroundImage, backgroundSize }): the
+// pattern's layers on top of the spotlight. The standard green when id is not
+// a felt. k: the pattern's scale.
+export function feltStyle(id, k = 1) {
+  const felt = FELT_DESIGNS[id];
+  const [a, b, c, d] = felt?.colors || STANDARD_FELT;
+  const layers = [
+    ...(felt?.pattern ? felt.pattern(k) : []),
+    { img: `radial-gradient(ellipse at 50% 35%, ${a} 0%, ${b} 38%, ${c} 68%, ${d} 100%)` },
+    { img: WEAVE },
+  ];
+  const style = { backgroundImage: layers.map(l => l.img).join(', ') };
+  if (layers.some(l => l.size)) style.backgroundSize = layers.map(l => l.size || 'auto').join(', ');
+  return style;
 }
+
+// Just the backgroundImage (for callers that need one string).
+export const feltBackground = (id) => feltStyle(id).backgroundImage;
+
+export const isPatternedFelt = (id) => !!FELT_DESIGNS[id]?.pattern;
 
 // A panel tinted like a felt (the shop preview, a player's card).
 export function feltPanel(id) {
-  const [, b, , d] = FELT_DESIGNS[id] || ['', '#1d6b40', '', '#0e3d25'];
+  const [, b, , d] = FELT_DESIGNS[id]?.colors || ['', '#1d6b40', '', '#0e3d25'];
   return `linear-gradient(160deg, ${b}, ${d})`;
 }
 
-// A felt's swatch on its shop row: a small table with its wooden rail.
-export function FeltSwatch({ feltId, width = 40, height = 28 }) {
+// A felt's swatch on its shop row: a small table with its wooden rail, the
+// pattern drawn smaller so it reads at that size.
+export function FeltSwatch({ feltId, width = 46, height = 30 }) {
   return (
     <span aria-hidden="true" data-felt-swatch={feltId} style={{
       display: 'inline-block', width, height, flexShrink: 0, borderRadius: height / 2, boxSizing: 'border-box',
       border: '3px solid #2a0f05', boxShadow: '0 0 0 1px rgba(100,42,8,0.6), 0 2px 6px rgba(0,0,0,0.6)',
-      backgroundImage: feltBackground(feltId),
+      ...feltStyle(feltId, 0.45),
     }} />
   );
 }
