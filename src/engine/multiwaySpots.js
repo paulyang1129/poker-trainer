@@ -22,6 +22,8 @@ import { BIG_BLIND, SMALL_BLIND } from './gtoLogic.js';
 import { RANKS, SUITS } from './handEvaluator.js';
 import { pickVariantIndex, spotOf, tryDeal, gradeSituationDecision, depthBand, dealSituation } from './situations.js';
 import { summarizeHand } from './playerStats.js';
+import { winnablePot } from './callCost.js';
+import { buildSidePots, findPotWinners } from './sidePots.js';
 
 export const HERO_ID = 'hero';
 export const SEAT_ORDER = ['BTN', 'SB', 'BB', 'UTG', 'MP', 'CO'];
@@ -148,10 +150,16 @@ export function decisionPoint(t, heroSeat, seats) {
   const liveOpp = Object.keys(h.players).map(Number).filter(s => s !== heroSeat && !h.players[s].folded);
   const heroBB = seats[heroSeat].stackBB;
   const oppBB = Math.max(0, ...liveOpp.map(s => seats[s].stackBB));
+  // The part of the pot a call can win: a bet above what you can match (an
+  // all-in bigger than your stack) comes back to the bettor or goes to a side
+  // pot without you, so the price of a call is weighed against this, not `pot`.
+  const others = Object.keys(h.players).map(Number).filter(s => s !== heroSeat).map(s => h.players[s].streetBet);
+  const winPot = winnablePot(pot, me.streetBet, t.seats[heroSeat].chips, others);
   return {
     street: h.street,
     position: seats[heroSeat].pos,
     pot,
+    winPot,
     playerChips: t.seats[heroSeat].chips,
     playerStreetBet: me.streetBet,
     oppStreetBet: h.tableBet,
@@ -165,11 +173,14 @@ export function decisionPoint(t, heroSeat, seats) {
 // ── Grading ────────────────────────────────────────────────────────────────────
 
 // The price of a call in a multiway pot: "Call 3 BB to win 14 BB: you need 18%."
+// The pot is the part a call can win (decisionPoint's winPot): facing an all-in
+// bigger than your stack, the rest of the bet isn't yours to win.
 export function potOddsText(d) {
   const toCall = Math.min(d.playerChips, Math.max(0, d.oppStreetBet - d.playerStreetBet));
   if (toCall <= 0) return null;
-  const need = Math.round((toCall / (d.pot + toCall)) * 100);
-  return `Pot odds: call ${toBB(toCall)} BB to win ${toBB(d.pot)} BB, so you need ${need}% to call.`;
+  const pot = Number.isFinite(d.winPot) ? d.winPot : d.pot;
+  const need = Math.round((toCall / (pot + toCall)) * 100);
+  return `Pot odds: call ${toBB(toCall)} BB to win ${toBB(pot)} BB, so you need ${need}% to call.`;
 }
 
 /**
@@ -323,8 +334,10 @@ export function seatPositions(t) {
  *   { outcome: 'player-folded'|'opp-folded'|'win'|'lose'|'split', delta (chips,
  *     from the start of the hand), endStreet, showdown, others: [{ seat, pos,
  *     cards, folded, won }] }
- * 'opp-folded' means everyone else folded; 'split' means the player won back
- * part of the pot at a showdown.
+ * 'opp-folded' means everyone else folded; 'split' means the player won part
+ * of the pot at a showdown and someone else took chips from a pot the player
+ * was in (a tie, or a side pot the player lost). Winning every pot the player
+ * could win is 'win', even when another player takes a side pot without them.
  */
 export function multiwayResult(t, deal) {
   const h = t.hand;
@@ -339,8 +352,7 @@ export function multiwayResult(t, deal) {
   else if (!r.showdown) outcome = 'opp-folded';
   else {
     const iWon = (r.winners || []).some(w => w.seat === seat);
-    const others = (r.winners || []).filter(w => w.seat !== seat);
-    outcome = !iWon ? 'lose' : others.length ? 'split' : 'win';
+    outcome = !iWon ? 'lose' : sharedAPot(h, seat) ? 'split' : 'win';
   }
   const won = new Set((r.winners || []).map(w => w.seat));
   return {
@@ -352,6 +364,19 @@ export function multiwayResult(t, deal) {
     others: deal.seats.map((s, i) => ({ seat: i, pos: s.pos, stackBB: s.stackBB, cards: h.players[i].hole, folded: h.players[i].folded, won: won.has(i), showdown: !!r.showdown }))
       .filter(o => o.seat !== seat),
   };
+}
+
+// At a showdown the player won something: did anyone else take chips from a
+// pot the player was in (a tie, or a side pot the player lost)? A side pot the
+// player had no stake in doesn't make it a split: a short stack that wins the
+// whole main pot has won all it could.
+function sharedAPot(h, seat) {
+  const participants = Object.keys(h.players).map(Number).map(s => ({
+    id: s, investment: h.players[s].invested, folded: h.players[s].folded, holeCards: h.players[s].hole,
+  }));
+  return buildSidePots(participants).some(pot => pot.eligible.length > 1
+    && pot.eligible.some(p => p.id === seat)
+    && findPotWinners(pot.eligible, h.board).some(w => w.id !== seat));
 }
 
 // The player's profile-stats summary for a finished spot. The set-up action

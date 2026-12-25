@@ -31,6 +31,7 @@ import { estimateEquity } from './botBrain/equity.js';
 import { seededRng } from './botBrain/rng.js';
 import { cardId, scoreIds, handClass, HAND_PERCENTILE, RANKS as BRAIN_RANKS } from './botBrain/cards.js';
 import { startingHandName } from './handNames.js';
+import { winnablePot } from './callCost.js';
 const handName = (a, b) => startingHandName([a, b]);
 
 // The brain works in chips; 100 chips to the big blind keeps its rounding
@@ -63,9 +64,20 @@ export function adviceBlocker(setup, spot = buildSpot(setup)) {
   return null;
 }
 
-// The situation the brain sees, built from the replayed hand.
+// The part of the pot the hero can still win: chips other players have in on
+// this street above the most the hero can match (streetBet + stack) go back to
+// them or into a side pot without the hero, so they are not part of the price.
+function heroPot(setup, spot) {
+  const hero = spot.players.find(p => p.pos === setup.hero);
+  return winnablePot(spot.pot, hero.streetBet, hero.stack, spot.players.filter(p => p.pos !== setup.hero).map(p => p.streetBet));
+}
+
+// The situation the brain sees, built from the replayed hand. A bet bigger
+// than the hero's stack is seen at the hero's level (all a call can match),
+// with the rest taken out of the pot.
 function situationFor(setup, spot, hole = setup.heroCards) {
   const hero = spot.players.find(p => p.pos === setup.hero);
+  const level = hero.streetBet + hero.stack;
   const need = BOARD_COUNT[spot.street];
   const history = [];
   if (spot.n === 2) history.push({ street: 'preflop', id: 'BTN', action: 'post', total: Math.round(spot.sb * BB) });
@@ -93,7 +105,7 @@ function situationFor(setup, spot, hole = setup.heroCards) {
   const raiseCount = spot.log.filter(m => m.street === spot.street && m.act === 'raise').length;
   return {
     street: spot.street, hole, board: (setup.board || []).slice(0, need),
-    bigBlind: BB, pot: Math.round(spot.pot * BB), tableBet: Math.round(spot.tableBet * BB),
+    bigBlind: BB, pot: Math.round(heroPot(setup, spot) * BB), tableBet: Math.round(Math.min(spot.tableBet, level) * BB),
     streetBet: Math.round(hero.streetBet * BB), stack: Math.round(hero.stack * BB),
     minRaiseTo: Math.round(spot.options.minTo * BB), raiseCount,
     position: BRAIN_POS[setup.hero], numPlayers: spot.n, selfId: setup.hero,
@@ -118,13 +130,16 @@ export function adviseSpot(setup, { iterations = 4000 } = {}) {
   const ctx = buildContext(sit, traits, null);
   const rng = seededRng(seedOf(setup, spot));
   const toCall = spot.options.toCall;
-  const potOdds = toCall > 0 ? toCall / (spot.pot + toCall) : null;
+  const winPot = heroPot(setup, spot);      // the pot a call can win (no unmatched excess)
+  const potOdds = toCall > 0 ? toCall / (winPot + toCall) : null;
   const effective = Math.min(hero.stack + hero.streetBet,
     Math.max(0, ...spot.players.filter(p => p.pos !== setup.hero && !p.folded).map(p => p.stack + p.streetBet)));
   const opponents = ctx.opponents.map(o => ({ pos: o.id, range: o.width, story: storyOf(o, spot) }));
   const base = {
-    street: spot.street, pot: spot.pot, toCall, potOdds, effective,
-    spr: spot.street === 'preflop' ? null : effective / Math.max(0.5, spot.pot),
+    street: spot.street, pot: winPot, toCall, potOdds, effective,
+    // The biggest raise (all in), or null when raising isn't allowed.
+    maxRaiseTo: spot.options.canRaise ? spot.options.maxTo : null,
+    spr: spot.street === 'preflop' ? null : effective / Math.max(0.5, winPot),
     inPosition: sit.inPosition, opponents, players: spot.n,
     // Who could have shown cards: everyone still in (before the flop, those who've acted).
     liveOpponents: spot.street === 'preflop' ? opponents.map(o => o.pos) : spot.players.filter(p => p.pos !== setup.hero && !p.folded).map(p => p.pos),
@@ -211,10 +226,10 @@ function preflopAdvice(setup, spot, sit, ctx, traits, rng, base, iterations) {
     const call = spot.options.toCall;
     for (const o of options) {
       if (o.act === 'fold') o.value = 0;
-      if (o.act === 'call') o.value = equity * (spot.pot + call) - call;
+      if (o.act === 'call') o.value = equity * (base.pot + call) - call;
     }
     const b = options.find(o => o.best), f = options.find(o => o.act === 'fold'), cl = options.find(o => o.act === 'call');
-    if (b && f && cl) { const other = b === f ? cl : f; other.loss = Math.abs(cl.value); other.close = other.loss <= closeLoss(spot.pot); }
+    if (b && f && cl) { const other = b === f ? cl : f; other.loss = Math.abs(cl.value); other.close = other.loss <= closeLoss(base.pot); }
   }
   return { ...base, equity, best, options, hand: { name: handName(h1, h2), percentile: pct, cls }, chart, reasons };
 }
@@ -296,6 +311,8 @@ function postflopAdvice(setup, spot, sit, ctx, traits, rng, base, iterations) {
     else if (o.kind === 'check') m = { act: 'check' };
     else if (o.kind === 'call') m = { act: 'call' };
     else {
+      // After a short all-in that doesn't reopen the betting, raising isn't legal.
+      if (!spot.options.canRaise) continue;
       let to = Math.round((o.target / BB) * 2) / 2;
       to = Math.max(spot.options.minTo, Math.min(spot.options.maxTo, to));
       if (to >= hero.stack + hero.streetBet - 0.25) to = hero.stack + hero.streetBet;
@@ -309,7 +326,7 @@ function postflopAdvice(setup, spot, sit, ctx, traits, rng, base, iterations) {
   options.sort((a, b) => b.value - a.value);
   const bestV = options[0].value;
   for (const o of options) { o.best = o === options[0]; o.loss = Math.max(0, bestV - o.value); }
-  for (const o of options) if (!o.best) o.close = o.loss <= closeLoss(spot.pot);
+  for (const o of options) if (!o.best) o.close = o.loss <= closeLoss(base.pot);
   const best = options[0];
   const hr = info.hand;
   const reasons = [];
@@ -342,9 +359,25 @@ export function gradeMove(advice, move) {
   }
   if (!opt) return { tier: 'mistake', title: 'Not the move', text: `The best move is ${lower(advice.best.label)}.` };
   if (opt.best) {
-    const sizeNote = move.act === 'raise' && advice.best.to && Math.abs(move.to - advice.best.to) > Math.max(0.5, advice.best.to * 0.25)
-      ? ` The size to aim for is ${fmtBB(advice.best.to)} BB.` : '';
-    return { tier: 'best', title: 'Right move', text: `${advice.best.label} is what a solid player does here.${sizeNote}` };
+    // Before the flop every raise size maps onto the one best raise, so a raise
+    // far bigger than it (or an all-in with deep stacks when the best raise
+    // isn't one) risks much more for the same pot: close, not right.
+    if (move.act === 'raise' && advice.street === 'preflop' && advice.best.act === 'raise' && advice.best.to) {
+      const b = advice.best;
+      const allInMove = advice.maxRaiseTo != null && move.to >= advice.maxRaiseTo - 1e-9;
+      const oversized = !b.allIn && (allInMove ? advice.effective > 25 : move.to > b.to * 2.5);
+      if (oversized) {
+        const mine = allInMove ? `All in (${fmtBB(move.to)} BB)` : `Raise to ${fmtBB(move.to)} BB`;
+        const note = `The size to aim for is ${fmtBB(b.to)} BB.`;
+        return {
+          tier: 'close', title: 'Close call', oversized: true, note,
+          text: `Raising is right, but ${lower(mine)} is far bigger than a solid player goes here: it risks much more to win the same pot. ${note}`,
+        };
+      }
+    }
+    const note = move.act === 'raise' && advice.best.to && Math.abs(move.to - advice.best.to) > Math.max(0.5, advice.best.to * 0.25)
+      ? `The size to aim for is ${fmtBB(advice.best.to)} BB.` : '';
+    return { tier: 'best', title: 'Right move', text: `${advice.best.label} is what a solid player does here.${note ? ` ${note}` : ''}`, ...(note ? { note } : {}) };
   }
   if (opt.close) {
     return { tier: 'close', title: 'Close call', text: `${opt.label} is close to the best move (${lower(advice.best.label)})${opt.loss != null ? `, about ${fmtBB(opt.loss)} BB behind it` : ', since hands just like yours play it'}.`, loss: opt.loss };

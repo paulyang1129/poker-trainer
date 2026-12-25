@@ -66,7 +66,7 @@ function Avatar({ seat, size, folded = false }) {
 }
 
 // The small tag on a bot's seat. For the host it's the button that takes the bot off.
-function BotTag({ seat, canRemove, send }) {
+function BotTag({ seat, sid, canRemove, send }) {
   const style = {
     position: 'absolute', top: -6, right: -10, zIndex: 8, fontSize: 8, fontWeight: 800, lineHeight: '14px',
     padding: '0 5px', borderRadius: 999, letterSpacing: '0.06em',
@@ -76,7 +76,7 @@ function BotTag({ seat, canRemove, send }) {
   if (!canRemove) return <span data-testid={`friends-bot-tag-${seat}`} style={style}>BOT</span>;
   return (
     <button data-testid={`friends-remove-bot-${seat}`} aria-label="Remove this bot" title="Remove this bot"
-      onClick={(e) => { e.stopPropagation(); send({ t: 'removeBot', seat }); }} style={style}>
+      onClick={(e) => { e.stopPropagation(); send({ t: 'removeBot', seat, sid }); }} style={style}>
       BOT ✕
     </button>
   );
@@ -167,11 +167,12 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
 
     // The street ended: what everyone put in on it slides into the pot. The last
     // action (the call that closed it) is already in the pot in the new view, so
-    // it is added from what that player put in since.
+    // it is added from what that player put in since; a bet nobody called came
+    // back to its stack (invested went down), so only the called part slides.
     let swept = [];
     if (streetOver) {
       swept = Object.keys(p.bets)
-        .map(k => ({ seat: Number(k), amount: (p.bets[k] || 0) + Math.max(0, (inv[k] ?? 0) - (p.inv[k] ?? 0)) }))
+        .map(k => ({ seat: Number(k), amount: Math.max(0, (p.bets[k] || 0) + (inv[k] ?? p.inv[k] ?? 0) - (p.inv[k] ?? 0)) }))
         .filter(b => b.amount > 0);
       setFlights({});
       if (swept.length) {
@@ -193,7 +194,9 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       const meIn = !!h.dealtIn;
       const mine = wins.find(w => w.seat === view.mySeat);
       if (meIn && mine && h.result.showdown) {
-        const net = mine.amount - (h.players[view.mySeat]?.invested ?? 0);
+        // What you're up on the hand: won plus your own chips handed back, less what you put in.
+        const back = (h.result.returned || []).filter(r => r.seat === view.mySeat).reduce((t, r) => t + r.amount, 0);
+        const net = mine.amount + back - (h.players[view.mySeat]?.invested ?? 0);
         setBanner({ handName: mine.handName, amount: Math.max(0, net) });
       }
       later(() => {
@@ -288,7 +291,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       </div>
     );
   } else if (!anchorSeat) {
-    hero = <div className="flex justify-center py-2">{movingNow && !savedSeats.includes(anchor) ? moveHereBtn(anchor, 64) : sitBtn(anchor, 64)}</div>;
+    hero = <div className="flex justify-center py-2">{savedSeats.includes(anchor) ? openSpot(64) : movingNow ? moveHereBtn(anchor, 64) : sitBtn(anchor, 64)}</div>;
   } else {
     // A full table, watching: the seat at the bottom belongs to someone else.
     const ap = h?.players?.[anchor];
@@ -322,7 +325,9 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
               if (!s) {
                 return (
                   <div key={`open-${seat}`} style={seatStyle(layout, i)}>
-                    {movingNow ? (savedSeats.includes(seat) ? openSpot(SMALL_AVATAR[layout.variants[i]] + 4) : moveHereBtn(seat, SMALL_AVATAR[layout.variants[i]] + 10))
+                    {/* A seat kept free for someone moving there after this hand takes nobody else. */}
+                    {savedSeats.includes(seat) ? openSpot(SMALL_AVATAR[layout.variants[i]] + 4)
+                      : movingNow ? moveHereBtn(seat, SMALL_AVATAR[layout.variants[i]] + 10)
                       : view.mySeat < 0 ? sitBtn(seat, SMALL_AVATAR[layout.variants[i]] + 22)
                       : hostSeated ? addBotBtn(seat, SMALL_AVATAR[layout.variants[i]] + 10)
                       : openSpot(SMALL_AVATAR[layout.variants[i]] + 4)}
@@ -344,7 +349,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                   data-moving={movingNow && moveFrom === seat ? 'true' : undefined}
                   style={{ ...seatStyle(layout, i), opacity: (away || s.sittingOut) && !p ? 0.6 : 1, cursor: onTap ? 'pointer' : undefined,
                     ...(movingNow && moveFrom === seat ? { outline: '2px solid #f0a500', outlineOffset: 3, borderRadius: 12 } : {}) }}>
-                  {s.bot && botTags && <BotTag seat={seat} canRemove={meta.isHost && !s.leaving} send={send} />}
+                  {s.bot && botTags && <BotTag seat={seat} sid={s.sid} canRemove={meta.isHost && !s.leaving} send={send} />}
                   <PlayerSeat
                     variant={layout.variants[i]}
                     avatarNode={<ChatAnchor seat={seat}><Avatar seat={s} size={SMALL_AVATAR[layout.variants[i]]} folded={!!p?.folded} /></ChatAnchor>}

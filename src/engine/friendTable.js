@@ -148,9 +148,12 @@ export function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn })
   const next = clone(state);
   // Back at the table: the chips they left with, else what they bought in for.
   if (next.banked) delete next.banked[playerId];
+  // sid: this sit-down's own number, so a host button aimed at the player who sat
+  // here a moment ago can't land on someone who took the seat since (hostDo).
+  next.sitSeq = (state.sitSeq || 0) + 1;
   next.seats[seatIdx] = {
     playerId, name: (name || 'Player').slice(0, 16), avatar: avatar || 'fox', look: cleanLook(look),
-    chips, away: false, sittingOut: false, leaving: false,
+    chips, away: false, sittingOut: false, leaving: false, sid: next.sitSeq,
   };
   return next;
 }
@@ -505,8 +508,16 @@ export function startHand(state, rng = Math.random) {
   const inHand = (i) => dealable(next.seats[i]);
   const live = next.seats.map((_, i) => i).filter(inHand);
 
-  const dealer = nextSeat(n, next.dealer < 0 ? n - 1 : next.dealer, inHand);
+  let dealer = nextSeat(n, next.dealer < 0 ? n - 1 : next.dealer, inHand);
   const headsUp = live.length === 2;
+  // Going heads-up (someone left): the button moves on as usual, but nobody
+  // posts the big blind twice in a row, so the one who just had it takes the
+  // button (heads-up the button is the small blind).
+  const lastBB = state.hand?.players?.[state.hand.bb]?.playerId;
+  if (headsUp && lastBB) {
+    const other = nextSeat(n, dealer, inHand);
+    if (next.seats[other]?.playerId === lastBB) dealer = other;
+  }
   const sb = headsUp ? dealer : nextSeat(n, dealer, inHand);
   const bb = nextSeat(n, sb, inHand);
 
@@ -658,7 +669,13 @@ function nobodyToRespond(state) {
   const h = state.hand;
   const canBet = Object.keys(h.players).map(Number)
     .filter(s => !h.players[s].folded && state.seats[s].chips > 0);
-  return canBet.length === 0 || (canBet.length === 1 && h.players[canBet[0]].streetBet >= h.tableBet);
+  if (canBet.length !== 1) return canBet.length === 0;
+  // The one who can still bet only has to match what the others actually put
+  // in: tableBet stays at the full big blind when the big blind is all-in for
+  // less, and asking them to call or fold that would cost chips for nothing.
+  const top = Math.max(0, ...Object.keys(h.players).map(Number)
+    .filter(s => s !== canBet[0] && !h.players[s].folded).map(s => h.players[s].streetBet));
+  return h.players[canBet[0]].streetBet >= top;
 }
 
 function roundClosed(state) {
@@ -687,6 +704,7 @@ function advance(state, fromSeat) {
 function endStreet(state) {
   const h = state.hand;
   const n = state.seats.length;
+  returnUncalled(state);
   Object.values(h.players).forEach(q => { h.pot += q.streetBet; q.streetBet = 0; q.acted = false; q.facedBet = null; });
   h.tableBet = 0;
   h.minRaise = state.settings.bigBlind;
@@ -732,6 +750,23 @@ export function finishRunout(state) {
   return t;
 }
 
+// The part of the street's biggest bet that nobody matched (everyone else
+// folded or is all-in for less) goes back to its owner before the street's
+// chips go in the pot, as a dealer would hand it back. Folded players' bets
+// count: their chips stay in the pot, so they matched up to their own level.
+function returnUncalled(state) {
+  const h = state.hand;
+  const bets = Object.keys(h.players).map(Number).map(k => [k, h.players[k].streetBet]);
+  const [top, topBet] = bets.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const second = Math.max(0, ...bets.filter(([k]) => k !== top).map(([, b]) => b));
+  const back = topBet - second;
+  if (back <= 0) return;
+  const q = h.players[top];
+  q.streetBet -= back;
+  q.invested -= back;
+  state.seats[top].chips += back;
+}
+
 function collectAll(h) {
   Object.values(h.players).forEach(q => { h.pot += q.streetBet; q.streetBet = 0; });
 }
@@ -753,13 +788,14 @@ function showdown(state) {
     id: seat, investment: h.players[seat].invested, folded: h.players[seat].folded, holeCards: h.players[seat].hole,
   }));
   const pots = buildSidePots(participants);
-  const won = {};       // chips won from pots two or more players could win
-  const back = {};      // a pot only one player could win: their own uncalled chips coming back
+  const won = {};       // chips won
+  const back = {};      // the top live player's own chips nobody else put in as much as: returned
   const n = state.seats.length;
   pots.forEach(pot => {
     if (pot.eligible.length === 1) {
+      // Uncontested, but folded players' chips in it are won, not returned.
       const only = pot.eligible[0].id;
-      back[only] = (back[only] || 0) + pot.amount;
+      won[only] = (won[only] || 0) + pot.amount;
       return;
     }
     const winners = findPotWinners(pot.eligible, board)
@@ -770,6 +806,16 @@ function showdown(state) {
       won[w.id] = (won[w.id] || 0) + share + (k === 0 ? pot.amount - share * winners.length : 0);
     });
   });
+  // Only a live player's chips that nobody else put in as much as are "returned"
+  // (endStreet already hands an uncalled bet back, so this is a safety net).
+  const top = participants.filter(p => !p.folded).reduce((a, b) => (b.investment > a.investment ? b : a));
+  const unmatched = Math.min(won[top.id] || 0,
+    top.investment - Math.max(0, ...participants.filter(p => p.id !== top.id).map(p => p.investment)));
+  if (unmatched > 0) {
+    won[top.id] -= unmatched;
+    back[top.id] = unmatched;
+    if (!won[top.id]) delete won[top.id];
+  }
   const shown = {};
   Object.keys(h.players).map(Number).forEach(seat => {
     if (!h.players[seat].folded) shown[seat] = h.players[seat].hole;
@@ -837,6 +883,7 @@ export function cleanHandoffTable(raw) {
     playerId: str(s.playerId, 80), name: str(s.name || 'Player', 16), avatar: str(s.avatar || 'fox', 24), look: cleanLook(s.look),
     chips: Math.min(FRIEND_MAX_STACK * 10, num(s.chips)), away: !!s.away, sittingOut: !!s.sittingOut, leaving: false,
     ...(s.bot ? { bot: true } : {}),
+    ...(num(s.sid) ? { sid: num(s.sid) } : {}),
   } : null);
   const ids = (obj, val) => Object.fromEntries(Object.entries(obj && typeof obj === 'object' ? obj : {}).slice(0, 200).map(([k, v]) => [str(k, 80), val(v)]));
   const next = {
@@ -846,9 +893,23 @@ export function cleanHandoffTable(raw) {
     banned: ids(raw.banned, () => true),
     dealer: Number.isInteger(raw.dealer) && raw.dealer < seats.length ? raw.dealer : -1,
     handNum: num(raw.handNum),
+    // Every sit-down from here on gets a number no seat has yet.
+    sitSeq: Math.max(num(raw.sitSeq), ...seats.map(x => x?.sid || 0)),
   };
   if (raw.pendingChips) next.pendingChips = ids(raw.pendingChips, (v) => Math.trunc(Number(v)) || 0);
   if (raw.nextSettings && typeof raw.nextSettings === 'object') next.nextSettings = createFriendTable({ ...next.settings, ...raw.nextSettings }).settings;
+  return next;
+}
+
+/**
+ * A table just taken over from a handoff pack: every person but the new host
+ * (`keepId`) counts as away until they rejoin (their hello sets them back), so
+ * nobody who never comes back is dealt in and left to time out. Only `away`:
+ * someone who rejoins plays on without having to tap "I'm back".
+ */
+export function awayUntilBack(state, keepId) {
+  const next = clone(state);
+  next.seats.forEach(s => { if (s && !s.bot && s.playerId !== keepId) s.away = true; });
   return next;
 }
 
@@ -870,6 +931,8 @@ export function viewFor(state, playerId) {
     settings: state.settings,
     seats: state.seats.map(s => s && {
       name: s.name, avatar: s.avatar, look: s.look || {}, chips: s.chips, away: s.away, sittingOut: !!s.sittingOut, leaving: s.leaving, bot: !!s.bot,
+      // Which sit-down this is (host buttons name it, so they can't hit a newcomer).
+      sid: s.sid ?? null,
       // A chip change from the host that lands when the hand ends.
       pendingChips: state.pendingChips?.[s.playerId] || 0,
       // The seat the host is moving them to when this hand ends, if any.

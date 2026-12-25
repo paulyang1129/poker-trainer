@@ -143,7 +143,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
       const live = Object.keys(t.hand.players).map(Number).filter(s => !t.hand.players[s].folded);
       const inPos = live.every(s => order(s) <= order(heroSeat));
       result = evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
-        pot: point.pot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
+        pot: point.winPot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
       });
     }
     decisionsRef.current = [...decisionsRef.current, {
@@ -158,7 +158,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
 
   // What the line above the buttons says.
   let status;
-  if (h.result) status = resultLine(h.result, table, heroSeat);
+  if (h.result) status = resultLine(h.result, table, deal);
   else if (legal) status = `${legal.toCall > 0 ? `Your turn · ${fmt(legal.toCall)} to call` : 'Your turn'} · ${livePlayers(table)} in`;
   else if (h.runout) status = 'All in: the board runs out';
   else if (mine.folded) status = 'You folded · the hand plays out';
@@ -226,11 +226,21 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
 const heroLegalFor = (t, seat) => heroLegal(t, seat);
 const livePlayers = t => Object.values(t.hand.players).filter(p => !p.folded).length;
 
-function resultLine(result, t, heroSeat) {
+// The line over the buttons once the hand is over. Each winner's figure is
+// what they gained in the hand (chips now against the start of the hand), as
+// the heads-up Trainer's win banner and the review show, not the whole pot they
+// collected (that counts their own chips coming back). A winner who still came
+// out behind (won a small main pot, lost a side pot) gets the pot "back".
+function resultLine(result, t, deal) {
+  const { heroSeat } = deal;
   const won = result.winners.filter(w => w.amount > 0);
   if (!won.length) return 'Hand over';
   return won.map(w => {
-    const who = w.seat === heroSeat ? 'You win' : `${t.seats[w.seat].name} wins`;
-    return `${who} ${fmt(w.amount)}${w.handName && result.showdown ? ` with ${w.handName}` : ''}`;
+    const you = w.seat === heroSeat;
+    const start = you ? deal.stackStart : Math.round((deal.seats[w.seat]?.stackBB ?? 0) * BIG_BLIND);
+    const net = t.seats[w.seat].chips - start;
+    const name = you ? 'You' : t.seats[w.seat].name;
+    const what = net > 0 ? `${name} ${you ? 'win' : 'wins'} ${fmt(net)}` : `${name} ${you ? 'get' : 'gets'} ${fmt(w.amount)} back`;
+    return `${what}${w.handName && result.showdown ? ` with ${w.handName}` : ''}`;
   }).join(', ');
 }

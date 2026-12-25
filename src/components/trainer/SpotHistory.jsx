@@ -35,10 +35,12 @@ export function SpotHistoryToggle({ log, open, onToggle }) {
 }
 
 export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = false, className = '' }) {
+  // Hooks before any early return: React needs the same hooks on every render,
+  // and the log can come and go (a spot with no set-up action has none).
+  const rootRef = useRef(null);
   if (!log?.midHand) return null;
   // A tap on the short version shows every street. The short version is the one
   // with its heading hidden (index.css decides by screen size).
-  const rootRef = useRef(null);
   const openShort = () => {
     if (open || alwaysOpen || !onToggle) return;
     const head = rootRef.current?.querySelector('.spot-history-head');

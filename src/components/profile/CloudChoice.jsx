@@ -43,6 +43,11 @@ export default function CloudChoice() {
           <Side title="Cloud save" s={cloud.choice.cloud} testId="cloud-choice-cloud" />
           <Side title="This device" s={cloud.choice.local} testId="cloud-choice-device" />
         </div>
+        {cloud.choice.error && (
+          <p data-testid="cloud-choice-error" role="alert" style={{ fontSize: 12, color: '#e0a050', margin: '0 0 10px', lineHeight: 1.4 }}>
+            Couldn{'\u2019'}t reach the cloud, so nothing was saved yet. Try again.
+          </p>
+        )}
         <div style={{ display: 'grid', gap: 8 }}>
           <button data-testid="cloud-keep-cloud" disabled={busy} onClick={() => pick('cloud')}
             style={{ padding: '10px', borderRadius: 10, border: 'none', background: '#f0a500', color: '#1a1205', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
