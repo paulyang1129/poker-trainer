@@ -61,7 +61,10 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
           const btn = BTN[id];
           const opening = id === 'raise' && !facingBet && chipsIn <= 0;
           const label = opening ? 'Bet' : btn.label;
-          const sub = id === 'call' ? (callAllIn ? `All in ${fmt(toCall)}` : fmt(toCall)) : opening ? 'open bet' : btn.sub;
+          const sub = id === 'call' ? fmt(toCall) : opening ? 'open bet' : btn.sub;
+          // A call that takes your whole stack says so on its own short line, so a
+          // long amount still fits a phone-width button.
+          const allInNote = id === 'call' && callAllIn;
           const isDisabled = disabled || (id === 'raise' && raiseLocked);
           return (
             <button
@@ -81,6 +84,11 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
               {sub && (
                 <span style={{ color: btn.subColor, fontSize: 10 }} className="uppercase tracking-widest font-semibold">
                   {sub}
+                </span>
+              )}
+              {allInNote && (
+                <span data-testid="call-all-in" style={{ color: btn.textColor, fontSize: 9 }} className="uppercase tracking-widest font-bold -mt-1">
+                  all in
                 </span>
               )}
             </button>

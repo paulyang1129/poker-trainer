@@ -3,7 +3,7 @@
  * and puts in only what you have, and the raiser's uncalled extra goes back.
  *
  * CA-01: Bots cash table, 100,000 vs a bot with 1,000,000 that raises to 300,000
- *        preflop. Call reads "All in 99,000", the status line "99,000 to call
+ *        preflop. Call reads 99,000 with "all in" under it, the status line "99,000 to call
  *        (all in)", calling commits 99,000, and every chip is still there at the end.
  */
 import { test, expect } from '@playwright/test';
@@ -55,7 +55,7 @@ test('CA-01 · raise bigger than your stack: Call shows and puts in your stack',
   expect(s.toCall, 'toCall is capped at your stack').toBe(stack);
   const fmt = (n) => n.toLocaleString('en-US');
   const callBtn = main.locator('[data-testid="action-call"]');
-  await expect(callBtn).toContainText(`All in`);
+  await expect(callBtn.locator('[data-testid="call-all-in"]')).toBeVisible();
   await expect(callBtn).toContainText(fmt(stack));
   await expect(callBtn).not.toContainText(fmt(s.owedToCall));
   await expect(page.locator('[data-testid="turn-status"]')).toContainText(`${fmt(stack)} to call (all in)`);
