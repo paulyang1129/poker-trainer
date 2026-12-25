@@ -109,6 +109,33 @@ await test('a host button for a player who has since left does nothing to whoeve
   assert.equal(s.record().state.seats[1].chips, chips + 5000);
 });
 
+await test('facing a big blind all-in for less, Call asks only for the rest of their all-in', async () => {
+  const s = server();
+  s.call({ op: 'open', ...me('H'), settings: { startingStack: 100_000 } });
+  s.call({ op: 'hello', ...me('A') });
+  s.call({ op: 'do', ...me('A'), m: { t: 'sit', seat: 1 } });
+  // Heads-up the dealer posts the small blind; the next hand makes A the big blind.
+  let h;
+  for (let i = 0; i < 3; i++) {
+    s.call({ op: 'do', ...me('H'), m: { t: 'setChips', seat: 1, chips: 600 } });
+    s.call({ op: 'do', ...me('H'), m: { t: 'deal' } });
+    h = s.record().state.hand;
+    if (h.players[h.bb].playerId === 'A' && !h.result) break;
+    s.call({ op: 'do', ...me(h.toAct === 0 ? 'H' : 'A'), m: { t: 'act', action: { type: 'fold' } } });
+    s.later(6_000); s.call({ op: 'tick', ...me('H') });
+  }
+  h = s.record().state.hand;
+  assert.equal(h.players[h.bb].playerId, 'A');
+  assert.equal(h.players[1].streetBet, 600);
+  const sb = h.players[0].streetBet;
+  const legal = s.call({ op: 'hello', ...me('H') }).reply.view.legal;
+  assert.equal(legal.toCall, 600 - sb, 'only the rest of the all-in');
+  const before = s.record().state.seats[0].chips;
+  s.call({ op: 'do', ...me('H'), m: { t: 'act', action: { type: 'call' } } });
+  const after = s.record().state;
+  assert.equal(before - after.seats[0].chips, 600 - sb, 'the call puts in only that');
+});
+
 await test('a move from the player to act changes the table; out of turn it is refused', async () => {
   const s = await table();
   s.call({ op: 'do', ...me('H'), m: { t: 'deal' } });
