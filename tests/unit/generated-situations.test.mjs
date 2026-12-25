@@ -173,8 +173,9 @@ for (const tpl of GEN) {
   }
   for (let i = 0; i < 20; i++) ok(['SB', 'BB'].includes(pickSituation('mix', [], rng, 'any', 'any', 'any', 'blinds').heroPos), 'blinds filter');
   // A street with no all-in spots falls back to every kind; the counts add up.
-  const r = resolveFilters('river', { kind: 'allin' });
-  ok(r.kind === 'any' && r.spots.length === situationsInGroup('river').length, 'no all-in river spots: deals every river spot');
+  const r = resolveFilters('turn', { kind: 'allin' });
+  ok(r.kind === 'any' && r.spots.length === situationsInGroup('turn').length, 'no all-in turn spots: deals every turn spot');
+  ok(resolveFilters('river', { kind: 'allin' }).spots.map(s => s.id).join() === 'g-vsriver-hu', 'river all-in: the heads-up river shove');
   ok(handsIn(situationsInGroup('mix'), 'any', 'any') === SITUATIONS.reduce((n, s) => n + s.variants.length, 0), 'hand count covers every spot');
   ok(handsIn(situationsInGroup('mix'), 'short', 'any') < handsIn(situationsInGroup('mix'), 'any', 'any'), 'stack filter narrows the count');
   const t0 = Date.now();

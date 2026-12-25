@@ -407,7 +407,7 @@ export const SITUATIONS = [
     oppRange: ['A:x Q:x', 'K:x J:x', '6:x 5:x', 'T:y 8:y', 'A:z 9:?', '9:y 8:z', 'J:z T:w', 'Q:z J:w'],
     variants: [
       { hero: '9:z 8:w', board: ['9:x', '7:x', '3:y', '2:w', 'K:y'], best: ['call'], expect: 1,
-        why: 'All the missed flush and straight draws are bluffing here. Top pair on the flop beats every one of them; you need to win only about 30% to call.',
+        why: 'All the missed flush and straight draws are bluffing here. Your pair of nines beats every one of those busted draws (it loses only to a king or a better nine); you need to win only about 30% to call.',
         miss: { fold: 'Folding lets every busted draw win. This is the hand you called to catch bluffs with.' } },
       { hero: '5:z 4:w', board: ['9:x', '7:x', '3:y', '2:w', 'K:y'], best: ['fold'], expect: 0,
         why: 'Your straight draw missed and five-high loses even to their bluffs. Nothing to catch here.',
@@ -477,8 +477,27 @@ function kindOf(at, base, effBB) {
     const p = (at.players ?? []).find(x => x.pos === who);
     return p ? (Array.isArray(p.stackBB) ? p.stackBB[0] : p.stackBB) : Infinity;
   };
-  if (last[2] === 'allin' || last[3] >= stackOf(last[1]) - 1e-9) return 'allin';
+  if (last[2] === 'allin' || putIn(at, hero, last[1]) >= stackOf(last[1]) - 1e-9) return 'allin';
   return aggr.some(a => isHero(a[1])) ? 'raise' : 'bet';
+}
+// Big blinds a player has in the pot after the script, every street counted
+// (a bet's size is that street's total only, so a river bet that is the rest of
+// a stack is all in though it's smaller than the stack). Heads-up the button
+// posts the small blind; at a bigger table the SB and BB seats post.
+function putIn(at, heroPos, who) {
+  const id = w => (w === 'hero' ? heroPos : w);
+  const heads = !at.players;
+  const blinds = heads
+    ? { [heroPos]: heroPos === 'BTN' ? 0.5 : 1, opp: heroPos === 'BTN' ? 1 : 0.5 }
+    : { SB: 0.5, BB: 1 };
+  const streets = {};
+  for (const [st, w, act, to] of at.script ?? []) {
+    const on = (streets[st] ??= st === 'preflop' ? { ...blinds } : {});
+    const k = id(w);
+    if (act === 'bet' || act === 'raise' || act === 'allin') on[k] = Math.max(on[k] ?? 0, to ?? 0);
+    else if (act === 'call') on[k] = Math.max(0, ...Object.values(on));
+  }
+  return Object.values(streets).reduce((n, on) => n + (on[id(who)] ?? 0), 0);
 }
 // For a multiway depth: the player's stack (stackBB) and the biggest stack among
 // the others still in the hand when the player acts (oppStackBB). A stack given

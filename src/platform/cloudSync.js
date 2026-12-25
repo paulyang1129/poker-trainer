@@ -115,14 +115,10 @@ function applyCloud(row) {
 }
 
 // Sends this device's save. base: the revision it builds on (0 = no row yet).
-// force: write over whatever is there (the player chose this device's save).
-async function writeSave(c, base, { force = false } = {}) {
+// A save made since then is never written over: the send reports a conflict.
+async function writeSave(c, base) {
   const snap = fitSnapshot(localSnapshot());
   const now = new Date().toISOString();
-  if (force) {
-    const row = await fetchRow(c, 'rev');
-    base = row ? row.rev : 0;
-  }
   if (base === 0) {
     const { error } = await c.from(TABLE).insert({ user_id: user.id, data: snap, rev: 1, updated_at: now });
     if (error) {
@@ -229,26 +225,44 @@ async function link() {
 
 // The player's answer to 'choose' or 'newer'.
 // 'cloud': this device takes the cloud save (the page restarts with it).
-// 'device': this device's progress becomes the save, over the cloud copy.
+// 'device': this device's progress becomes the save, over the cloud copy the
+//   player was shown. If yet another save landed since, nothing is written
+//   over: the player is shown that newer save instead.
 export async function resolveChoice(which) {
   if (!pending || !user) return;
   const c = await getClient();
   const { cloudRow } = pending;
+  const asked = { status: state.status, choice: state.choice };
   pending = null;
   if (which === 'cloud') {
     if (applyCloud(cloudRow)) reloadPage();
     return;
   }
-  setState({ status: 'saving', choice: null });
+  setState({ status: 'saving', choice: null, error: '' });
   try {
-    const res = await writeSave(c, cloudRow.rev, { force: true });
+    const res = await writeSave(c, cloudRow.rev);
     if (res.conflict) { await noteConflict(c); return; }
     saveCloudMeta({ userId: user.id, rev: res.rev, dirty: false });
-    setState({ status: 'synced', savedAt: Date.parse(res.at) || Date.now() });
+    setState({ status: 'synced', savedAt: Date.parse(res.at) || Date.now(), error: '' });
   } catch (e) {
+    // Couldn't reach the cloud: the question comes back, so the player can try again.
     pending = { cloudRow };
-    setState({ status: state.status === 'saving' ? 'offline' : state.status, error: e?.message || 'Could not reach the cloud' });
+    const error = e?.message || 'Could not reach the cloud';
+    setState({ status: asked.status, choice: asked.choice && { ...asked.choice, error }, error });
   }
+}
+
+// "Try again" after the cloud couldn't be reached: a device that isn't linked
+// yet (the first contact failed) links again; a linked one sends its changes.
+export async function retryCloud() {
+  if (!user) return;
+  const meta = loadCloudMeta();
+  if (pending) return;
+  if (!meta || meta.userId !== user.id) {
+    if (await link() && appDrawn) reloadPage();
+    return;
+  }
+  await push({ now: true });
 }
 
 // Back at the front: another device may have saved since.

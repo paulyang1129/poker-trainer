@@ -44,7 +44,8 @@ export function gradeText(grade, advice, move, spot, money) {
   if (!money?.chips) return grade.text;
   const best = moveText(advice.best, spot, money);
   const mine = moveText(move, spot, money);
-  if (grade.tier === 'best') return `${best} is what a solid player does here.`;
+  if (grade.oversized) return say(grade.text, money);
+  if (grade.tier === 'best') return `${best} is what a solid player does here.${grade.note ? ` ${say(grade.note, money)}` : ''}`;
   if (grade.tier === 'close') return `${mine} is close to the best move (${lower(best)})${grade.loss != null ? `, about ${money.text(grade.loss)} behind it` : ', since hands just like yours play it'}.`;
   return `${mine} loses${grade.loss != null ? ` about ${money.text(grade.loss)}` : ''} next to ${lower(best)}.`;
 }

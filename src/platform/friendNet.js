@@ -26,7 +26,11 @@
  *         keys answer it (someone pretending to be the host).
  *         A table can change hosts (friendSession.js hands it on when the
  *         host's browser goes away): each host announces an `epoch` in its
- *         presence, and a host that sees one with a later epoch steps down.
+ *         presence, and a host that sees one with a later epoch steps down,
+ *         but only when it was just away or its guests have left it (a fake
+ *         'host' in presence can't end a table that's playing). Guests trust
+ *         only their host's encrypted answers: a 'host' in presence or a
+ *         cleartext "knock again" counts once a ping on their key goes unanswered.
  * local — BroadcastChannel between tabs of one browser. Used by the Playwright
  *         tests and for trying a table alone: add ?net=local to the address.
  */
@@ -155,6 +159,13 @@ const T = {
   // second, different host key answers too, someone on the channel is pretending
   // to be the host (to read that guest's cards), so the guest doesn't join.
   WELCOME_WAIT_MS: 1_200,
+  // How long a guest waits for the host's encrypted answer to a ping before it
+  // believes the host is gone (a cleartext "stale", or no 'host' it can trust in presence).
+  PING_MS: 4_000,
+  // A host steps down for a rival with a later epoch only this soon after it
+  // opened the table or came back online, or once none of its guests are left
+  // on the channel: anyone with the code can pose as a later host in presence.
+  RIVAL_WINDOW_MS: 15_000,
 };
 export function useNetTimingsForTests(over) { Object.assign(T, over); }
 export const NO_TABLE_MSG = 'No open table has that code. Check the code with the host, and ask them to keep the app open.';
@@ -292,11 +303,21 @@ async function joinChannel(code, presenceKey) {
 // Messages to and from one peer, encrypted, kept in order (crypto is async).
 // "I'm leaving" is one of these messages too ({ __net: 'bye' }): sent in the
 // clear, anyone on the channel could cut another player off by faking it.
+// So is a ping ({ __net: 'ping', n } → { __net: 'pong', n }): only the other end
+// of this key can answer it, which is how a guest checks that its host is
+// really still there before believing a cleartext hint that it isn't.
 const BYE = { __net: 'bye' };
 function sealedConn({ id, key, post }) {
   const handlers = { msg: [], close: [] };
   let closed = false, outQ = Promise.resolve(), inQ = Promise.resolve();
-  const fireClose = () => { if (closed) return; closed = true; handlers.close.forEach(cb => cb()); };
+  let pingSeq = 0;
+  const pings = new Map();   // ping number → resolve
+  const fireClose = () => {
+    if (closed) return;
+    closed = true;
+    pings.forEach(done => done(false));
+    handlers.close.forEach(cb => cb());
+  };
   const send = (msg) => { if (!closed) outQ = outQ.then(() => seal(key, msg)).then(post).catch(() => {}); };
   return {
     id,
@@ -305,9 +326,20 @@ function sealedConn({ id, key, post }) {
       inQ = inQ.then(() => open(key, box)).then(m => {
         if (closed) return;
         if (m && m.__net === 'bye') fireClose();
+        else if (m && m.__net === 'ping') send({ __net: 'pong', n: m.n });
+        else if (m && m.__net === 'pong') pings.get(m.n)?.(true);
         else handlers.msg.forEach(cb => cb(m));
       }).catch(() => {});
     },
+    // Resolves true when the other end answers within `ms`, else false.
+    ping: (ms) => new Promise((resolve) => {
+      if (closed) { resolve(false); return; }
+      const n = ++pingSeq;
+      const timer = setTimeout(() => done(false), ms);
+      const done = (ok) => { clearTimeout(timer); pings.delete(n); resolve(ok); };
+      pings.set(n, done);
+      send({ __net: 'ping', n });
+    }),
     // Tell the other side we're going, then stop.
     sayBye: () => { send(BYE); fireClose(); },
     onMessage: (cb) => handlers.msg.push(cb),
@@ -388,9 +420,20 @@ export const supabaseTransport = {
     // (the lower id keeps it).
     const outranked = () => chan.metas('host').some(x => x && x.inst && x.inst !== inst
       && (Number(x.epoch) > epoch || (Number(x.epoch) === epoch && String(x.inst) < inst)));
+    // But anyone with the code can join presence as 'host' with any epoch, so a
+    // host whose guests are still on the channel with it keeps the table: when
+    // the table really moved on, this browser was away (it only just opened, or
+    // only just came back online) or its guests already left for the new host.
+    let calmSince = Date.now();
+    chan.handlers.status.push((on) => { if (on) calmSince = Date.now(); });
+    const serving = () => {
+      const here = new Set(chan.present());
+      return [...conns.keys()].some(k => here.has(k));
+    };
     let yielded = false;
     chan.handlers.sync.push(() => {
       if (yielded || !outranked()) return;
+      if (serving() && Date.now() - calmSince > T.RIVAL_WINDOW_MS) return;
       yielded = true;
       rivalCbs.forEach(cb => cb());
     });
@@ -455,17 +498,29 @@ export const supabaseTransport = {
           }
         } else if (m.kind === 'msg') {
           conn?.receive(m);
-        } else if (m.kind === 'stale' && conn && !conn.closed) {
-          conn.stale = true;
-          conn.fireClose();
+        } else if (m.kind === 'stale' && conn && !conn.closed && !conn.checking) {
+          // "Knock again" comes in the clear, so anyone could send it: believe
+          // it only when the host on our key doesn't answer a ping.
+          const c = conn;
+          c.checking = true;
+          c.ping(T.PING_MS).then((ok) => {
+            c.checking = false;
+            if (!ok && !c.closed) { c.stale = true; c.fireClose(); }
+          });
         }
       });
+      // The host left presence: after the grace time, carry on without it unless
+      // it's back. Anyone can show up in presence as 'host', so a 'host' there
+      // only counts if our host answers a ping on our key.
       chan.handlers.leave.push((key) => {
         if (key !== 'host' || !conn) return;
         clearTimeout(dropTimer);
-        dropTimer = setTimeout(() => { if (!chan.present().includes('host')) conn.fireClose(); }, T.HOST_GONE_GRACE_MS);
+        dropTimer = setTimeout(async () => {
+          if (conn.closed) return;
+          if (chan.present().includes('host') && await conn.ping(T.PING_MS)) return;
+          conn.fireClose();
+        }, T.HOST_GONE_GRACE_MS);
       });
-      chan.handlers.join.push((key) => { if (key === 'host') clearTimeout(dropTimer); });
       knock();
     });
   },

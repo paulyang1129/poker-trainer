@@ -75,8 +75,21 @@ export function summarize(snapshot) {
   };
 }
 
+// Keys that hold a list or a record of progress: anything in them is worth
+// keeping (reviewed hands, items bought, graded spots, situation results,
+// practice days, Sit & Go results).
+const PROGRESS_LISTS = [
+  'poker-trainer-reviewed-hands',
+  'poker-trainer-spot-grades',
+  'poker-trainer-situations',
+  'poker-trainer-practice-days',
+  'poker-trainer-sng-results',
+];
+const hasEntries = (v) => (Array.isArray(v) ? v.length > 0 : !!v && typeof v === 'object' && Object.keys(v).length > 0);
+
 // No progress worth keeping: no hands played anywhere, no history, the bank
-// untouched and no package claimed. Name, avatar and table picks alone don't count.
+// untouched, no package claimed, no item bought, nothing reviewed or graded.
+// Name, avatar and table picks alone don't count.
 export function isEmptySnapshot(snapshot) {
   const items = normalizeSnapshot(snapshot).items;
   const s = summarize(snapshot);
@@ -86,6 +99,9 @@ export function isEmptySnapshot(snapshot) {
   if (Number.isFinite(trainer?.totalHands) && trainer.totalHands > 0) return false;
   const claims = parse(items['poker-trainer-chip-shop'])?.claims;
   if (claims && typeof claims === 'object' && Object.keys(claims).length > 0) return false;
+  const owned = parse(items['poker-trainer-items'])?.owned;
+  if (Array.isArray(owned) && owned.length > 0) return false;
+  for (const key of PROGRESS_LISTS) if (hasEntries(parse(items[key]))) return false;
   return true;
 }
 

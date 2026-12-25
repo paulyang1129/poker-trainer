@@ -3,7 +3,7 @@
 // The saving itself lives in platform/cloudSync.js.
 import { useEffect, useState } from 'react';
 import {
-  onCloudState, sendSignInLink, verifySignInCode, signInWithGoogle, signOutCloud, googleSignInOn, push,
+  onCloudState, sendSignInLink, verifySignInCode, signInWithGoogle, signOutCloud, googleSignInOn, retryCloud,
 } from '../../platform/cloudSync';
 import { loadResume, saveResume } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
@@ -133,7 +133,7 @@ export default function CloudSave() {
             {statusLine}
           </div>
           {cloud.status === 'offline' && (
-            <button type="button" onClick={() => push({ now: true })} style={button(false)}>Try again</button>
+            <button data-testid="cloud-retry" type="button" onClick={() => retryCloud()} style={button(false)}>Try again</button>
           )}
           <button data-testid="cloud-sign-out" type="button" disabled={busy}
             onClick={() => run(signOutCloud)} style={button(false)}>

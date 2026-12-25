@@ -37,8 +37,11 @@ function PlayerControls({ seat, s, view, isMe, inHand, liveHand, send, muted, on
     { id: 'half', label: `${fmtChips(Math.round(stack / 2))}`, amount: Math.round(stack / 2) },
     { id: 'stack', label: `${fmtChips(stack)}`, amount: stack },
   ];
-  const adjust = (sign) => { if (n > 0) { send({ t: 'adjustChips', seat, delta: sign * n }); setText(''); } };
-  const setExact = () => { if (n > 0 && n !== s.chips) { send({ t: 'setChips', seat, chips: n }); setText(''); } };
+  // Every message names this sit-down (sid): if the player has gone and someone
+  // else took the seat meanwhile, the host's tap doesn't land on the newcomer.
+  const sid = s.sid;
+  const adjust = (sign) => { if (n > 0) { send({ t: 'adjustChips', seat, sid, delta: sign * n }); setText(''); } };
+  const setExact = () => { if (n > 0 && n !== s.chips) { send({ t: 'setChips', seat, sid, chips: n }); setText(''); } };
   // Somewhere to move to: an empty seat nobody else is moving to.
   const saved = view.seats.map(x => x?.movingTo).filter(x => x != null);
   const canMove = view.seats.some((x, i) => !x && !saved.includes(i));
@@ -78,7 +81,7 @@ function PlayerControls({ seat, s, view, isMe, inHand, liveHand, send, muted, on
           <p data-testid="friends-host-moving" className="flex-1 text-[11px]" style={{ color: '#fde68a' }}>
             {isMe ? 'You move' : `${s.name} moves`} to the new seat when this hand ends.
           </p>
-          <button data-testid="friends-host-move-stay" onClick={() => send({ t: 'move', seat, to: seat })} className={`${btn} px-3`} style={quiet}>
+          <button data-testid="friends-host-move-stay" onClick={() => send({ t: 'move', seat, sid, to: seat })} className={`${btn} px-3`} style={quiet}>
             Stay here
           </button>
         </div>
@@ -93,12 +96,12 @@ function PlayerControls({ seat, s, view, isMe, inHand, liveHand, send, muted, on
       {!isMe && (
         <div className="flex gap-2">
           {!s.bot && !s.sittingOut && (
-            <button data-testid="friends-host-sit-out" onClick={() => send({ t: 'hostSitOut', seat })} className={`${btn} flex-1`} style={quiet}>
+            <button data-testid="friends-host-sit-out" onClick={() => send({ t: 'hostSitOut', seat, sid })} className={`${btn} flex-1`} style={quiet}>
               {inHand ? 'Sit out after this hand' : 'Sit out'}
             </button>
           )}
           {confirmKick ? (
-            <button data-testid="friends-host-kick-confirm" onClick={() => send({ t: 'kick', seat })} className={`${btn} flex-1`}
+            <button data-testid="friends-host-kick-confirm" onClick={() => send({ t: 'kick', seat, sid })} className={`${btn} flex-1`}
               style={{ color: '#fff', borderColor: '#b91c1c', background: '#b91c1c' }}>
               {s.bot ? 'Yes, remove the bot' : `Yes, remove ${s.name}`}
             </button>
@@ -111,7 +114,7 @@ function PlayerControls({ seat, s, view, isMe, inHand, liveHand, send, muted, on
         </div>
       )}
       {!isMe && !s.bot && (
-        <button data-testid="friends-host-mute" onClick={() => send({ t: 'mute', seat, on: !muted })} className={`${btn} w-full`}
+        <button data-testid="friends-host-mute" onClick={() => send({ t: 'mute', seat, sid, on: !muted })} className={`${btn} w-full`}
           style={muted ? { color: '#bbf7d0', borderColor: '#166534', background: 'rgba(22,101,52,0.2)' } : quiet}>
           {muted ? `Unmute ${s.name} in chat` : `Mute ${s.name} in chat`}
         </button>
@@ -219,7 +222,9 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
                   </span>
                 </button>
                 {expanded && (
-                  <PlayerControls key={i} seat={i} s={s} view={view} isMe={isMe} muted={!!chatMuted[i]} liveHand={liveHand}
+                  // Keyed by the sit-down: a new player in this seat starts with fresh controls
+                  // (no half-typed amount or "Yes, remove" left over from the last one).
+                  <PlayerControls key={`${i}:${s.sid ?? ''}`} seat={i} s={s} view={view} isMe={isMe} muted={!!chatMuted[i]} liveHand={liveHand}
                     inHand={liveHand && !!h.players[i] && !h.players[i].folded} send={send} onMove={onMove} />
                 )}
               </div>

@@ -231,7 +231,7 @@ export const MULTIWAY_SITUATIONS = [
       { hero: 'Q:? 9:?', board: ['Q:x', '9:x', '4:y', '2:z', '*:?'], best: ['bet'], size: { pot: 0.66 },
         sizeWhy: 'Bet about two thirds of the pot: big enough to charge the flush and straight draws, small enough that one-pair hands call.',
         why: 'Top two pair on a board with a flush draw: two players checked, so bet for value and protection. Queens, nines and draws from two players can all call.',
-        miss: { check: 'Checking top two lets both players see the river free, and a heart or a straight card can beat you.' } },
+        miss: { check: 'Checking top two lets both players see the river free, and a flush card or a straight card can beat you.' } },
       { hero: 'J:x T:x', board: ['Q:x', '9:x', '4:y', '2:z', '*:?'], best: ['bet'], ok: ['check'], size: { pot: 0.66 },
         why: 'An open-ended straight draw with a flush draw has around 33% against two players even if you’re called, and both checked, so a bet can win the pot now. It’s one of the few hands that bets well multiway without a pair.',
         miss: { fold: 'There’s nothing to call: checking is free.' } },

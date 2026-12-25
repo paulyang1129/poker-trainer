@@ -3,11 +3,14 @@
 import { fmt } from '../../engine/constants';
 
 // toCall: what Call would put in now, capped at your stack (callAllIn: that's all of it).
-export default function PreActionButtons({ toCall = 0, callAllIn = false, preAction, onPreAction }) {
+// chipsIn: what you've put in on this street. With nothing to call and nothing in, the
+// third button opens the betting, so it reads Bet like the main buttons do.
+export default function PreActionButtons({ toCall = 0, callAllIn = false, chipsIn = 0, preAction, onPreAction }) {
+  const opening = toCall <= 0 && chipsIn <= 0;
   const options = [
     { id: 'fold',      label: 'Fold',    sub: 'give up'                             },
     { id: 'checkCall', label: toCall > 0 ? `Call ${fmt(toCall)}` : 'Check', sub: toCall > 0 ? (callAllIn ? 'all in' : 'match raise') : 'stay free' },
-    { id: 'raise',     label: 'Raise',   sub: 'bet more'                            },
+    { id: 'raise',     label: opening ? 'Bet' : 'Raise', sub: opening ? 'open bet' : 'bet more' },
   ];
 
   return (

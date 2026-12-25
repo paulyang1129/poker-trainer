@@ -67,6 +67,9 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
   const key         = spot && decisions[0]?.keySpot ? decisions[0] : null;
   const later       = key ? decisions.slice(1) : decisions;
   const keyRating   = key ? (key.rating ?? getRating(key.evDelta ?? 0)) : null;
+  // The range chart is the heads-up one (button vs big blind): at a multiway
+  // table it would name the wrong seat and the wrong ranges, so it isn't shown.
+  const multiway    = !!(others || spot?.stacks);
 
   return (
     <div className="space-y-5">
@@ -288,7 +291,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
                   sizing={d.sizing}
                 />
                 {/* Range grid — collapsible, same as live view */}
-                {d.holeCards && d.position && (
+                {d.holeCards && d.position && !multiway && (
                   <RangeGrid
                     street={d.street}
                     position={d.position}

@@ -81,7 +81,7 @@ export default function TableSetup({ setup, onChange, money }) {
           <label className="flex items-center gap-1.5 text-xs text-gray-400">
             <span>{perSeat ? 'Others' : 'Everyone'}</span>
             <AmountInput money={money} testId="spot-stack-all" label={`Everyone's stack in ${money.unit}`} min="1" fallback={100}
-              value={setup.stackBB} onChange={v => set({ stackBB: v })} className={`w-20 ${box}`} />
+              value={setup.stackBB} onChange={v => set({ stackBB: v })} className={`${money.chips ? 'w-28' : 'w-20'} ${box}`} />
             <span>{money.chips ? 'chips' : 'BB'}</span>
           </label>
           {STACK_PICKS.map(v => (
@@ -91,7 +91,7 @@ export default function TableSetup({ setup, onChange, money }) {
           ))}
         </div>
         {perSeat && (
-          <div className="grid grid-cols-3 gap-1.5 pt-1" data-testid="spot-stacks">
+          <div className={`grid ${money.chips ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-3'} gap-1.5 pt-1`} data-testid="spot-stacks">
             {seats.map(pos => (
               <label key={pos} className="flex items-center gap-1 rounded-lg bg-black/25 px-2 py-1.5 text-[11px] text-gray-400">
                 <span className={`w-10 shrink-0 font-bold ${pos === setup.hero ? 'text-amber-300' : 'text-gray-300'}`}>{pos}</span>
@@ -138,7 +138,7 @@ function Units({ setup, onChange }) {
     onChange(st => setBlinds(st, { sb: s, bb: B }));
   };
   const setUnits = (u) => onChange(s => ({ ...s, units: u, blinds: blindsOf(s) }));
-  const box = 'w-14 rounded-md bg-black/40 border border-white/15 px-1.5 py-1 text-white text-xs tabular-nums';
+  const box = 'w-20 rounded-md bg-black/40 border border-white/15 px-1.5 py-1 text-white text-xs tabular-nums';
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">

@@ -57,3 +57,22 @@ export function findPotWinners(eligible, board) {
   return pickWinners(eligible, (a, b) =>
     compareHands([...a.holeCards, ...board], [...b.holeCards, ...board]));
 }
+
+// One pot shared by its winners: equal shares, and the odd chips that don't
+// divide evenly go one at a time to the winners in seat order starting left of
+// the button (the card-room rule; it used to all go to the first winner listed,
+// which was always the player).
+// order(w) → the winner's place clockwise from the button: 0 for the first seat
+// left of it. Without it the odd chips go in the order the winners are listed.
+// Returns each winner's chips, in the same order as winners.
+export function splitPot(amount, winners, order = null) {
+  const n = winners.length;
+  if (n === 0) return [];
+  const share  = Math.floor(amount / n);
+  let odd      = amount - share * n; // always fewer than n
+  const shares = winners.map(() => share);
+  const turn   = winners.map((_, i) => i);
+  if (order) turn.sort((a, b) => order(winners[a]) - order(winners[b]));
+  for (const i of turn) { if (odd <= 0) break; shares[i] += 1; odd -= 1; }
+  return shares;
+}

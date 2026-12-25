@@ -27,6 +27,7 @@ import SpotAdvice from './SpotAdvice';
 import HandReviewPanel from './HandReviewPanel';
 import SavedHands from './SavedHands';
 import { moveText, didText } from './words';
+import { cleanSetup } from './savedSetup';
 
 const PREF = 'poker-trainer-evaluator-spot';
 export const SAVED_PREF = 'poker-trainer-reviewed-hands';
@@ -34,18 +35,19 @@ const MAX_SAVED = 20;
 const STREET_WORD = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const SLOT_WORD = ['the first flop card', 'the second flop card', 'the third flop card', 'the turn card', 'the river card'];
 
-const validSetup = s => s && s.players && Array.isArray(s.actions) && Array.isArray(s.board) && Array.isArray(s.heroCards);
+// Damaged moves and cards are taken off as a hand is read back (savedSetup.js).
 function loadSetup() {
   try {
-    const s = JSON.parse(loadPref(PREF, ''));
-    if (validSetup(s)) return { ...defaultSetup(s.players), ...s };
+    const s = cleanSetup(JSON.parse(loadPref(PREF, '')));
+    if (s) return { ...defaultSetup(s.players), ...s };
   } catch { /* nothing saved, or something unreadable: start fresh */ }
   return null;
 }
 function loadSaved() {
   try {
     const list = JSON.parse(loadPref(SAVED_PREF, '[]'));
-    return Array.isArray(list) ? list.filter(h => h && h.id && validSetup(h.setup)) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(h => h && h.id).map(h => ({ ...h, setup: cleanSetup(h.setup) })).filter(h => h.setup);
   } catch { return []; }
 }
 
@@ -145,7 +147,9 @@ export default function SpotBuilder({ onOpenOdds }) {
   // Keep the hand in "Hands you've reviewed" (once you've made a decision in it).
   const keepHand = (list = saved) => {
     if (!reviews.length || !setup.heroCards.every(Boolean)) return list;
-    const sum = reviewSummary(reviews);
+    // Decisions still being worked out in the background are graded now, so the
+    // saved line counts every decision.
+    const sum = reviewSummary(reviews.map(r => (r.pending ? reviewDecision(r) : r)));
     const words = [];
     if (sum.best) words.push(`${sum.best} right`);
     if (sum.close) words.push(`${sum.close} close`);

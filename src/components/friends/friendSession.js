@@ -57,6 +57,7 @@ import {
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout,
   adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook,
+  awayUntilBack,
 } from '../../engine/friendTable.js';
 import { cleanLook } from '../../engine/cosmetics.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
@@ -95,6 +96,8 @@ export async function handoffId(code, playerId, rounds = HANDOFF_ID_ROUNDS) {
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`pokertrainer:${code}`), iterations: rounds }, base, 128);
   return `h-${[...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
 }
+// Host messages aimed at the player in a seat (they may carry that seat's sid).
+const SEAT_CMDS = new Set(['removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute']);
 const isHashedId = (id) => typeof id === 'string' && id.startsWith('h-');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -175,6 +178,28 @@ export class HostSession {
       }
     }
     if (!this.code) throw new NetError('Could not open a table. Try again.');
+    // Friends can knock the moment the table is open, while the table below is
+    // still being set up (working out hashed ids takes a moment): take their
+    // connections now, and read what they send once it's ready.
+    let ready;
+    this.ready = new Promise((r) => { ready = r; });
+    this.link.onConnect((conn) => this.addConn(conn));
+    try {
+      await this.setUp();
+    } finally {
+      ready();
+    }
+    // The table moved on to another host while this browser was away.
+    this.link.onRival?.(() => this.becomeGuest('Someone else is running this table now, so you are back as a player.'));
+    // While the host's phone is offline friends can't find the table: say so on the host's screen.
+    this.link.onStatus?.((online) => { this.offline = !online; this.publish(); });
+    if (this.restore) this.schedule();
+    this.publish();
+    return this.code;
+  }
+
+  // The table this host carries on: a reload's snapshot, or the pack it took over.
+  async setUp() {
     if (this.restore) {
       const r = this.restore;
       this.state = r.state;
@@ -189,17 +214,12 @@ export class HostSession {
       this.state = this.handoff.table;
       this.running = this.handoff.running;
       this.me = { ...this.me, playerId: await this.idFor(this.me.playerId) };
+      // Everyone else counts as away until they rejoin (their hello), so a
+      // player who never comes back isn't dealt in to time out every hand.
+      this.state = awayUntilBack(this.state, this.me.playerId);
       // Give everyone a moment to rejoin before the next deal.
       this.holdUntil = this.now() + this.resumeHoldMs;
     }
-    this.link.onConnect((conn) => this.addConn(conn));
-    // The table moved on to another host while this browser was away.
-    this.link.onRival?.(() => this.becomeGuest('Someone else is running this table now, so you are back as a player.'));
-    // While the host's phone is offline friends can't find the table: say so on the host's screen.
-    this.link.onStatus?.((online) => { this.offline = !online; this.publish(); });
-    if (this.restore) this.schedule();
-    this.publish();
-    return this.code;
   }
 
   stop() {
@@ -276,39 +296,48 @@ export class HostSession {
     if (this.sharing) { this.shareAgain = true; return; }
     this.sharing = true;
     (async () => {
-      do {
-        this.shareAgain = false;
-        const state = this.state;
-        const ids = new Set();
-        state.seats.forEach(x => { if (x && !x.bot) ids.add(x.playerId); });
-        [state.banked, state.banned, state.pendingChips].forEach(o => o && Object.keys(o).forEach(id => ids.add(id)));
-        this.muted.forEach(id => ids.add(id));
-        const renamed = new Map();
-        for (const id of ids) {
-          if (!isHashedId(id) && !String(id).startsWith(BOT_ID_PREFIX)) renamed.set(id, await this.hashOf(id));
-        }
-        if (this.stopped) return;
-        const pack = {
-          epoch: this.epoch, running: this.running, order: this.successors(),
-          table: tableForHandoff(state, this.me.playerId, (id) => renamed.get(id) || id),
-          // Mutes carry on with the table (by the same hashed ids).
-          muted: [...this.muted].map(id => renamed.get(id) || id),
-        };
-        const json = JSON.stringify(pack);
-        if (json !== this.packJson) {
-          this.packJson = json;
-          this.pack = pack;
-          this.conns.forEach(e => { if (e.playerId) e.conn.send({ t: 'succ', pack }); });
-        }
-      } while (this.shareAgain && !this.stopped);
-    })().catch((e) => console.error(e)).finally(() => { this.sharing = false; });
+      try {
+        do {
+          this.shareAgain = false;
+          // One moment's table and mutes: an id added while the hashes are worked
+          // out waits for the next round (never goes out unhashed).
+          const state = this.state;
+          const mutedNow = [...this.muted];
+          const ids = new Set();
+          state.seats.forEach(x => { if (x && !x.bot) ids.add(x.playerId); });
+          [state.banked, state.banned, state.pendingChips].forEach(o => o && Object.keys(o).forEach(id => ids.add(id)));
+          mutedNow.forEach(id => ids.add(id));
+          const renamed = new Map();
+          for (const id of ids) {
+            if (!isHashedId(id) && !String(id).startsWith(BOT_ID_PREFIX)) renamed.set(id, await this.hashOf(id));
+          }
+          if (this.stopped) return;
+          const pack = {
+            epoch: this.epoch, running: this.running, order: this.successors(),
+            table: tableForHandoff(state, this.me.playerId, (id) => renamed.get(id) || id),
+            // Mutes carry on with the table (by the same hashed ids).
+            muted: mutedNow.map(id => renamed.get(id) || id),
+          };
+          const json = JSON.stringify(pack);
+          if (json !== this.packJson) {
+            this.packJson = json;
+            this.pack = pack;
+            this.conns.forEach(e => { if (e.playerId) e.conn.send({ t: 'succ', pack }); });
+          }
+        } while (this.shareAgain && !this.stopped);
+      } finally {
+        // At once, not a tick later: a change made in between would be lost.
+        this.sharing = false;
+      }
+    })().catch((e) => console.error(e));
   }
 
   addConn(conn) {
     const entry = { conn, playerId: null, name: 'Player', avatar: 'fox', look: {} };
     this.conns.set(conn.id, entry);
     // One message at a time per player: working out an id can take a moment.
-    let queue = Promise.resolve();
+    // Nothing is read before the table is set up (start).
+    let queue = this.ready || Promise.resolve();
     conn.onMessage((m) => { queue = queue.then(() => this.onMessage(entry, m)); });
     conn.onClose(() => {
       this.conns.delete(conn.id);
@@ -395,8 +424,13 @@ export class HostSession {
   }
 
   // The host's own buttons. Errors come back to the host's screen.
+  // A button for one player carries that player's sit-down (sid, from the view):
+  // if they've left the seat since and someone else sits there, nothing happens.
   hostDo(m) {
     try {
+      if (m.sid != null && SEAT_CMDS.has(m.t) && this.state.seats[Number(m.seat)]?.sid !== m.sid) {
+        throw new TableError('That seat changed before your tap. Check who sits there now.');
+      }
       if (m.t === 'addBot') this.addBotAt(Number(m.seat));
       else if (m.t === 'removeBot') this.update(removeBot(this.state, Number(m.seat)));
       else if (m.t === 'adjustChips') this.update(adjustChips(this.state, Number(m.seat), Number(m.delta)));
