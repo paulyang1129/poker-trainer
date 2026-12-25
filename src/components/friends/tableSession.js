@@ -102,7 +102,10 @@ export class TableSession {
     this.connectedKey = key;
     const gone = Date.now() - (this.metaAt || Date.now());
     const left = (ms) => (ms > 0 ? Math.max(1, ms - gone) : ms);
-    this.onView(this.view, {
+    // A move sent and not yet answered: your buttons go grey straight away, so a
+    // second tap can't go in on the old turn.
+    const view = this.moving ? { ...this.view, legal: null } : this.view;
+    this.onView(view, {
       ...this.meta, connected,
       turnMsLeft: left(this.meta?.turnMsLeft), nextHandMsLeft: left(this.meta?.nextHandMsLeft),
     });
@@ -173,7 +176,12 @@ export class TableSession {
   }
 
   // A move or a host button (the server checks which you may do).
-  send(m) { return this.request({ op: 'do', m }); }
+  async send(m) {
+    if (m?.t !== 'act') return this.request({ op: 'do', m });
+    if (this.moving) return;
+    this.moving = true; this.emit();
+    try { await this.request({ op: 'do', m }); } finally { this.moving = false; this.emit(); }
+  }
   hostDo(m) { return this.send(m); }
   deal() { return this.send({ t: 'deal' }); }
   pause() { return this.send({ t: 'pause' }); }
