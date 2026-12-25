@@ -188,7 +188,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const d = n - tableShareRef.current;
     tableShareRef.current = n;
     writeSeatShare(n);
-    if (d) addBotChips(d, 'table');
+    addBotChips(d, 'table'); // (with no change it still writes a bank never saved yet)
     // The table note keeps the share it counts in the bank (a reload sits back
     // down with it), so it follows every write. Called only after the first draw,
     // when keepNote and noteRef below exist.

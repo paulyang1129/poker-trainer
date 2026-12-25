@@ -33,6 +33,10 @@ async function playBots(page, { bots, hands, foldRate, allInRate = 0, overrides 
     window.__POKER_TEST_OVERRIDES__ = { botActionDelay: 200, ...o };
   }, overrides);
   await page.addInitScript(installSampler);
+  const t0 = Date.now();
+  page.on('pageerror', e => console.log(`[dbg ${((Date.now()-t0)/1000).toFixed(1)}s] pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log(`[dbg ${((Date.now()-t0)/1000).toFixed(1)}s] console.${m.type()}: ${m.text().slice(0, 300)}`); });
+  page.on('dialog', d => console.log(`[dbg] dialog: ${d.message()}`));
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.locator('button', { hasText: 'Bots' }).click();
   const start = async () => {
@@ -44,8 +48,16 @@ async function playBots(page, { bots, hands, foldRate, allInRate = 0, overrides 
   let played = 0, lastPhase = '';
   const kinds = new Set();
   const deadline = Date.now() + 150_000;
+  let lastLog = 0;
   while (played < hands && Date.now() < deadline) {
+    const e0 = Date.now();
     const s = await page.evaluate(() => window.__POKER_STATE__);
+    const e1 = Date.now();
+    if (e1 - lastLog > 5000 || e1 - e0 > 1000) {
+      lastLog = e1;
+      const finds = await page.evaluate(() => (window.__FRAME_FINDS__ || []).length).catch(() => -1);
+      console.log(`[dbg ${((e1-t0)/1000).toFixed(1)}s] evaluate ${e1-e0}ms played=${played} phase=${s?.phase} heroTurn=${s?.heroTurn} hand=${s?.handNum} botActing=${s?.botActing} handEnding=${s?.handEnding} watching=${s?.watching} chips=${s?.playerChips} finds=${finds} bots=${JSON.stringify(s?.bots?.map(b => [b.chips, b.folded, b.streetBet]))}`);
+    }
     if (['gameover', 'busted'].includes(s?.phase)) {
       if (s.phase === 'busted') await page.getByTestId('buyback-leave').click().catch(() => {});
       else await page.locator('button', { hasText: /Play Again/ }).first().click().catch(() => {});
@@ -121,6 +133,10 @@ test.describe('chip frames', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => localStorage.setItem('poker-trainer-tab', 'trainer'));
     await page.addInitScript(installSampler);
+  const t0 = Date.now();
+  page.on('pageerror', e => console.log(`[dbg ${((Date.now()-t0)/1000).toFixed(1)}s] pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log(`[dbg ${((Date.now()-t0)/1000).toFixed(1)}s] console.${m.type()}: ${m.text().slice(0, 300)}`); });
+  page.on('dialog', d => console.log(`[dbg] dialog: ${d.message()}`));
     await page.goto('/', { waitUntil: 'networkidle' });
     await page.locator('button', { hasText: 'Trainer' }).click();
     let played = 0;

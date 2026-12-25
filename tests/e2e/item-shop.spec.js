@@ -164,7 +164,8 @@ async function hostTable(page, name) {
 
 test('IS-04 · at a Friends table the other player sees what you wear', async ({ page }) => {
   // The host wears a frame, a crown, neon cards and a title. Both tabs share
-  // storage, so the guest's tab clears the items before it loads.
+  // storage, so the guest's tab reads no items (it can't clear them: tabs of one
+  // browser now follow each other's items, and the host would take them off).
   await seed(page, {
     bank: 1_000_000, tab: 'friends',
     items: { owned: ['frame-gold', 'table-crown', 'cards-neon', 'title-shark'], equipped: { frame: 'frame-gold', table: 'table-crown', cards: 'cards-neon', title: 'title-shark' } },
@@ -174,7 +175,10 @@ test('IS-04 · at a Friends table the other player sees what you wear', async ({
   await expect(mine.locator('[data-frame="frame-gold"]')).toBeVisible();
 
   const sam = await page.context().newPage();
-  await sam.addInitScript((key) => { localStorage.removeItem(key); }, ITEMS_KEY);
+  await sam.addInitScript((key) => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (k) { return k === key ? null : get.call(this, k); };
+  }, ITEMS_KEY);
   await sam.goto(`/?net=local&table=${code}`);
   await sam.getByTestId('friends-name').fill('Sam');
   await sam.getByTestId('friends-join-btn').click();
