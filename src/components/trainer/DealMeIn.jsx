@@ -47,6 +47,7 @@ import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlig
 import { DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
 import WinBanner from '../shared/WinBanner';
+import { callCost } from '../../engine/callCost.js';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges';
 import { startingHandName } from '../../engine/handNames.js';
@@ -829,7 +830,12 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     // it's graded against the spot's own answer.
     const result   = drillRef.current && decisions.length === 0
       ? gradeSituationDecision(drillRef.current, action)
-      : evaluateDecision(phase, action, game.holeCards, board, game.position, { pot, toCall, tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB });
+      // Graded on what the call really costs (capped at your stack) and the pot it
+      // can win (the opponent's bet above your all-in goes back to them).
+      : evaluateDecision(phase, action, game.holeCards, board, game.position, {
+          pot: pot - (toCall - Math.min(toCall, playerChips)), toCall: Math.min(toCall, playerChips),
+          tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB,
+        });
     const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
     const newDec   = [...decisions, decision];
     setDecisions(newDec);
@@ -1072,7 +1078,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const handResult   = allVisible.length > 0 ? evaluateBestHand(allVisible) : null;
   // Before the flop "High Card" says nothing; name the starting hand instead.
   const heroLabel    = phase === 'preflop' && game ? startingHandName(game.holeCards) : handResult?.name;
-  const toCall       = Math.max(0, oppSB - playerSB);
+  // What Call puts in: never more than your stack (owedToCall is the full bet).
+  const { toCall, owed: owedToCall, allIn: callAllIn } = callCost(oppSB, playerSB, playerChips);
 
   // ── Idle screen ───────────────────────────────────────────────────────────────
 
@@ -1376,16 +1383,19 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
           disabled={!!handOutcome || showingOutcome || isOppThinking}
           toCall={toCall}
+          callAllIn={callAllIn}
           chipsIn={playerSB}
           raiseLocked={oppChips <= 0}
         />
         {isOppThinking && !showingOutcome && (
           <PreActionButtons
             toCall={toCall}
+            callAllIn={callAllIn}
             preAction={preAction}
             onPreAction={(action) => {
               setPreAction(action);
-              setPreActionCallCost(toCall);
+              // The full amount owed: a bigger bet before your turn calls off the queued call.
+              setPreActionCallCost(owedToCall);
               setPreActionOppSB(oppSB);
             }}
           />

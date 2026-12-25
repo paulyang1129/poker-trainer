@@ -47,7 +47,9 @@ const BTN = {
 // chipsIn: chips the player already has in this street (a blind). With nothing to
 // call, putting more in is a raise over that blind (the big blind's option), not
 // an opening bet.
-export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLocked = false, chipsIn = 0 }) {
+// toCall is what Call puts in, already capped at your stack; callAllIn says that
+// amount is your whole stack (the bet was as big as your stack or bigger).
+export default function ActionButtons({ onAction, disabled, toCall = 0, callAllIn = false, raiseLocked = false, chipsIn = 0 }) {
   const facingBet = toCall > 0;
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 
@@ -59,7 +61,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, raiseLoc
           const btn = BTN[id];
           const opening = id === 'raise' && !facingBet && chipsIn <= 0;
           const label = opening ? 'Bet' : btn.label;
-          const sub = id === 'call' ? fmt(toCall) : opening ? 'open bet' : btn.sub;
+          const sub = id === 'call' ? (callAllIn ? `All in ${fmt(toCall)}` : fmt(toCall)) : opening ? 'open bet' : btn.sub;
           const isDisabled = disabled || (id === 'raise' && raiseLocked);
           return (
             <button

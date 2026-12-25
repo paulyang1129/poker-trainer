@@ -541,6 +541,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // ── Moves picked ahead of your turn ──
   const roundKey = h && !h.result ? `${h.num}-${h.street}` : '';
   const toCallNow = myPlayer && me ? Math.max(0, Math.min(me.chips, h.tableBet - myPlayer.streetBet)) : 0;
+  // Calling puts your whole stack in (the bet is as big as your stack or bigger).
+  const callAllInNow = toCallNow > 0 && toCallNow >= (me?.chips ?? 0);
   // Not during an all-in run-out: nobody acts until the showdown.
   const waitingInHand = !!h && !h.result && !h.runout && !!myPlayer && !myPlayer.folded && !legal && (me?.chips ?? 0) > 0;
   const myHandLive = !!h && !h.result && !!myPlayer && !myPlayer.folded;
@@ -615,7 +617,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     status = 'All in · running out the board';
   } else if (h && !h.result) {
     status = legal
-      ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call` : ' · no bet to you'}${turnSecs ? ` · ${turnSecs}s` : ''}`
+      ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call${legal.toCall >= (me?.chips ?? 0) ? ' (all in)' : ''}` : ' · no bet to you'}${turnSecs ? ` · ${turnSecs}s` : ''}`
       : `Waiting for ${nameAt(h.toAct)}${turnSecs ? ` · ${turnSecs}s` : ''}`;
   } else if (h?.result) {
     status = resultText(h.result, nameAt, view.mySeat) + (nextSecs ? ` · next hand in ${nextSecs}s` : '');
@@ -730,12 +732,14 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
               onAction={(a) => (a === 'raise' ? setRaising(true) : send({ t: 'act', action: { type: a } }))}
               disabled={!legal}
               toCall={legal ? legal.toCall : toCallNow}
+              callAllIn={legal ? legal.toCall > 0 && legal.toCall >= (me?.chips ?? 0) : callAllInNow}
               raiseLocked={legal ? !legal.canRaise : false}
               chipsIn={myPlayer?.streetBet ?? 0}
             />
             {!legal && (
               <PreActionButtons
                 toCall={toCallNow}
+                callAllIn={callAllInNow}
                 preAction={preAction?.key === roundKey ? preAction.id : null}
                 onPreAction={(id) => setPreAction(id ? { id, callCost: toCallNow, key: roundKey } : null)}
               />

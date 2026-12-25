@@ -33,6 +33,7 @@ import {
   initHandRecord, recordAction, finalizeHandRecord,
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { callCost, winnablePot } from '../../engine/callCost.js';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns } from '../../engine/bettingRound';
 import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { useDesktop, useDeskScale, useSideLayout, useTableRoom } from '../shared/useTableFit';
@@ -318,12 +319,15 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   const visibleBoard = phase !== 'setup' && phase !== 'gameover'
     ? getBoardAtStreet(fullBoard, phase === 'result' || phase === 'busted' ? resultBoardStreet : phase)
     : [];
-  const toCall = Math.max(0, tableBet - playerStreetBet);
+  // What Call puts in. Never more than your stack: facing a raise bigger than
+  // what you have, calling is all in for your stack (owedToCall is the full
+  // amount; the raiser's uncalled extra goes back to them when the round closes).
+  const { toCall, owed: owedToCall, allIn: callAllIn } = callCost(tableBet, playerStreetBet, playerChips);
   const activeBots    = bots.filter(b => !b.folded);
   const allBotsAllIn  = activeBots.length > 0 && activeBots.every(b => b.chips <= 0);
   // Only auto-run when all bots are at 0 chips AND the betting round is settled
   // AND the player has already taken their action (prevents skipping player turn on incomplete blind).
-  const allInRunout   = allBotsAllIn && toCall === 0 && playerActedThisStreet;
+  const allInRunout   = allBotsAllIn && owedToCall === 0 && playerActedThisStreet;
   // Raise is locked when there's an incomplete blind OR the per-street raise cap is hit.
   // Also locked when the player can only call: a short all-in after they acted
   // didn't re-open the betting, or their stack doesn't cover more than the call.
@@ -1539,7 +1543,12 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     let newPlayerStreetBet = playerStreetBet; // bumped below for 'call'; unchanged for 'check'/'fold'
 
     const _actionBoard = getBoardAtStreet(fullBoard, phase);
-    const _gradeCtx    = { pot, toCall, tableBet, stack: playerChips + playerStreetBet, bigBlind };
+    // Graded on what the call really costs (capped at your stack) and the pot
+    // you can win with it (bets above your all-in aren't in it).
+    const _gradeCtx    = {
+      pot: winnablePot(pot, playerStreetBet, playerChips, bots.filter(b => !b.folded).map(b => b.streetBet || 0)),
+      toCall, tableBet, stack: playerChips + playerStreetBet, bigBlind,
+    };
     const _facing      = toCall > 0;
 
     if (action === 'fold') {
@@ -1789,7 +1798,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const snap = {
       phase, playerChips, pot, streetPot, tableBet, playerStreetBet,
       reserve: reserveChipsRef.current,
-      toCall: Math.max(0, tableBet - playerStreetBet),
+      toCall: callCost(tableBet, playerStreetBet, playerChips).toCall,
+      owedToCall: Math.max(0, tableBet - playerStreetBet),
       revealed, result, botActing, preAction,
       streetRaiseCount, isRaiseLocked,
       playerBetAnim,
@@ -2433,7 +2443,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <div className="relative">
               <p data-testid="turn-status" className="flex justify-between text-xs px-1 pb-1.5" aria-live="polite">
                 <span style={{ color: botActing || handEnding ? '#9ca3af' : '#f5c518', fontWeight: 700 }}>
-                  {botActing || handEnding ? 'Waiting for the bots…' : toCall > 0 ? `Your turn · ${fmt(toCall)} to call` : 'Your turn · no bet to you'}
+                  {botActing || handEnding ? 'Waiting for the bots…' : toCall > 0 ? `Your turn · ${fmt(toCall)} to call${callAllIn ? ' (all in)' : ''}` : 'Your turn · no bet to you'}
                 </span>
                 <span style={{ color: '#d1d5db', fontVariantNumeric: 'tabular-nums' }}>Pot {fmt(pot)}</span>
               </p>
@@ -2459,16 +2469,19 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
                 onAction={a => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
                 disabled={botActing || !!potWinAnim || heroFolding || handEnding}
                 toCall={toCall}
+                callAllIn={callAllIn}
                 raiseLocked={isRaiseLocked}
                 chipsIn={playerStreetBet}
               />
               {botActing && !potWinAnim && (
                 <PreActionButtons
                   toCall={toCall}
+                  callAllIn={callAllIn}
                   preAction={preAction}
                   onPreAction={(action) => {
                     setPreAction(action);
-                    setPreActionCallCost(toCall);
+                    // The full amount owed: a bigger bet before your turn calls off the queued call.
+                    setPreActionCallCost(owedToCall);
                     setPreActionTableBet(tableBet);
                   }}
                 />

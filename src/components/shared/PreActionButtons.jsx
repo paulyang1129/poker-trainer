@@ -2,10 +2,11 @@
 // Must be placed inside a `relative` container alongside ActionButtons.
 import { fmt } from '../../engine/constants';
 
-export default function PreActionButtons({ toCall = 0, preAction, onPreAction }) {
+// toCall: what Call would put in now, capped at your stack (callAllIn: that's all of it).
+export default function PreActionButtons({ toCall = 0, callAllIn = false, preAction, onPreAction }) {
   const options = [
     { id: 'fold',      label: 'Fold',    sub: 'give up'                             },
-    { id: 'checkCall', label: toCall > 0 ? `Call ${fmt(toCall)}` : 'Check', sub: toCall > 0 ? 'match raise' : 'stay free' },
+    { id: 'checkCall', label: toCall > 0 ? `Call ${fmt(toCall)}` : 'Check', sub: toCall > 0 ? (callAllIn ? 'all in' : 'match raise') : 'stay free' },
     { id: 'raise',     label: 'Raise',   sub: 'bet more'                            },
   ];
 

@@ -144,7 +144,7 @@ export function spotActionLog(deal) {
     now: {
       street: sit.street,
       potBB: toBB(pot),
-      toCallBB: toBB(toCall),
+      toCallBB: toBB(Math.min(toCall, start.hero - total.hero)),
       heroBehindBB: toBB(start.hero - total.hero),
       oppBehindBB: toBB(start.opp - total.opp),
       text: nowText,
