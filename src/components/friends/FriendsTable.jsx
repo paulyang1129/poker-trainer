@@ -1,8 +1,8 @@
 // Play with friends: host a table, share a code or link, friends take seats.
-// The host's browser runs the game (friendSession.js → engine/friendTable.js);
-// this screen only shows the view it gets and sends button presses. When the
-// host's browser goes away the table moves to a guest's browser, so the session
-// behind this screen can change (onSwitch) from guest to host or back.
+// A server runs the game (engine/friendServer.js, through tableSession.js and
+// platform/friendServerNet.js): this screen only shows the view it gets (your
+// own cards and what's public) and sends button presses. Nobody's browser holds
+// the deck, so a refresh, the host's included, just picks the table up again.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import PlayerCard from './PlayerCard';
 import { cleanLook } from '../../engine/cosmetics';
@@ -16,9 +16,11 @@ import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
 import { ChatButton, ChatPanel, ChatBubble, SeatChatBubbles, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
 import { mergeChat } from '../../engine/tableChat';
-import { HostSession, GuestSession, preActionMove, closeNeedsConfirm } from './friendSession';
+import { preActionMove, closeNeedsConfirm } from './friendSession';
 import { queuedCallStale } from './preActionStale';
-import { pickTransport, cleanTableCode, isTableCode } from '../../platform/friendNet';
+import { TableSession } from './tableSession';
+import { cleanTableCode, isTableCode } from '../../platform/friendNet';
+import { pickServerNet, roundTrips } from '../../platform/friendServerNet';
 import {
   fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
 } from '../../engine/friendTable';
@@ -26,7 +28,6 @@ import { BIG_BLIND, fmt } from '../../engine/constants';
 import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, loadResume, saveResume } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
-import { testOverrides } from '../../engine/testOverrides';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -45,7 +46,7 @@ function playerId() {
   // ?player=NAME fixes the id, so one browser can hold several players (testing).
   const fixed = new URLSearchParams(window.location.search).get('player');
   if (fixed) return `p-${fixed.slice(0, 32)}`;
-  const perTab = pickTransport()?.name === 'local';
+  const perTab = pickServerNet()?.name === 'local';
   const key = 'poker-trainer-friends-id';
   let id = perTab ? loadTabPref(key) : loadPref(key);
   if (!id) {
@@ -100,7 +101,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const [note, setNote] = useState('');
   const [closedMsg, setClosedMsg] = useState('');
   const [copied, setCopied] = useState(false);
-  // The table's chat as this screen has seen it (kept when the table moves to another host).
+  // The table's chat as this screen has seen it.
   const [chat, setChat] = useState([]);
   const sessionRef = useRef(null);
   const lastCodeRef = useRef('');
@@ -127,33 +128,24 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     const s = sessionRef.current;
     if (!s) return;
     const look = cleanLook(playerLook);
-    if (s.me && !(s instanceof HostSession)) s.me = { ...s.me, look };
+    if (s.me) s.me = { ...s.me, look };
     send({ t: 'look', look });
   }, [lookKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onClosed = (msg) => { sessionRef.current = null; setClosedMsg(msg); setPhase('closed'); };
-  // Shared by every session this screen runs: the table can move between
-  // browsers, and the new session reports here like the old one did.
   const onChat = (lines) => { if (sessionRef.current) setChat(c => mergeChat(c, lines)); };
-  const hooks = {
-    onView, onError: showError, onNote: showNote, onClosed, onChat,
-    onSwitch: (s) => { sessionRef.current = s; },
-  };
+  const hooks = { onView, onError: showError, onNote: showNote, onClosed, onChat };
+  const newSession = () => new TableSession({ net: pickServerNet(), me: me(), ...hooks });
 
   const host = async () => {
     setPhase('connecting');
     setChat([]);
-    const s = new HostSession({
-      transport: pickTransport(), me: me(), ...hooks,
-      // e2e tests can make the bots quicker; otherwise they think 0.7–1.5s like the session's default.
-      ...(testOverrides().friendBotDelay != null ? { botDelay: testOverrides().friendBotDelay } : {}),
-      settings: (() => { const startingStack = cleanStartingStack(stackText, BIG_BLIND); return { ...blindsForStack(startingStack), startingStack }; })(),
-    });
+    const s = newSession();
     sessionRef.current = s;
     try {
-      const code = await s.start();
+      // The server seats you at seat 0. (e2e tests' quicker bots: platform/friendServerNet.js, ?net=local only.)
+      const code = await s.open({ startingStack: cleanStartingStack(stackText, BIG_BLIND) });
       lastCodeRef.current = code;
-      s.hostDo({ t: 'sit', seat: 0 });
     } catch (e) {
       sessionRef.current = null;
       setPhase('lobby');
@@ -166,10 +158,10 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     if (!isTableCode(code)) { showError('Table codes are 5 letters and numbers.'); return; }
     setPhase('connecting');
     setChat([]);
-    const s = new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
+    const s = newSession();
     sessionRef.current = s;
     try {
-      await s.start();
+      await s.join(code);
       lastCodeRef.current = code;
     } catch (e) {
       sessionRef.current = null;
@@ -178,11 +170,13 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     }
   };
 
-  // keepGoing: the host leaves and the table carries on with the others.
+  // keepGoing: the host leaves and the table carries on with the others
+  // (the host can come back to it by its code). Otherwise the host's Leave
+  // closes the table, and anyone else's gives up their seat.
   const leave = (keepGoing = false) => {
     const s = sessionRef.current;
-    if (keepGoing === true && s instanceof HostSession) s.handOff();
-    else s?.stop();
+    if (s?.isHost) { if (keepGoing === true) s.detach(); else s.close(); }
+    else s?.leaveSeat();
     sessionRef.current = null;
     setView(null); setMeta(null); setChat([]);
     setPhase('lobby');
@@ -190,30 +184,21 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     if (url.searchParams.has('table')) { url.searchParams.delete('table'); window.history.replaceState(null, '', url); }
   };
 
-  // Close the table cleanly when this screen goes away.
-  useEffect(() => () => sessionRef.current?.stop(), []);
+  // This screen going away (another tab of the app): a guest gives up the seat
+  // as before; the host's table stays open on the server.
+  useEffect(() => () => { const s = sessionRef.current; if (s?.isHost) s.detach(); else s?.leaveSeat(); }, []);
 
-  // A reload puts you back at the table you were at: the table keeps your seat
-  // (sitting out) for you, so this browser tab notes the code and knocks again.
-  // A host's table moves to a friend's browser when the page goes, so a host
-  // comes back as a player there (the hand that was on is called off: its cards
-  // lived only in this browser). A host alone with bots keeps the whole table in
-  // the note and opens it again, the hand being played included.
+  // A reload puts you back at the table you were at, host or not: the table is
+  // on the server, the hand being played included, so this browser tab notes
+  // the code and asks for it again.
   const mySeatNow = phase === 'table' && view && view.mySeat >= 0 ? view.seats[view.mySeat] : null;
   const mePlaying = !!mySeatNow && !mySeatNow.sittingOut && !mySeatNow.away;
-  const withOthers = phase === 'table' && !!view && (!meta?.isHost
-    || view.seats.some((st, i) => !!st && !st.bot && i !== view.mySeat));
   useEffect(() => {
-    const sess = sessionRef.current;
-    if (phase === 'table' && meta?.code) {
-      saveResume(RESUME_KEY, {
-        code: meta.code, withOthers, playing: mePlaying,
-        host: meta.isHost && !withOthers && sess instanceof HostSession ? sess.snapshot() : null,
-      });
-    } else if (phase !== 'connecting') saveResume(RESUME_KEY, null);
-  }, [phase, meta?.code, withOthers, mePlaying, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Losing the connection sits you out; a reload isn't you stepping away, so if
-  // you were playing you're dealt in again as soon as the table has you back.
+    if (phase === 'table' && meta?.code) saveResume(RESUME_KEY, { code: meta.code, playing: mePlaying });
+    else if (phase !== 'connecting') saveResume(RESUME_KEY, null);
+  }, [phase, meta?.code, mePlaying, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A tab that was gone a while gets sat out; a reload isn't you stepping away,
+  // so if you were playing you're dealt in again as soon as the table has you back.
   const backRef = useRef(false);
   useEffect(() => {
     if (!backRef.current || phase !== 'table' || !view || view.mySeat < 0) return;
@@ -229,7 +214,6 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   useEffect(() => {
     const r = resumeNote;
     if (!r || !isTableCode(r.code)) return;
-    if (!r.withOthers && !r.host?.state) { showNote('Your table closed when the page reloaded.'); return undefined; }
     // Started just after mounting: React's development double mount runs this
     // twice in a row, and only the second run may knock.
     let cancelled = false;
@@ -239,18 +223,15 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       setJoinCode(code);
       setPhase('connecting');
       setChat([]);
-      // A host's table can take a few seconds to open in a friend's browser (or,
-      // for your own table, for the old page's hold on the code to lapse).
+      // A dropped connection (a phone waking up) can take a moment to come back.
       const until = Date.now() + REJOIN_MS;
       while (!cancelled) {
-        const s = r.host?.state && !r.withOthers
-          ? new HostSession({
-            transport: pickTransport(), me: me(), ...hooks, settings: r.host.settings, code, restore: r.host,
-            ...(testOverrides().friendBotDelay != null ? { botDelay: testOverrides().friendBotDelay } : {}),
-          })
-          : new GuestSession({ transport: pickTransport(), code, me: me(), ...hooks });
+        const s = newSession();
         sessionRef.current = s;
-        try { await s.start(); lastCodeRef.current = code; return; } catch { if (sessionRef.current === s) sessionRef.current = null; }
+        try { await s.join(code); lastCodeRef.current = code; return; } catch (e) {
+          if (sessionRef.current === s) sessionRef.current = null;
+          if (e?.kind === 'closed') break;
+        }
         if (Date.now() >= until) break;
         await new Promise(ok => setTimeout(ok, 800));
       }
@@ -261,34 +242,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     return () => { cancelled = true; clearTimeout(timer); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A host closing the tab: the table carries on in a friend's browser. Say so
-  // to them now (best effort: the page may be gone before it's sent; then they
-  // notice the host is missing after a short wait). If the page comes back
-  // from the browser's cache, sit back down as a player.
-  useEffect(() => {
-    const onHide = () => { const s = sessionRef.current; if (s instanceof HostSession) s.handOff(); };
-    const onShow = (e) => { const s = sessionRef.current; if (e.persisted && s instanceof HostSession && s.handedOff) s.becomeGuest(); };
-    window.addEventListener('pagehide', onHide);
-    window.addEventListener('pageshow', onShow);
-    return () => { window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow); };
-  }, []);
-
-  // A hand that's being played is called off when the host's tab closes (the
-  // cards live only there): ask first then.
-  const hostHandLive = phase === 'table' && !!meta?.isHost && !!view?.hand && !view.hand.result;
-  useEffect(() => {
-    if (!hostHandLive) return;
-    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [hostHandLive]);
-
-  const send = (m) => {
-    const s = sessionRef.current;
-    if (!s) return;
-    if (s instanceof HostSession) s.hostDo(m);
-    else s.send(m);
-  };
+  const send = (m) => { sessionRef.current?.send(m); };
 
   // dealtIn: the hand's record at your seat is yours (not whoever sat there before you).
   const myHandLive = !!view?.hand?.dealtIn && !view.hand.result && !view.hand.players[view.mySeat].folded;
@@ -368,7 +322,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
 function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook }) {
   const panel = { background: '#121216', border: '1px solid #1e1e26' };
   const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
-  const ready = !!pickTransport();
+  const ready = !!pickServerNet();
   const joinBlock = (
     <section className="rounded-2xl p-4 space-y-3" style={panel}>
       <h2 className="font-bold">{invited ? `You're invited to table ${joinCode}` : 'Join a table'}</h2>
@@ -449,6 +403,19 @@ function StackField({ stackText, setStackText, input }) {
 }
 
 // ── The table ────────────────────────────────────────────────────────────────
+
+// ?rtt=1: how long requests to the table's server take there and back (for checking play speed).
+const showTrips = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('rtt') === '1';
+function TripTimes() {
+  const t = [...roundTrips].slice(-40).sort((a, b) => a - b);
+  if (!t.length) return null;
+  const at = (q) => t[Math.min(t.length - 1, Math.floor(q * t.length))];
+  return (
+    <span data-testid="friends-rtt" className="block text-[10px] leading-4 text-gray-400 whitespace-nowrap">
+      Server {roundTrips.at(-1)}ms · median {at(0.5)}ms · slowest {t.at(-1)}ms · {roundTrips.length} calls
+    </span>
+  );
+}
 
 function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null }) {
   const [raising, setRaising] = useState(false);
@@ -666,6 +633,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
             {view.nextSettings ? ` → ${fmt(view.nextSettings.smallBlind)}/${fmt(view.nextSettings.bigBlind)} next hand` : ''}
           </span>
+          {showTrips && <TripTimes stamp={stamp} />}
         </button>
         {meta.isHost && (
           <button data-testid="friends-host-open" onClick={() => setHostPanel(-1)} className={headerBtn}
@@ -861,11 +829,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           title="Close this table?"
           body={h && !h.result
             ? (othersSeated
-              ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing and this hand is called off with every bet given back.'
+              ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing and your seat waits for you: come back with the code.'
               // No other person seated: there is no "leave" button, so don't offer it.
               : 'A hand is being played. Closing the table ends it and the table is gone.')
             : othersSeated
-              ? 'Everyone at the table goes back to the lobby and the table is gone. If you leave instead, the others keep playing and your chips wait for you.'
+              ? 'Everyone at the table goes back to the lobby and the table is gone. If you leave instead, the others keep playing and your seat and chips wait for you.'
               : 'Everyone at the table goes back to the lobby and the table is gone.'}
           confirmLabel="Close table"
           onConfirm={() => { setConfirmClose(false); leave(); }}
