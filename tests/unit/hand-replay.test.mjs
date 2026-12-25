@@ -96,5 +96,22 @@ const grade = { verdict: 'optimal', evDelta: 0, correctActions: ['call'], isCorr
 
 ok(boardAt(BOARD, 'turn').length === 4 && boardAt(null, 'river').length === 0, 'boardAt');
 
+// ── A raise bigger than your stack: the replay says you faced your stack ─────
+{
+  const r = initHandRecord({
+    handNum: 2, timestamp: 0, playerPosition: 'SB', blinds: { sb: 500, bb: 1000 },
+    startingStacks: { player: 80000, bots: [{ id: 0, name: 'Alex', chips: 1000000, position: 'BB' }] },
+    playerHoleCards: [C('A', 'h'), C('Q', 'h')],
+  });
+  recordAction(r, { actor: 'player', action: 'blind', amount: 500, street: 'preflop' });
+  recordAction(r, { actor: '0', action: 'blind', amount: 1000, street: 'preflop' });
+  recordAction(r, { actor: 'player', action: 'call', amount: 500, street: 'preflop', grade });
+  recordAction(r, { actor: '0', action: 'raise', amount: 299000, street: 'preflop' });
+  recordAction(r, { actor: 'player', action: 'call', amount: 79000, street: 'preflop', grade });
+  const f = buildReplay(r);
+  const d = f.filter(x => x.decision).pop().decision;
+  ok(d.toCall === 79000, `call all in for your last 79,000, not the 299,000 raise (got ${d.toCall})`);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

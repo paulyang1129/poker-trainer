@@ -197,6 +197,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
             onAction={(a) => (a === 'raise' ? setRaising(true) : act(a))}
             disabled={!legal}
             toCall={legal ? legal.toCall : 0}
+            callAllIn={!!legal && legal.toCall > 0 && legal.toCall >= me.chips}
             raiseLocked={legal ? !legal.canRaise : false}
             chipsIn={mine.streetBet}
           />

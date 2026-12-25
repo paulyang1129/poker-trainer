@@ -135,7 +135,8 @@ export function buildReplay(record) {
 
     const seat = seatFor(e.actor);
     const tableBet = Math.max(0, ...seats.filter(s => !s.folded).map(s => s.streetBet));
-    const toCall = Math.max(0, tableBet - seat.streetBet);
+    // What a call cost you then: never more than your stack (a bigger bet was a call all in).
+    const toCall = Math.min(Math.max(0, tableBet - seat.streetBet), Math.max(0, seat.stack));
     const potBefore = pot;
     apply(seat, e);
     const text = actionWords(seat.name, seat.isHero, e.action, e.amount, seat.streetBet);
