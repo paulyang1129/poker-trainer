@@ -45,7 +45,7 @@ export default function SpotTable({ setup, spot, slot, onSlot, money }) {
             {spot.done ? 'Hand over' : STREET_WORD[spot.street]}
           </span>
           <span data-testid="spot-pot" className="rounded-full bg-black/35 px-2.5 py-0.5 font-bold text-white tabular-nums">
-            Pot {money.text(spot.pot)}
+            Pot {money.text(spot.done === 'folded' ? (spot.wonPot ?? spot.pot) : spot.pot)}
           </span>
         </div>
 

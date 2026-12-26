@@ -362,7 +362,7 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
         : `Good call — ${eq}% equity vs ${poReq}% needed to break even.`;
     }
     if (score === 0 && dStr) return `${dStr.charAt(0).toUpperCase() + dStr.slice(1)} gives ${outs} outs (~${eq}%) — ${act === 'bet' ? 'a semi-bluff bet' : act} is correct.`;
-    if (score === 1 && act === 'bet') return `A value bet with ${eq}% equity gets called by worse pairs and draws.`;
+    if (score === 1 && act === 'bet') return `A value bet with ${eq}% equity gets called by worse pairs${river ? '' : ' and draws'}.`;
     if (score === 0) return action === 'fold' ? `No pair or draw (${eq}% equity) — correct fold.`
       : river ? `No pair and nothing to bet for value — check and see the showdown for free.` : `Check to see a free card; no pair or draw.`;
     return `${eq}% equity — ${act} is the optimal line here.`;
@@ -947,7 +947,7 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
 
     const v = {
       raise: isCorrect
-        ? `Betting ${madeHand.desc.replace(/^Pair/, 'a pair')} for value is good: worse pairs and draws call.${drawNote}${wetNote} Checking is fine too.`
+        ? `Betting ${madeHand.desc.replace(/^Pair/, 'a pair')} for value is good: worse pairs${streetsLeft > 0 ? ' and draws' : ''} call.${drawNote}${wetNote} Checking is fine too.`
         : `${oppBet ? 'Raising' : 'Betting'} with one pair (${eqLabel}) on ${bs} is over-aggressive.${drawNote}${pairedNote}${wetNote} Control the pot — one pair rarely survives big pots.`,
       call:  poReqPct != null
         ? (equityPct > poReqPct + 2

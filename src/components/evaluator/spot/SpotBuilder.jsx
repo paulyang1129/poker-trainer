@@ -304,7 +304,7 @@ export default function SpotBuilder({ onOpenOdds }) {
       {/* Whose turn, or how the hand ended */}
       {spot.done && (
         <section data-testid="spot-done" className="rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-gray-200">
-          {spot.done === 'folded' && `Everyone else folded: ${spot.winner === setup.hero ? 'you win' : `${spot.winner} wins`} the ${money.text(spot.pot)} pot.`}
+          {spot.done === 'folded' && `Everyone else folded: ${spot.winner === setup.hero ? 'you win' : `${spot.winner} wins`} the ${money.text(spot.wonPot ?? spot.pot)} pot${spot.uncalled > 0 ? ` and ${spot.winner === setup.hero ? 'your' : 'their'} uncalled ${money.text(spot.uncalled)} comes back` : ''}.`}
           {spot.done === 'allin' && `All in: no more decisions, the rest of the board runs out for a ${money.text(spot.pot)} pot.`}
           {spot.done === 'showdown' && `Showdown for a ${money.text(spot.pot)} pot.`}
           <span className="block text-xs text-gray-400 mt-1">

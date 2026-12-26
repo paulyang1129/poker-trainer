@@ -130,7 +130,9 @@ test('RP-01 · replay steps street by street with advice at each decision', asyn
   // Result: no showdown, board stays at the flop although five cards were saved.
   await text(page, 'replay-jump-result').click();
   await expect(text(page, 'replay-result')).toContainText('Blake wins!');
-  await expect(text(page, 'replay-result')).toContainText('-$3,000');
+  await expect(text(page, 'replay-result')).toContainText('−$3,000');
+  // The pot Blake won, without the flop bet nobody called (the record saved 11,000).
+  await expect(text(page, 'replay-pot')).toHaveText('$7,000');
   await expect(text(page, 'replay-board')).toHaveAttribute('data-cards', '3');
   await expect(text(page, 'replay-next')).toBeDisabled();
 

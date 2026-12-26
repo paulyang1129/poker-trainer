@@ -47,9 +47,11 @@ export function defaultLevelId(bank) {
 }
 
 // Short chip amounts for the level picker: 500, 1K, 2.5K, 100K, 1M, 2M.
+// One decimal below 100 of a unit (49.6M, not a rounded-up 50M; 12.5K, not
+// 13K), none above; 999,999 reads 1M rather than 1000K.
 export function shortChips(n) {
-  const short = (v, unit) => `${+(v).toFixed(v < 10 ? 1 : 0)}${unit}`;
-  if (n >= 1_000_000) return short(n / 1_000_000, 'M');
+  const short = (v, unit) => `${+(v).toFixed(v < 100 ? 1 : 0)}${unit}`;
+  if (n >= 999_950) return short(n / 1_000_000, 'M');
   if (n >= 1_000) return short(n / 1_000, 'K');
   return String(n);
 }

@@ -67,7 +67,10 @@ export function suggestBetSize({ street, pot = 0, tableBet = 0, stack = Infinity
         : 'Two pair is strong but can be outdrawn: bet about ⅔ pot for value and protection.';
     } else if (score === 1) {
       frac = 0.5;
-      why  = 'With one pair, a half-pot bet gets called by worse pairs and draws without risking much when you’re behind.';
+      // No draws are left to call on the river (only worse pairs and bluff-catchers).
+      why  = river
+        ? 'With one pair on the river, a half-pot bet gets called by worse pairs without risking much when you’re behind.'
+        : 'With one pair, a half-pot bet gets called by worse pairs and draws without risking much when you’re behind.';
     } else if (drawEq > 0 && !river) {
       frac = 0.66;
       why  = 'Semi-bluffing a draw at about ⅔ pot gives them a real reason to fold, and you can still hit when they call.';

@@ -45,6 +45,7 @@ export function gradeText(grade, advice, move, spot, money) {
   const best = moveText(advice.best, spot, money);
   const mine = moveText(move, spot, money);
   if (grade.oversized) return say(grade.text, money);
+  if (grade.beyond) return `${mine} risks far more than it needs to: even ${lower(moveText({ act: 'raise', to: grade.beyond.to }, spot, money))}, the biggest size scored here, is about ${money.text(grade.loss)} behind ${lower(best)}.`;
   if (grade.tier === 'best') return `${best} is what a solid player does here.${grade.note ? ` ${say(grade.note, money)}` : ''}`;
   if (grade.tier === 'close') return `${mine} is close to the best move (${lower(best)})${grade.loss != null ? `, about ${money.text(grade.loss)} behind it` : ', since hands just like yours play it'}.`;
   return `${mine} loses${grade.loss != null ? ` about ${money.text(grade.loss)}` : ''} next to ${lower(best)}.`;

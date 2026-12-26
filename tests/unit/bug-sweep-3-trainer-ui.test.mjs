@@ -92,13 +92,15 @@ const c = s => ({ rank: s[0], suit: s[1] });
   ok(postBet > 0 && postBetFlag === 0, `a postflop bet says Bet (${postBet} spots)`);
   ok(postRaiseFlag === postRaise, `a postflop raise says Raise to (${postRaiseFlag}/${postRaise})`);
   const tb = src('components/trainer/TrainerBadges.jsx');
-  const m = tb.match(/export function oppActionText\(oppAction\) \{([\s\S]*?)\n\}/);
+  const m = tb.match(/export function oppActionText\(oppAction, allIn = false\) \{([\s\S]*?)\n\}/);
   const fmt = n => '$' + Math.round(n).toLocaleString('en-US');
-  const text = m && new Function('oppAction', 'fmt', m[1]);
+  const text0 = m && new Function('oppAction', 'fmt', 'allIn', m[1]);
+  const text = text0 && ((o, f, a = false) => text0(o, f, a));
   ok(text && text({ action: 'bet', amount: 9000, raise: true }, fmt) === '↑ Raise to $9,000', 'badge: ↑ Raise to $9,000');
   ok(text && text({ action: 'bet', amount: 4200 }, fmt) === '↑ Bet $4,200', 'badge: ↑ Bet $4,200');
   ok(text && text({ action: 'check', amount: 0 }, fmt) === '✓ Check' && text({ action: 'call' }, fmt) === '✓ Call', 'badge: check and call');
-  ok(/\{oppActionText\(oppAction\)\}/.test(tb), 'OppActionBadge uses oppActionText');
+  ok(/\{oppActionText\(oppAction, allIn\)\}/.test(tb), 'OppActionBadge uses oppActionText');
+  ok(text && text({ action: 'bet', amount: 10000, raise: true }, fmt, true) === '↑ All in $10,000', 'badge: an all-in reads All in');
   const dm = src('components/trainer/DealMeIn.jsx');
   ok(/setOppAction\(\{ \.\.\.oppAct, amount: nextOSB, raise: true \}\)/.test(dm), 'DealMeIn: the big blind raising its option is a raise');
 }

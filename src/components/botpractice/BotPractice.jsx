@@ -348,6 +348,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // what you have, calling is all in for your stack (owedToCall is the full
   // amount; the raiser's uncalled extra goes back to them when the round closes).
   const { toCall, owed: owedToCall, allIn: callAllIn } = callCost(tableBet, playerStreetBet, playerChips);
+  // Who the player waits on while the bots act: one bot left in the hand is named.
+  const liveBotNames = bots.filter(b => !b.folded && b.holeCards?.length && b.chips > 0).map(b => b.name);
   const activeBots    = bots.filter(b => !b.folded);
   const allBotsAllIn  = activeBots.length > 0 && activeBots.every(b => b.chips <= 0);
   // Only auto-run when all bots are at 0 chips AND the betting round is settled
@@ -1892,6 +1894,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     });
     setPlayerChips(newPlayerChips);
     setPlayerStreetBet(newPlayerStreetBet);
+    // The pot on screen counts the call straight away (it waited for the bots before).
+    setPot(newPot);
     setStreetRaiseCount(r.raiseCount);
 
     const actedOver = {
@@ -1976,6 +1980,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
     const updatedBots       = r.bots;
     const effectiveTableBet = r.tableBet;
     const raiseCount        = r.raiseCount;
+    // The pot on screen counts the raise straight away (the bots' answers add theirs as they play).
+    setPot(runningPot);
     runningPot += r.potAdded;
 
     setShowRaiseMenu(false);
@@ -2760,7 +2766,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <div className="relative">
               <p data-testid="turn-status" className="flex justify-between text-xs px-1 pb-1.5" aria-live="polite">
                 <span style={{ color: botActing || handEnding ? '#9ca3af' : '#f5c518', fontWeight: 700 }}>
-                  {botActing || handEnding ? 'Waiting for the bots…' : toCall > 0 ? `Your turn · ${fmt(toCall)} to call${callAllIn ? ' (all in)' : ''}` : 'Your turn · no bet to you'}
+                  {handEnding ? 'Hand over' : botActing ? (liveBotNames.length === 1 ? `Waiting for ${liveBotNames[0]}…` : 'Waiting for the bots…') : toCall > 0 ? `Your turn · ${fmt(toCall)} to call${callAllIn ? ' (all in)' : ''}` : 'Your turn · no bet to you'}
                 </span>
                 <span style={{ color: '#d1d5db', fontVariantNumeric: 'tabular-nums' }}>Pot {fmt(pot)}</span>
               </p>
