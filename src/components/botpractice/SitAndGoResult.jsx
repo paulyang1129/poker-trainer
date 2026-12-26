@@ -54,7 +54,7 @@ export default function SitAndGoResult({ sng, canPlayAgain, onAgain, onDone }) {
           className="font-semibold py-3 px-8 text-sm rounded-xl border text-gray-300"
           style={{ minHeight: 44, borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}
         >
-          Back to the Bots tab
+          Back to Bot Practice
         </button>
       </div>
     </div>

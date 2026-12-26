@@ -722,3 +722,23 @@ summary::-webkit-details-marker { display: none; }
 }
 .seat-shop-btn::before { content: ''; position: absolute; inset: -7px; border-radius: 9999px; }
 .seat-shop-btn:active { transform: scale(0.92); }
+
+/* Cloud save: a button that can't be pressed yet (no email or code typed, or
+   a sign-in on its way) looks it, instead of the same bright yellow. */
+[data-testid="cloud-save"] button:disabled { opacity: 0.45; cursor: default !important; }
+
+/* Narrow phones held upright: the Friends bar's four buttons left too little
+   room for the table code (it ran under the Host button below ~430px wide), so
+   the buttons drop a word ("Invite", "Close"), sit tighter and the code's
+   letters close up, keeping the bar on one row (a second row pushed your seat
+   under the action bar). The Bots header drops its "bots in" count before it
+   gets that tight. */
+@media (max-width: 479px) and (orientation: portrait) {
+  .friends-bar { gap: 6px; }
+  .friends-bar .bar-long, .friends-bar .bar-copy { display: none; }
+  .friends-bar .header-btn { padding-left: 9px; padding-right: 9px; }
+  .friends-bar .bar-code { letter-spacing: 0.12em; }
+}
+@media (max-width: 400px) and (orientation: portrait) {
+  .bots-in-count { display: none; }
+}

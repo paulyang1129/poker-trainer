@@ -79,7 +79,11 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
             style={{ minHeight: 48 }}
           >
             <span className="text-white font-bold text-sm">{label}</span>
-            <span className="text-gray-400 text-[10px] tabular-nums">{fmt(total)}</span>
+            {/* All In stops at what the biggest stack can call: then it isn't
+                all of your chips, so it says it covers everyone. */}
+            <span className="text-gray-400 text-[10px] tabular-nums">
+              {fmt(total)}{label === 'All In' && total < maxTotal ? ' · covers all' : ''}
+            </span>
           </button>
         ))}
       </div>
@@ -128,7 +132,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
         />
         <div className="flex items-center justify-between text-[10px] text-gray-500 -mt-1">
           <span data-testid="raise-min">{fmt(minTotal)}</span>
-          <span>{fmt(effectiveAllIn)} all in</span>
+          <span>{fmt(maxTotal)} all in</span>
         </div>
         <button
           data-testid="raise-confirm"

@@ -1284,7 +1284,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
         actionBadge={
           isOppThinking
             ? <OppThinkingBadge />
-            : oppAction && <OppActionBadge key={`${oppAction.action}-${oppAction.amount ?? 0}`} oppAction={oppAction} />
+            : oppAction && <OppActionBadge key={`${oppAction.action}-${oppAction.amount ?? 0}`} oppAction={oppAction} allIn={oppChips === 0} />
         }
       />
       </div>

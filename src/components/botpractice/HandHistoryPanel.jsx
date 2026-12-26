@@ -296,9 +296,11 @@ function resultWords(record) {
   if (fold && /^You folded and left/i.test(msg)) return `Folded ${onStreet(fold.street)}, then left`;
   if (fold) return `Folded ${onStreet(fold.street)}`;
   if (/all folded/i.test(msg)) return 'Won, everyone folded';
+  // "You win!" first: the bots' pattern below ("Alex wins!", "Alex and Blake win!")
+  // also matches it, and read your own win as "Lost to You".
+  if (/^You win/i.test(msg)) return `Won at showdown${record.result?.handName ? ` · ${record.result.handName}` : ''}`;
   const m = msg.match(/^(.+?) wins?!/);
   if (m) return `Lost to ${m[1]} at showdown`;
-  if (/^You win/i.test(msg)) return `Won at showdown${record.result?.handName ? ` · ${record.result.handName}` : ''}`;
   if (/split/i.test(msg)) return 'Split pot';
   return msg;
 }

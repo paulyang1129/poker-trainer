@@ -65,8 +65,20 @@ export function fmtWait(ms) {
 }
 
 // 100K, 2M, 1.5B: short chip amounts for package labels.
-export function shortAmount(n) {
-  const units = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
-  for (const [v, u] of units) if (n >= v) return `${+(n / v).toFixed(2)}${u}`;
+// Three figures at most ("195K", "1.2M", "12.5K"), never "1000K": a number
+// that rounds up to the next unit moves to it. `up` rounds up instead, for an
+// amount still needed, so "Need 196K" is always enough.
+export function shortAmount(n, { up = false } = {}) {
+  const units = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K'], [1, '']];
+  const round = up ? Math.ceil : Math.round;
+  for (let i = 0; i < units.length; i++) {
+    const [v, u] = units[i];
+    if (n < v && v > 1) continue;
+    const x = n / v;
+    const step = x >= 100 ? 1 : x >= 10 ? 10 : 100;      // keep three figures
+    const r = round(x * step) / step;
+    if (r >= 1000 && i > 0) return `${round((n / units[i - 1][0]) * 100) / 100}${units[i - 1][1]}`;
+    return u ? `${r}${u}` : String(round(n));
+  }
   return String(n);
 }

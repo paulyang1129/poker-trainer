@@ -362,6 +362,37 @@ export function gradeMove(advice, move) {
     opt = advice.options.find(o => o.act === move.act) || advice.options.find(o => (move.act === 'fold' && o.act === 'check'));
   }
   if (!opt) return { tier: 'mistake', title: 'Not the move', text: `The best move is ${lower(advice.best.label)}.` };
+  // After the flop a bet between two scored sizes (⅔ pot, between ½ and ¾) is
+  // scored between them, not as the nearer size: "Bet 4,000 loses 894" was the
+  // ¾-pot bet's score under the player's own size.
+  if (move.act === 'raise' && advice.street !== 'preflop' && Number.isFinite(move.to) && opt.to !== move.to) {
+    const raises = advice.options.filter(o => o.act === 'raise' && Number.isFinite(o.to)).sort((a, b) => a.to - b.to);
+    const lo = [...raises].reverse().find(o => o.to < move.to);
+    const hi = raises.find(o => o.to > move.to);
+    // Far above every scored size (an all-in with deep stacks): it can only be
+    // compared with the biggest size scored, so say that rather than grade it
+    // with that size's number as if it were the player's own.
+    const biggest = raises[raises.length - 1];
+    if (!hi && biggest && biggest.to < move.to && move.to > biggest.to * 1.5) {
+      const mine = move.to >= (advice.maxRaiseTo ?? Infinity) - 1e-9 ? `All in (${fmtBB(move.to)} BB)` : `${/^Bet/.test(biggest.label) ? 'Bet' : 'Raise to'} ${fmtBB(move.to)} BB`;
+      return {
+        tier: 'mistake', title: 'Mistake', beyond: { to: biggest.to, label: biggest.label }, loss: biggest.loss,
+        text: `${mine} risks far more than it needs to: even ${lower(biggest.label)}, the biggest size scored here, is about ${fmtBB(biggest.loss)} BB behind ${lower(advice.best.label)}.`,
+      };
+    }
+    // (A size near the best one counts as the best, as before; near any other,
+    // within a twentieth, as that size.)
+    const nearOne = Math.abs(opt.to - move.to) <= (opt.best ? Math.max(0.5, opt.to * 0.25) : Math.max(0.25, opt.to * 0.05));
+    if (lo && hi && !nearOne) {
+      const t = (move.to - lo.to) / (hi.to - lo.to);
+      const value = lo.value + (hi.value - lo.value) * t;
+      const loss = Math.max(0, advice.best.value - value);
+      const label = `${/^Bet/.test(lo.label) ? 'Bet' : 'Raise to'} ${fmtBB(move.to)} BB`;
+      if (loss <= 1e-9) return { tier: 'best', title: 'Right move', text: `${advice.best.label} is what a solid player does here.` };
+      if (loss <= closeLoss(advice.pot)) return { tier: 'close', title: 'Close call', text: `${label} is close to the best move (${lower(advice.best.label)}), about ${fmtBB(loss)} BB behind it.`, loss };
+      return { tier: 'mistake', title: 'Mistake', text: `${label} loses about ${fmtBB(loss)} BB next to ${lower(advice.best.label)}.`, loss };
+    }
+  }
   if (opt.best) {
     // Before the flop every raise size maps onto the one best raise, so a raise
     // far bigger than it (or an all-in with deep stacks when the best raise
@@ -439,9 +470,10 @@ function storyOf(o, spot) {
   const post = [];
   if (o.line.bets) post.push(o.line.bets > 1 ? `bet or raised ${o.line.bets} times` : 'bet or raised');
   if (o.line.calls) post.push(o.line.calls > 1 ? `called ${o.line.calls} times` : 'called');
-  if (o.line.checks) post.push('checked');
+  if (o.line.checks) post.push(o.line.checks > 1 ? `checked ${o.line.checks} times` : 'checked');
   const range = o.width >= 0.99 ? 'any two cards' : `about the top ${pctText(o.width)} of hands`;
-  return `${pre}${post.length ? ` and since the flop ${post.join(', ')}` : ''}: ${range}`;
+  // "called a raise, and since the flop called and checked" (it read "since the flop called, checked").
+  return `${pre}${post.length ? `, and since the flop ${joinWords(post)}` : ''}: ${range}`;
 }
 
 function potOddsLine(base, equity) {

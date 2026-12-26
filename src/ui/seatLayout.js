@@ -57,6 +57,7 @@ export const CHIP_RADIUS    = 0.72; // chip distance along the ray, as a share o
 export const HERO_HALF_W    = 90;  // half the width of the player's own seat below the table
 export const HERO_GAP       = 6;   // space between the table area and the player's own seat
 export const HERO_TUCK      = -12; // when space is short the player's seat moves up onto the rail (not the felt)
+export const HERO_SIDE_PAD  = 12;  // room kept beside your seat for its shop button
 
 // Seat styles to try, roomiest first. `top` is the style for the seats near the
 // top of the table (within TOPISH_DEG of straight up), `rest` for the others.
@@ -145,7 +146,9 @@ export function seatLayoutFor({ tableW, tableH = TABLE_H, botCount, variant = 't
     const down = (s.cy + s.hh) - tableH / 2;
     // Room below the table only matters where a seat would run into the
     // player's own seat, which is centred under the table.
-    if (heroHalfW > 0 && Math.abs(s.cx) - s.hw < heroHalfW) below = Math.max(below, down);
+    // HERO_SIDE_PAD: the shop button on your avatar sticks out past your seat's
+    // box, and a seat that ended just short of the box still ran into it.
+    if (heroHalfW > 0 && Math.abs(s.cx) - s.hw < heroHalfW + HERO_SIDE_PAD) below = Math.max(below, down);
     else sideBelow = Math.max(sideBelow, down);
     for (let j = 0; j < i; j++) if (boxesOverlap(s, placed[j].seat, seatPad)) overlaps = true;
   });

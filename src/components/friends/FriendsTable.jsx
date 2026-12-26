@@ -136,7 +136,9 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     send({ t: 'look', look });
   }, [lookKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onClosed = (msg) => { sessionRef.current = null; setClosedMsg(msg); setPhase('closed'); };
+  // A closed table can't be joined again, so its code leaves the Join box.
+  const forgetCode = (code) => { if (code) setJoinCode(c => (c === code ? '' : c)); };
+  const onClosed = (msg) => { sessionRef.current = null; forgetCode(lastCodeRef.current); setClosedMsg(msg); setPhase('closed'); };
   const onChat = (lines) => { if (sessionRef.current) setChat(c => mergeChat(c, lines)); };
   const hooks = { onView, onError: showError, onNote: showNote, onClosed, onChat };
   const newSession = () => new TableSession({ net: pickServerNet(), me: me(), ...hooks });
@@ -180,7 +182,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   // anyone else's gives up their seat.
   const leave = (keepGoing = false) => {
     const s = sessionRef.current;
-    if (s?.isHost) { if (keepGoing === true) s.handOff(); else s.close(); }
+    if (s?.isHost) { if (keepGoing === true) s.handOff(); else { s.close(); forgetCode(lastCodeRef.current); } }
     else s?.leaveSeat();
     sessionRef.current = null;
     setView(null); setMeta(null); setChat([]);
@@ -633,9 +635,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       <div className="friends-bar flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
           <span className="flex items-baseline gap-2 min-w-0">
-            <span data-testid="friends-table-code" className="text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>
-            <span className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
-              {copied === 'code' ? 'Copied' : 'Tap to copy'}
+            <span data-testid="friends-table-code" className="bar-code text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>
+            <span className="bar-copy text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
+              {copied === 'code' ? 'Copied' : 'Copy'}
             </span>
           </span>
           <span data-testid="friends-table-stack" className="block text-[10px] leading-4 text-gray-500 whitespace-nowrap truncate">
@@ -654,11 +656,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           style={{ color: unread ? '#fde68a' : '#9ca3af', borderColor: unread ? 'rgba(240,165,0,0.45)' : '#2a2a32', background: 'transparent', minHeight: 40 }} />
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
-          {copied === 'link' ? 'Link copied' : 'Invite link'}
+          {copied === 'link' ? <>Link<span className="bar-long"> copied</span></> : <>Invite<span className="bar-long"> link</span></>}
         </button>
         <button data-testid="friends-leave" onClick={onLeaveClick} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
-          {meta.isHost ? 'Close table' : '↩ Leave'}
+          {meta.isHost ? <>Close<span className="bar-long"> table</span></> : '↩ Leave'}
         </button>
       </div>
       {meta.offline && (

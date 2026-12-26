@@ -224,9 +224,17 @@ export function buildSpot(setup) {
 
   if (done === 'folded') toAct = null;
   const players = positions.map(pos => ({ ...P[pos] }));
+  // Everyone folded to a bet: the part of it nobody called goes back to the
+  // winner, so the pot they win is the rest (a 93 BB shove over a 14 BB pot wins 14).
+  let uncalled = 0;
+  if (done === 'folded') {
+    const w = P[live()[0]];
+    uncalled = r1(Math.max(0, w.streetBet - Math.max(0, ...positions.filter(pos => pos !== w.pos).map(pos => P[pos].streetBet))));
+  }
   return {
     n, positions, players, street, pot, tableBet, toAct, done,
     winner: done === 'folded' ? live()[0] : null,
+    uncalled, wonPot: r1(pot - uncalled),
     options: toAct ? optionsFor(P[toAct], tableBet, lastRaise) : null,
     log, streets, valid, error, ante, sb: sbSize(setup),
     order: street === 'preflop' ? preflopOrder(n) : postflopOrder(n),

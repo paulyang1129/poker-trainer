@@ -15,10 +15,10 @@ import { GradeBadge, GradeAdvice } from './gradeView';
 const PLAY_STEP_MS = 1300;
 const STREET_LABEL = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
 
-// "+$4,000" / "-$3,000" / "$0"
+// "+$4,000" / "−$3,000" / "$0" (a minus sign, as everywhere else on the site)
 function signed(n) {
   if (!n) return fmt(0);
-  return n > 0 ? `+${fmt(n)}` : `-${fmt(-n)}`;
+  return n > 0 ? `+${fmt(n)}` : `−${fmt(-n)}`;
 }
 
 function netColor(n) {

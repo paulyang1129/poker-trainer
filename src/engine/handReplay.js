@@ -119,7 +119,7 @@ export function buildReplay(record) {
       else second = Math.max(second, s.streetBet);
     });
     const back = top ? top.streetBet - second : 0;
-    if (!top || back <= 0 || top.folded) return;
+    if (!top || back <= 0 || top.folded) return 0;
     top.stack += back;
     top.streetBet -= back;
     top.totalIn -= back;
@@ -129,7 +129,10 @@ export function buildReplay(record) {
       kind: 'return', actor: top.id, amount: back,
       text: `Nobody called the last ${fmtChips(back)}, so it goes back to ${top.isHero ? 'you' : top.name}.`,
     });
+    returned += back;
+    return back;
   };
+  let returned = 0;
 
   // Deal: the blinds that open the hand.
   let i = 0;
@@ -188,8 +191,16 @@ export function buildReplay(record) {
   if (showdown && board.length >= 5) dealTo('river');
   // The last street's uncalled bet, when two or more live seats put chips in (a
   // no-op once the board is dealt out). When everyone else folded, the winner's
-  // own bet comes back as part of the pot the record shows, so it's left there.
+  // own bet just comes back with the pot (no step of its own), but the result
+  // shows the pot without it: the record's pot counts it ("Pot $107,000" for a
+  // 14,000 pot won by an uncalled 93,000 shove).
   if (showdown && live.filter(s => s.totalIn > 0).length >= 2) returnUncalled();
+  let foldWinPot = null;
+  if (!showdown && live.length === 1) {
+    const top = live[0];
+    const second = Math.max(0, ...seats.filter(s => s !== top).map(s => s.streetBet));
+    if (top.streetBet > second) foldWinPot = pot - (top.streetBet - second);
+  }
 
   // Result: hands turned face up, the pot paid out, each seat's end stack.
   const flows = Object.fromEntries((record?.players || []).map(p => [String(p.id), p]));
@@ -210,7 +221,7 @@ export function buildReplay(record) {
   });
   if (seats[0].net == null && record?.result?.playerNet != null) seats[0].net = record.result.playerNet;
   frames.push({
-    kind: 'result', actor: null, street, board: boardAt(board, street), pot: record?.result?.pot ?? pot,
+    kind: 'result', actor: null, street, board: boardAt(board, street), pot: foldWinPot ?? (returned > 0 ? pot : (record?.result?.pot ?? pot)),
     seats: snapshot(seats), showdown, shown, left,
     text: record?.result?.message || 'Hand over.',
     handName: record?.result?.handName || null,
