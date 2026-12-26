@@ -561,13 +561,32 @@ export function startHand(state, rng = Math.random) {
 }
 
 // What the player to act may do. null when it isn't their turn.
+/**
+ * What `seat` has to put in to call. Normally the table bet less their street
+ * bet. When everyone else still in is all-in, only what they actually put in
+ * needs matching: a big blind all-in for less leaves the table bet at the full
+ * blind, and anything above their all-in would come straight back. Works on a
+ * hand and seats as the state or a player's view has them.
+ */
+export function friendCallCost(hand, seats, seat) {
+  const p = hand.players[seat];
+  const chips = seats[seat]?.chips ?? 0;
+  let target = hand.tableBet;
+  const others = Object.keys(hand.players).map(Number).filter(s => s !== seat);
+  const liveWithChips = others.some(s => !hand.players[s].folded && (seats[s]?.chips ?? 0) > 0);
+  if (!liveWithChips) {
+    target = Math.min(target, Math.max(0, ...others.map(s => hand.players[s].streetBet || 0)));
+  }
+  return Math.max(0, Math.min(chips, target - p.streetBet));
+}
+
 export function legalActions(state, seat) {
   const h = state.hand;
   // seat < 0: nobody's turn (toAct is -1 during a run-out and between hands).
   if (!h || h.result || seat < 0 || h.toAct !== seat) return null;
   const p = h.players[seat];
   const chips = state.seats[seat].chips;
-  const toCall = Math.min(chips, h.tableBet - p.streetBet);
+  const toCall = friendCallCost(h, state.seats, seat);
   const maxTarget = p.streetBet + chips;
   const minTarget = Math.min(maxTarget, h.tableBet === 0 ? state.settings.bigBlind : h.tableBet + h.minRaise);
   // Raising is possible when you have chips beyond the call and someone else could still respond.
@@ -604,7 +623,7 @@ export function applyAction(state, seat, action, { forced = false } = {}) {
   const h = next.hand;
   const p = h.players[seat];
   const s = next.seats[seat];
-  const toCall = Math.min(s.chips, h.tableBet - p.streetBet);
+  const toCall = friendCallCost(h, next.seats, seat);
   const pay = (amt) => { s.chips -= amt; p.streetBet += amt; p.invested += amt; };
   const record = (label, amount = 0) => {
     p.acted = true;
