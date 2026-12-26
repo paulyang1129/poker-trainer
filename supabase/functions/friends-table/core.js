@@ -712,12 +712,23 @@ function startHand(state, rng = Math.random) {
   next.hand.toAct = bb;
   return advance(next, bb);
 }
+function friendCallCost(hand, seats, seat) {
+  const p = hand.players[seat];
+  const chips = seats[seat]?.chips ?? 0;
+  let target = hand.tableBet;
+  const others = Object.keys(hand.players).map(Number).filter((s) => s !== seat);
+  const liveWithChips = others.some((s) => !hand.players[s].folded && (seats[s]?.chips ?? 0) > 0);
+  if (!liveWithChips) {
+    target = Math.min(target, Math.max(0, ...others.map((s) => hand.players[s].streetBet || 0)));
+  }
+  return Math.max(0, Math.min(chips, target - p.streetBet));
+}
 function legalActions(state, seat) {
   const h = state.hand;
   if (!h || h.result || seat < 0 || h.toAct !== seat) return null;
   const p = h.players[seat];
   const chips = state.seats[seat].chips;
-  const toCall = Math.min(chips, h.tableBet - p.streetBet);
+  const toCall = friendCallCost(h, state.seats, seat);
   const maxTarget = p.streetBet + chips;
   const minTarget = Math.min(maxTarget, h.tableBet === 0 ? state.settings.bigBlind : h.tableBet + h.minRaise);
   const others = Object.keys(h.players).map(Number).filter((s) => s !== seat && !h.players[s].folded && state.seats[s].chips > 0);
@@ -739,7 +750,7 @@ function applyAction(state, seat, action, { forced = false } = {}) {
   const h = next.hand;
   const p = h.players[seat];
   const s = next.seats[seat];
-  const toCall = Math.min(s.chips, h.tableBet - p.streetBet);
+  const toCall = friendCallCost(h, next.seats, seat);
   const pay = (amt) => {
     s.chips -= amt;
     p.streetBet += amt;

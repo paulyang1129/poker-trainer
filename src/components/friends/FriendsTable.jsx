@@ -23,6 +23,7 @@ import { cleanTableCode, isTableCode } from '../../platform/friendNet';
 import { pickServerNet, roundTrips } from '../../platform/friendServerNet';
 import {
   fmtChips, cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK, FRIEND_MAX_SEATS,
+  friendCallCost,
 } from '../../engine/friendTable';
 import { BIG_BLIND, fmt } from '../../engine/constants';
 import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, loadResume, saveResume } from '../../platform/storage';
@@ -521,7 +522,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
 
   // ── Moves picked ahead of your turn ──
   const roundKey = h && !h.result ? `${h.num}-${h.street}` : '';
-  const toCallNow = myPlayer && me ? Math.max(0, Math.min(me.chips, h.tableBet - myPlayer.streetBet)) : 0;
+  const toCallNow = myPlayer && me ? friendCallCost(h, view.seats, view.mySeat) : 0;
   // Calling puts your whole stack in (the bet is as big as your stack or bigger).
   const callAllInNow = toCallNow > 0 && toCallNow >= (me?.chips ?? 0);
   // Not during an all-in run-out: nobody acts until the showdown.
