@@ -35,9 +35,13 @@ async function playBots(page, { bots, hands, foldRate, allInRate = 0, overrides 
   await page.addInitScript(installSampler);
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.locator('button', { hasText: 'Bots' }).click();
+  // The table seats once this tab holds the Bots seat (platform/botsSeat.js), a
+  // moment after Start Playing: wait for it, or the loop below clicks the setup
+  // screen again after it has gone (and a click with no timeout waits forever).
   const start = async () => {
-    await page.locator('button').filter({ hasText: new RegExp(`^${bots}$`) }).click();
-    await page.locator('button', { hasText: 'Start Playing' }).click();
+    await page.locator('button').filter({ hasText: new RegExp(`^${bots}$`) }).click({ timeout: 5_000 });
+    await page.locator('button', { hasText: 'Start Playing' }).click({ timeout: 5_000 });
+    await page.waitForFunction(() => window.__POKER_STATE__?.phase && window.__POKER_STATE__.phase !== 'setup', null, { timeout: 10_000 });
   };
   await start();
 
@@ -47,8 +51,8 @@ async function playBots(page, { bots, hands, foldRate, allInRate = 0, overrides 
   while (played < hands && Date.now() < deadline) {
     const s = await page.evaluate(() => window.__POKER_STATE__);
     if (['gameover', 'busted'].includes(s?.phase)) {
-      if (s.phase === 'busted') await page.getByTestId('buyback-leave').click().catch(() => {});
-      else await page.locator('button', { hasText: /Play Again/ }).first().click().catch(() => {});
+      if (s.phase === 'busted') await page.getByTestId('buyback-leave').click({ timeout: 3_000 }).catch(() => {});
+      else await page.locator('button', { hasText: /Play Again/ }).first().click({ timeout: 3_000 }).catch(() => {});
       if (await page.locator('button', { hasText: 'Start Playing' }).isVisible().catch(() => false)) await start();
       continue;
     }

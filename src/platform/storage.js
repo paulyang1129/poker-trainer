@@ -171,7 +171,12 @@ export function saveBotChips(player, source = 'other') {
 export function addBotChips(delta, source = 'other') {
   const d = Math.trunc(Number(delta));
   const cur = loadBotChips().player;
-  if (!Number.isFinite(d) || d === 0) return cur;
+  if (!Number.isFinite(d) || d === 0) {
+    // Nothing saved yet (a new player sitting down): the bank is written now, as
+    // it always was when a table seated, so it's there for everything that reads it.
+    try { if (localStorage.getItem(BOT_CHIPS_KEY) == null) saveBotChips(cur, source); } catch {}
+    return cur;
+  }
   const next = Math.max(0, cur + d);
   saveBotChips(next, source);
   return next;
