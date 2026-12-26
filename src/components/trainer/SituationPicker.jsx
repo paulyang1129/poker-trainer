@@ -3,7 +3,7 @@
 // and how many spots the choice deals from.
 import {
   SITUATION_GROUPS, STACK_FILTERS, PLAYER_FILTERS, KIND_FILTERS, POSITION_FILTERS,
-  situationsInGroup, resolveFilters, handsIn,
+  situationsInGroup, resolveFilters, handsIn, depthsShown,
 } from '../../engine/situations.js';
 
 function record(stats, group) {
@@ -19,7 +19,6 @@ function record(stats, group) {
 const CHIP_ON  = 'bg-amber-500/15 border-amber-500/60 text-amber-200';
 const CHIP_OFF = 'bg-white/5 border-white/10 text-gray-400 hover:text-white';
 
-const depthOk = (d, stack) => !STACK_FILTERS.find(f => f.id === stack)?.test || STACK_FILTERS.find(f => f.id === stack).test(d.effBB);
 const fmt = n => n.toLocaleString('en-US');
 
 // A row of filter chips. cols: Tailwind grid columns class.
@@ -101,7 +100,7 @@ export default function SituationPicker({
           <span data-testid="situation-count">{fmt(hands)} {hands === 1 ? 'situation' : 'situations'} to deal from, in {fmt(spots.length)} {spots.length === 1 ? 'spot type' : 'spot types'}</span>
         </summary>
       <p data-testid="situation-list" className="mt-1 max-h-48 overflow-y-auto text-[11px] leading-snug text-gray-500">
-        {spots.map(s => `${s.title}${s.multiway && !s.generated ? ` · ${s.players.length} players` : ''} (${[...new Set(s.depths.filter(d => (used.stack === 'any' ? true : depthOk(d, used.stack))).map(d => d.effBB))].sort((x, y) => x - y).join('/')} BB)`).join(' · ')}
+        {spots.map(s => `${s.title}${s.multiway && !s.generated ? ` · ${s.players.length} players` : ''} (${depthsShown(s, used.stack, used.kind).join('/')} BB)`).join(' · ')}
       </p>
       </details>
     </div>

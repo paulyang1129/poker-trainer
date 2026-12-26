@@ -10,12 +10,18 @@
  *     player in the lowest seat that's online goes first; everyone else waits a
  *     little longer, so it still happens if that player's tab is gone.
  *   - Away: a seated person whose tab has been gone a while is reported, and the
- *     server sits them out if it hasn't heard from them either.
+ *     server sits them out if it hasn't heard from them either. So the server
+ *     always hears from a seated player whose tab is open: a heartbeat tick goes
+ *     out whenever nothing else has for HEARTBEAT_MS.
+ *   - Catching up: a push can go missing, so a table that's gone quiet is asked
+ *     for again (with its chat), and so is one whose newest chat line (meta.chatSeq)
+ *     never arrived.
  *
  * Same hooks as the old host-run sessions: onView(view, meta), onError(msg),
  * onClosed(msg), onChat(lines). meta.connected comes from presence here.
  */
 import { playerTopic, AWAY_MS } from '../../engine/friendServer.js';
+import { actTurnKey } from '../../engine/friendTable.js';
 import { NetError } from '../../platform/friendNet.js';
 
 const TICK_SLACK_MS = 60;        // a little after the deadline, so the server sees it as due
@@ -23,6 +29,16 @@ const TICK_STAGGER_MS = 1_200;   // each browser further down the line waits thi
 // A push can go missing (a dropped connection). While a hand is on and nothing
 // has come from the table for this long, ask for it again.
 const QUIET_RESYNC_MS = 12_000;
+// Between hands (nothing due, so maybe nothing for a long while): ask now and then.
+const QUIET_IDLE_RESYNC_MS = 30_000;
+// A seated player's browser says it's still here at least this often (well inside
+// AWAY_MS, allowing for the server keeping "last heard" to the nearest 10s).
+export const HEARTBEAT_MS = 8_000;
+// A chat line the table says exists but hasn't arrived after this long was missed.
+const CHAT_CATCHUP_MS = 1_500;
+
+const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
+const chatNum = (line) => { const m = /^s-(\d+)$/.exec(String(line?.id || '')); return m ? Number(m[1]) : 0; };
 
 export class TableSession {
   constructor({ net, me, onView, onError, onClosed, onChat, onNote }) {
@@ -30,6 +46,9 @@ export class TableSession {
     this.rev = -1;
     this.view = null; this.meta = null;
     this.missing = new Map();    // seat → when presence last lost it
+    this.chatSeq = 0;            // the newest chat line this screen has
+    this.trackedSeat = undefined;
+    this.sentAt = 0;
   }
 
   get isHost() { return !!this.meta?.isHost; }
@@ -60,14 +79,29 @@ export class TableSession {
     // Back from the background (a phone): pushes may have been missed.
     this.onVisible = () => { if (document.visibilityState === 'visible') this.resync(); };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisible);
+    // The connection: say so at once when it drops, and catch up when it's back.
+    this.onOffline = () => this.setOffline(true);
+    this.onOnline = () => this.resync();
+    if (typeof window !== 'undefined') { window.addEventListener('offline', this.onOffline); window.addEventListener('online', this.onOnline); }
+  }
+
+  setOffline(on) {
+    if (this.done || !!this.offline === on) return;
+    this.offline = on;
+    this.emit();
+  }
+
+  gotChat(lines) {
+    for (const l of lines) this.chatSeq = Math.max(this.chatSeq, chatNum(l));
+    this.onChat?.(lines);
   }
 
   // Everything from the server lands here: replies and pushes alike.
   take(m) {
     if (this.done || !m || typeof m !== 'object') return;
     this.note(`in ${m.t}${m.rev != null ? ` r${m.rev}` : ''}${m.view?.hand ? ` h${m.view.hand.num} ${m.view.hand.street} act${m.view.hand.toAct}${m.view.hand.result ? ' result' : ''}` : ''}${m.meta ? ` due${m.meta.dueMs}` : ''}${m.msg ? ` ${m.msg}` : ''}`);
-    if (m.chatLog && Array.isArray(m.chatLog)) this.onChat?.(m.chatLog);
-    if (Array.isArray(m.chat)) this.onChat?.(m.chat);
+    if (m.chatLog && Array.isArray(m.chatLog)) this.gotChat(m.chatLog);
+    if (Array.isArray(m.chat)) this.gotChat(m.chat);
     if (m.t === 'state') {
       // Pushes can overtake each other: an older table than we have is ignored.
       if (typeof m.rev === 'number' && m.rev < this.rev) return;
@@ -75,10 +109,13 @@ export class TableSession {
       this.sameRev = typeof m.rev === 'number' && m.rev === this.rev;
       this.rev = typeof m.rev === 'number' ? m.rev : this.rev;
       this.view = m.view; this.meta = m.meta; this.metaAt = Date.now(); this.heardAt = Date.now();
-      this.pres?.set({ seat: m.view?.mySeat ?? -1 });
+      // Presence only when the seat changed: each update goes to everyone at the table.
+      const seat = m.view?.mySeat ?? -1;
+      if (seat !== this.trackedSeat) { this.trackedSeat = seat; this.pres?.set({ seat }); }
       this.emit();
       this.scheduleTick();
-    } else if (m.t === 'chat' && m.line) this.onChat?.([m.line]);
+      this.checkChat();
+    } else if (m.t === 'chat' && m.line) this.gotChat([m.line]);
     else if (m.t === 'error') { if (m.state) this.take(m.state); this.onError?.(m.msg); }
     else if (m.t === 'closed') { this.finish(); this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
   }
@@ -102,11 +139,11 @@ export class TableSession {
     this.connectedKey = key;
     const gone = Date.now() - (this.metaAt || Date.now());
     const left = (ms) => (ms > 0 ? Math.max(1, ms - gone) : ms);
-    // A move sent and not yet answered: your buttons go grey straight away, so a
-    // second tap can't go in on the old turn.
-    const view = this.moving ? { ...this.view, legal: null } : this.view;
-    this.onView(view, {
-      ...this.meta, connected,
+    // A move sent and not yet answered: meta.moving greys your buttons straight
+    // away, so a second tap can't go in on the old turn (legal stays, so the
+    // pre-action row doesn't flash up meanwhile).
+    this.onView(this.view, {
+      ...this.meta, connected, moving: !!this.moving, offline: !!this.offline,
       turnMsLeft: left(this.meta?.turnMsLeft), nextHandMsLeft: left(this.meta?.nextHandMsLeft),
     });
   }
@@ -146,10 +183,34 @@ export class TableSession {
     if (report.length) { report.forEach(i => this.missing.set(i, now)); this.request({ op: 'away', m: { seats: report } }, true); }
   }
 
+  // Every 4s: a seated player's heartbeat, and asking again when the table has
+  // gone quiet (a missed push), during a hand or between them.
   checkQuiet() {
-    const h = this.view?.hand;
-    if (this.done || !h || h.result) return;
-    if (Date.now() - (this.heardAt || 0) >= QUIET_RESYNC_MS) { this.heardAt = Date.now(); this.request({ op: 'tick' }, true); }
+    if (this.done || !this.view) return;
+    const now = Date.now();
+    const h = this.view.hand;
+    const quietFor = (h && !h.result) ? QUIET_RESYNC_MS : QUIET_IDLE_RESYNC_MS;
+    if (now - (this.heardAt || 0) >= quietFor) {
+      this.heardAt = now;
+      // A hello also brings back chat lines that were missed (a tab in the background just ticks).
+      if (visible()) this.resync(); else this.request({ op: 'tick' }, true);
+    } else if (this.view.mySeat >= 0 && now - this.sentAt >= HEARTBEAT_MS) {
+      // Hidden or not: a player whose tab is in the background is still at the
+      // table (pushes keep heardAt fresh there, so the branch above doesn't
+      // fire), and a host the server stops hearing from is handed over.
+      this.request({ op: 'tick' }, true);
+    }
+  }
+
+  // The table has a newer chat line than this screen: its push may just be on
+  // its way, so wait a moment, then ask for the table (and its chat) again.
+  checkChat() {
+    const want = Number(this.meta?.chatSeq) || 0;
+    if (want <= this.chatSeq || this.chatTimer) return;
+    this.chatTimer = setTimeout(() => {
+      this.chatTimer = null;
+      if (!this.done && (Number(this.meta?.chatSeq) || 0) > this.chatSeq) this.resync();
+    }, CHAT_CATCHUP_MS);
   }
 
   resync() { if (!this.done && this.code) this.request({ op: 'hello', ...this.me }, true); }
@@ -167,20 +228,26 @@ export class TableSession {
     if (this.done) return;
     this.note(`out ${req.op}${req.m?.t ? ` ${req.m.t}` : ''}${req.m?.action?.type ? ` ${req.m.action.type}` : ''} (had r${this.rev})`);
     this.inFlight = (this.inFlight || 0) + 1;
+    this.sentAt = Date.now();
     try {
       const reply = await this.net.call({ ...req, code: this.code, playerId: this.me.playerId });
+      this.setOffline(false);
       this.take(reply);
     } catch (e) {
+      // No answer at all (not a refusal): the screen says it's reconnecting.
+      if (e?.kind === 'offline') this.setOffline(true);
       if (!quiet) this.onError?.(e?.message || 'Could not reach the table service.');
     } finally { this.inFlight -= 1; }
   }
 
-  // A move or a host button (the server checks which you may do).
+  // A move or a host button (the server checks which you may do). A move says
+  // which turn it was picked on, so the server refuses it if that turn is over.
   async send(m) {
     if (m?.t !== 'act') return this.request({ op: 'do', m });
     if (this.moving) return;
     this.moving = true; this.emit();
-    try { await this.request({ op: 'do', m }); } finally { this.moving = false; this.emit(); }
+    const turn = actTurnKey(this.view?.hand);
+    try { await this.request({ op: 'do', m: turn ? { ...m, turn } : m }); } finally { this.moving = false; this.emit(); }
   }
   hostDo(m) { return this.send(m); }
   deal() { return this.send({ t: 'deal' }); }
@@ -189,13 +256,17 @@ export class TableSession {
   finish() {
     if (this.done) return;
     this.done = true;
-    clearTimeout(this.tickTimer); clearInterval(this.awayTimer);
+    clearTimeout(this.tickTimer); clearInterval(this.awayTimer); clearTimeout(this.chatTimer);
     this.unlisten?.(); this.pres?.close();
     if (typeof document !== 'undefined' && this.onVisible) document.removeEventListener('visibilitychange', this.onVisible);
+    if (typeof window !== 'undefined' && this.onOffline) { window.removeEventListener('offline', this.onOffline); window.removeEventListener('online', this.onOnline); }
   }
 
   // Off this screen, seat kept (the table carries on without you watching).
   detach() { this.finish(); }
+  // The host leaves and the table carries on: the next person there becomes host
+  // (the server picks them); the old host keeps the seat as a player.
+  handOff() { const r = this.request({ op: 'do', m: { t: 'handoff' } }, true); this.finish(); return r; }
   // Give up the seat (chips are kept for you if you sit down again).
   leaveSeat() { const r = this.request({ op: 'do', m: { t: 'leave' } }, true); this.finish(); return r; }
   // The host ends the table for everyone.

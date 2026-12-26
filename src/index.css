@@ -424,11 +424,27 @@ body {
 /* ...and once no slot is waiting for a card, so the results and pot odds show. */
 .card-picker.picker-rest { position: static; }
 
-/* The hand builder's picker: its wrapper (with a Close tab) is what sticks. */
-.spot-picker { bottom: 0; }
-.spot-picker .card-picker { position: static; }
+/* The hand builder's picker: its wrapper (with a Close tab) is what sticks.
+   In one column it sits at the end of the action panel, and a sticky box can't
+   leave its panel: with the panel below the table only the Close tab showed
+   above the tab bar. So in one column it's pinned to the bottom of the screen,
+   and the builder gets room below so nothing ends up hidden under it. */
+.spot-picker { position: fixed; left: 0; right: 0; bottom: 0; }
+.spot-picker > * { max-width: 42rem; margin-left: auto !important; margin-right: auto !important; }
+.spot-picker .card-picker { position: static; margin-left: auto; margin-right: auto; }
+.spot-builder-picking { padding-bottom: 300px; }
 @media (max-width: 639px) {
   .spot-picker { bottom: calc(56px + env(safe-area-inset-bottom)); }
+}
+/* Phones held sideways: too short for a pinned picker; it scrolls with the page. */
+@media (max-height: 500px) {
+  .spot-picker { position: static; }
+  .spot-builder-picking { padding-bottom: 0; }
+}
+@media (min-width: 1024px) and (min-height: 600px) {
+  .spot-picker { position: sticky; left: auto; right: auto; }
+  .spot-picker > * { max-width: none; }
+  .spot-builder-picking { padding-bottom: 0; }
 }
 
 /* Respect the phone's Reduce Motion setting: animations and transitions

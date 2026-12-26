@@ -180,7 +180,7 @@ test('FP-04 · standing up during the play-out goes to setup and stays there', a
   expect(history[0].result.won).toBe(false);
   // (written this way round so a fold that cost nothing compares 0 with 0, not -0)
   expect(history[0].result.playerNet).toBe(before.playerChips - before.handStartChips);
-  await expect(page.locator('[data-testid="session-summary"]')).toContainText('1hands');
+  await expect(page.locator('[data-testid="session-summary"]')).toContainText('1hand');
 });
 
 test('FP-05 · many folded hands keep every chip', async ({ page }) => {

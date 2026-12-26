@@ -73,7 +73,7 @@ export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
   const [text, setText] = useState('');
   const [popups, setPopups] = useState(chatPopupsOn);
   const listRef = useRef(null);
-  const last = lines.at(-1)?.id;
+  const last = lines[lines.length - 1]?.id;
   useEffect(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, [last]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };

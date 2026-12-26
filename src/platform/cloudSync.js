@@ -27,6 +27,7 @@ import {
 } from '../engine/cloudSave.js';
 import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta, clearBotsResume, BOT_CHIPS_KEY } from './storage.js';
 import { testOverrides } from '../engine/testOverrides.js';
+import { bumpBankEpoch } from './botsSeat.js';
 
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -84,7 +85,7 @@ export function cloudState() { return state; }
 export function onCloudState(cb) { listeners.add(cb); cb(state); return () => listeners.delete(cb); }
 
 let user = null;            // the signed-in Supabase user (not anonymous)
-let pending = null;         // { local, cloudRow } while the player picks
+let pending = null;         // { cloudRow, metaRev } while the player picks (metaRev: this browser's revision when asked)
 let pushTimer = null;
 let pushing = null;
 let started = false;
@@ -112,7 +113,9 @@ function applyCloud(row) {
   // device's bank. With another bank in its place it would come back splitting
   // the new bank into the old table's stack and reserve: forget it, so the Bots
   // screen starts at setup with the cloud bank.
-  if ((readSyncedItems()[BOT_CHIPS_KEY] ?? null) !== (snap.items[BOT_CHIPS_KEY] ?? null)) clearBotsResume();
+  // A table open in another tab of this browser hears it too (botsSeat
+  // BANK_EPOCH_KEY) and closes without writing its stack into the new bank.
+  if ((readSyncedItems()[BOT_CHIPS_KEY] ?? null) !== (snap.items[BOT_CHIPS_KEY] ?? null)) { clearBotsResume(); bumpBankEpoch(); }
   writeSyncedItems(snap.items);
   saveCloudMeta({ userId: user.id, rev: row.rev, dirty: false });
   setState({ status: 'synced', savedAt: Date.parse(row.updated_at) || Date.now(), choice: null });
@@ -144,7 +147,7 @@ async function writeSave(c, base) {
 async function noteConflict(c) {
   const row = await fetchRow(c);
   if (!row) { await push({ now: true }); return; }
-  pending = { cloudRow: row };
+  pending = { cloudRow: row, metaRev: loadCloudMeta()?.rev ?? null };
   setState({ status: 'newer', choice: { local: summarize(localSnapshot()), cloud: summarize(row.data) } });
 }
 
@@ -159,22 +162,74 @@ export function push({ now = false } = {}) {
     return Promise.resolve();
   }
   if (pushing) return pushing.then(() => (loadCloudMeta()?.dirty ? push({ now: true }) : undefined));
-  pushing = (async () => {
+  pushing = withPushLock(async () => {
     const c = await getClient();
+    // Under the lock another tab may have signed out or linked another account.
+    const m = loadCloudMeta();
+    if (!user || !m || m.userId !== user.id) return;
     setState({ status: 'saving' });
     changedDuringPush = false;
     try {
-      const m = loadCloudMeta();
-      const res = await writeSave(c, m.rev);
-      if (res.conflict) { await noteConflict(c); return; }
+      let res = await writeSave(c, m.rev);
+      if (res.conflict) {
+        const next = await ownConflict(c);
+        if (next == null) return; // another device's save: the player was asked
+        if (next.same) {
+          saveCloudMeta({ userId: user.id, rev: next.same.rev, dirty: changedDuringPush });
+          setState({ status: 'synced', savedAt: Date.parse(next.same.updated_at) || Date.now(), error: '' });
+          return;
+        }
+        res = await writeSave(c, next.base);
+        if (res.conflict) {
+          // Moved on again in between: look again on the next send.
+          if (await ownConflict(c)) { saveCloudMeta({ ...loadCloudMeta(), dirty: true }); push(); }
+          return;
+        }
+      }
       // A change made while this send was on its way stays marked for the next one.
       saveCloudMeta({ userId: user.id, rev: res.rev, dirty: changedDuringPush });
       setState({ status: 'synced', savedAt: Date.parse(res.at) || Date.now(), error: '' });
     } catch (e) {
       setState({ status: 'offline', error: e?.message || 'Could not reach the cloud' });
     }
-  })().finally(() => { pushing = null; });
+  }).finally(() => { pushing = null; });
   return pushing;
+}
+
+// Tabs of one browser share the save and its revision (localStorage), but each
+// sends on its own: one tab at a time, so the second builds on the first's
+// revision instead of being refused (Web Locks; without them both still send).
+function withPushLock(fn) {
+  let started = false;
+  const run = () => { started = true; return fn(); };
+  try {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+    if (locks && typeof locks.request === 'function') {
+      return locks.request('poker-trainer-cloud-push', run).catch((e) => (started ? undefined : run()));
+    }
+  } catch {}
+  return run();
+}
+
+// A send was refused: the cloud row isn't at the revision it built on. When the
+// row is this device's own (another tab of this browser sent it: the shared
+// revision has caught up with the row's, or it already holds exactly this save) there's
+// nothing to ask: { same: row } when it holds this save, { base } to send on
+// top of it (0: the row is gone). null: another device saved newer progress,
+// and the player is asked.
+async function ownConflict(c) {
+  const row = await fetchRow(c);
+  if (!row) return { base: 0 };
+  const local = localSnapshot();
+  if (sameSnapshot(local, row.data) || sameSnapshot(fitSnapshot(local), row.data)) return { same: row };
+  const meta = loadCloudMeta();
+  // Only the same revision is this browser's own. A row behind it was made again
+  // since (deleted or reset, then saved anew by another device from rev 1): the
+  // player is asked, never written over.
+  if (meta && meta.userId === user.id && meta.rev === row.rev) return { base: row.rev };
+  pending = { cloudRow: row, metaRev: loadCloudMeta()?.rev ?? null };
+  setState({ status: 'newer', choice: { local: summarize(local), cloud: summarize(row.data) } });
+  return null;
 }
 
 function onLocalChange() {
@@ -201,7 +256,7 @@ async function link() {
     if (!row) { await push({ now: true }); return false; }
     if (row.rev > meta.rev) {
       if (!meta.dirty) return applyCloud(row);
-      pending = { cloudRow: row };
+      pending = { cloudRow: row, metaRev: loadCloudMeta()?.rev ?? null };
       setState({ status: 'newer', choice: { local: summarize(localSnapshot()), cloud: summarize(row.data) } });
       return false;
     }
@@ -218,7 +273,7 @@ async function link() {
     return false;
   }
   if (decision === 'ask') {
-    pending = { cloudRow: row };
+    pending = { cloudRow: row, metaRev: loadCloudMeta()?.rev ?? null };
     setState({ status: 'choose', choice: { local: summarize(local), cloud: summarize(row.data) } });
     return false;
   }
@@ -235,8 +290,19 @@ async function link() {
 //   over: the player is shown that newer save instead.
 export async function resolveChoice(which) {
   if (!pending || !user) return;
+  const { cloudRow, metaRev } = pending;
+  // Another tab of this browser answered the same question already (it kept
+  // this device's save over that row, or took the row): this browser's revision
+  // has moved since the question came up, to that row's or past it, with
+  // nothing left to send. This question is stale, and acting on it would apply
+  // the old cloud save over that answer (or write over the one it kept).
+  const m = loadCloudMeta();
+  if (m && m.userId === user.id && !m.dirty && m.rev !== metaRev && m.rev >= cloudRow.rev) {
+    pending = null;
+    setState({ status: 'synced', choice: null, error: '' });
+    return;
+  }
   const c = await getClient();
-  const { cloudRow } = pending;
   const asked = { status: state.status, choice: state.choice };
   pending = null;
   if (which === 'cloud') {
@@ -251,7 +317,7 @@ export async function resolveChoice(which) {
     setState({ status: 'synced', savedAt: Date.parse(res.at) || Date.now(), error: '' });
   } catch (e) {
     // Couldn't reach the cloud: the question comes back, so the player can try again.
-    pending = { cloudRow };
+    pending = { cloudRow, metaRev };
     const error = e?.message || 'Could not reach the cloud';
     setState({ status: asked.status, choice: asked.choice && { ...asked.choice, error }, error });
   }
@@ -279,7 +345,7 @@ async function checkForNewer() {
     const row = await fetchRow(c);
     if (!row) return;
     if (row.rev > meta.rev) {
-      pending = { cloudRow: row };
+      pending = { cloudRow: row, metaRev: loadCloudMeta()?.rev ?? null };
       setState({ status: 'newer', choice: { local: summarize(localSnapshot()), cloud: summarize(row.data) } });
     } else if (meta.dirty) {
       push({ now: true });

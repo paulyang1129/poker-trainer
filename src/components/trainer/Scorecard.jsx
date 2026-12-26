@@ -122,7 +122,8 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           <p className={`text-xl font-extrabold ${oc.color}`}>{oc.text}</p>
           {chipDelta !== 0 && (
             <p className={`text-sm font-bold mt-1 ${chipDelta > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-              {chipDelta > 0 ? '+' : '-'}{fmt(Math.abs(chipDelta))} chips
+              {/* fmt gives the $ and the minus sign: "+$1,000", "−$1,000". */}
+              {chipDelta > 0 ? '+' : ''}{fmt(chipDelta)}
             </p>
           )}
         </div>

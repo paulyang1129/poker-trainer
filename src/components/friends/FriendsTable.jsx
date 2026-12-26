@@ -44,10 +44,13 @@ const REJOIN_MS = 10_000;
 // Who you are at a table, kept so a reload puts you back in your seat. With
 // ?net=local every tab is its own player, so the id lives in the tab instead.
 function playerId() {
-  // ?player=NAME fixes the id, so one browser can hold several players (testing).
-  const fixed = new URLSearchParams(window.location.search).get('player');
-  if (fixed) return `p-${fixed.slice(0, 32)}`;
   const perTab = pickServerNet()?.name === 'local';
+  // ?player=NAME fixes the id, so one browser can hold several players (testing).
+  // Only with ?net=local or in development: the id is what proves who you are to
+  // the real server, so a link that set it would let its sender play as you.
+  const fixed = (perTab || import.meta.env?.DEV) ? new URLSearchParams(window.location.search).get('player') : null;
+  const fixedName = fixed ? fixed.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) : '';
+  if (fixedName) return `p-${fixedName}`;
   const key = 'poker-trainer-friends-id';
   let id = perTab ? loadTabPref(key) : loadPref(key);
   if (!id) {
@@ -171,12 +174,13 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     }
   };
 
-  // keepGoing: the host leaves and the table carries on with the others
-  // (the host can come back to it by its code). Otherwise the host's Leave
-  // closes the table, and anyone else's gives up their seat.
+  // keepGoing: the host leaves and the table carries on with the others: the
+  // next person there becomes the host (the old host can come back to the seat
+  // by the code, as a player). Otherwise the host's Leave closes the table, and
+  // anyone else's gives up their seat.
   const leave = (keepGoing = false) => {
     const s = sessionRef.current;
-    if (s?.isHost) { if (keepGoing === true) s.detach(); else s.close(); }
+    if (s?.isHost) { if (keepGoing === true) s.handOff(); else s.close(); }
     else s?.leaveSeat();
     sessionRef.current = null;
     setView(null); setMeta(null); setChat([]);
@@ -226,11 +230,13 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       setChat([]);
       // A dropped connection (a phone waking up) can take a moment to come back.
       const until = Date.now() + REJOIN_MS;
+      let failed = null;
       while (!cancelled) {
         const s = newSession();
         sessionRef.current = s;
         try { await s.join(code); lastCodeRef.current = code; return; } catch (e) {
           if (sessionRef.current === s) sessionRef.current = null;
+          failed = e;
           if (e?.kind === 'closed') break;
         }
         if (Date.now() >= until) break;
@@ -238,7 +244,9 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       }
       if (cancelled) return;
       setPhase('lobby');
-      showError('That table has closed.');
+      // The table's own word when it said no (closed, or you were removed);
+      // otherwise it couldn't be reached, and the code stays in the box to try again.
+      showError(failed?.kind === 'closed' ? (failed.message || 'That table has closed.') : 'Could not reach the table. Try again.');
     }, 0);
     return () => { cancelled = true; clearTimeout(timer); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -413,7 +421,7 @@ function TripTimes() {
   const at = (q) => t[Math.min(t.length - 1, Math.floor(q * t.length))];
   return (
     <span data-testid="friends-rtt" className="block text-[10px] leading-4 text-gray-400 whitespace-nowrap">
-      Server {roundTrips.at(-1)}ms · median {at(0.5)}ms · slowest {t.at(-1)}ms · {roundTrips.length} calls
+      Server {roundTrips[roundTrips.length - 1]}ms · median {at(0.5)}ms · slowest {t[t.length - 1]}ms · {roundTrips.length} calls
     </span>
   );
 }
@@ -466,7 +474,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // ── Chat ──
   const [chatOpen, setChatOpen] = useState(false);
   const [seenId, setSeenId] = useState(null);   // the last line you've had on screen with the panel open
-  const lastLine = chat.at(-1);
+  const lastLine = chat[chat.length - 1];
   useEffect(() => { if (chatOpen && lastLine) setSeenId(lastLine.id); }, [chatOpen, lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const unread = chatOpen ? 0 : unreadCount(chat, seenId, view.mySeat);
   // A new message pops up in a bubble from the sender's avatar at the table
@@ -653,10 +661,10 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {meta.isHost ? 'Close table' : '↩ Leave'}
         </button>
       </div>
-      {meta.isHost && meta.offline && (
+      {meta.offline && (
         <p data-testid="friends-offline" role="status" className="text-xs font-semibold px-3 py-2 rounded-lg"
           style={{ background: '#3b2a0d', border: '1px solid #7a5a12', color: '#fde68a' }}>
-          Reconnecting… Friends can't join or see your moves until you're back online.
+          Reconnecting… Your moves can't reach the table until you're back online.
         </p>
       )}
       {/* The street, with the sit-out and pause links beside it (here and not
@@ -711,13 +719,13 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             )}
             <ActionButtons
               onAction={(a) => (a === 'raise' ? setRaising(true) : send({ t: 'act', action: { type: a } }))}
-              disabled={!legal}
+              disabled={!legal || !!meta.moving}
               toCall={legal ? legal.toCall : toCallNow}
               callAllIn={legal ? legal.toCall > 0 && legal.toCall >= (me?.chips ?? 0) : callAllInNow}
               raiseLocked={legal ? !legal.canRaise : false}
               chipsIn={myPlayer?.streetBet ?? 0}
             />
-            {!legal && (
+            {!legal && !meta.moving && (
               <PreActionButtons
                 toCall={toCallNow}
                 callAllIn={callAllInNow}
@@ -830,11 +838,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           title="Close this table?"
           body={h && !h.result
             ? (othersSeated
-              ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing and your seat waits for you: come back with the code.'
+              ? 'A hand is being played. Closing the table ends it and sends everyone back to the lobby. If you leave instead, the others keep playing, the next player becomes the host, and your seat waits for you: come back with the code.'
               // No other person seated: there is no "leave" button, so don't offer it.
               : 'A hand is being played. Closing the table ends it and the table is gone.')
             : othersSeated
-              ? 'Everyone at the table goes back to the lobby and the table is gone. If you leave instead, the others keep playing and your seat and chips wait for you.'
+              ? 'Everyone at the table goes back to the lobby and the table is gone. If you leave instead, the others keep playing, the next player becomes the host, and your seat and chips wait for you.'
               : 'Everyone at the table goes back to the lobby and the table is gone.'}
           confirmLabel="Close table"
           onConfirm={() => { setConfirmClose(false); leave(); }}

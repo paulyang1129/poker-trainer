@@ -7,7 +7,9 @@
 // on one line and your decision, so your cards stay in view. The pill beside the
 // stack badge (SpotHistoryToggle), or a tap on the short version, shows every
 // street. Tall screens, and a computer's column beside the table, always show every
-// street. `alwaysOpen` (the review) shows it whole.
+// street. `alwaysOpen` (the review) shows it whole. `decided`: you've acted, so
+// the last line ("Your decision: … to call") says what you faced then ("At your
+// decision: …"), not what's on the table now.
 
 import { useRef } from 'react';
 
@@ -23,6 +25,9 @@ function MiniCard({ card }) {
   );
 }
 
+// The decision line once you've acted: what you faced at it, in the past.
+export const nowAfterDecision = text => String(text ?? '').replace(/^Your decision:/, 'At your decision:');
+
 // The pill that switches between the short version and every street on phones (hidden elsewhere).
 export function SpotHistoryToggle({ log, open, onToggle }) {
   if (!log?.midHand) return null;
@@ -34,7 +39,7 @@ export function SpotHistoryToggle({ log, open, onToggle }) {
   );
 }
 
-export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = false, className = '' }) {
+export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = false, decided = false, className = '' }) {
   // Hooks before any early return: React needs the same hooks on every render,
   // and the log can come and go (a spot with no set-up action has none).
   const rootRef = useRef(null);
@@ -78,7 +83,7 @@ export default function SpotHistory({ log, open = false, onToggle, alwaysOpen = 
             </div>
           </div>
         ))}
-        <p data-testid="spot-history-now" className="text-[11px] text-amber-300 font-medium pl-14">{log.now.text}</p>
+        <p data-testid="spot-history-now" className="text-[11px] text-amber-300 font-medium pl-14">{decided ? nowAfterDecision(log.now.text) : log.now.text}</p>
       </div>
     </div>
   );

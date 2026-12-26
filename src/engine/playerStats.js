@@ -92,9 +92,13 @@ export function addHand(stats, mode, summary, graded = null) {
   const s = next.modes[mode];
   s.hands += 1;
   if (summary.won) s.handsWon += 1;
-  s.net += summary.net || 0;
+  // A Sit & Go hand is won or lost in tournament chips, not bank chips: it
+  // counts in big blinds (netBB) but not in the chip totals or the biggest win.
+  if (!summary.tournament) {
+    s.net += summary.net || 0;
+    if ((summary.net || 0) > s.biggestWin) s.biggestWin = summary.net;
+  }
   s.netBB = Math.round((s.netBB + (summary.netBB || 0)) * 100) / 100;
-  if ((summary.net || 0) > s.biggestWin) s.biggestWin = summary.net;
   if (summary.preflopChoice) {
     s.preflopChoices += 1;
     if (summary.vpip) s.vpip += 1;
@@ -166,7 +170,7 @@ export function botsHandSummary(record) {
   const inAtEnd = me ? me.foldedOn == null : !(record.actions || []).some(a => a.actor === 'player' && a.action === 'fold');
   const showdown = inAtEnd && others.some(p => p.foldedOn == null);
   const net = record.result.playerNet ?? me?.net ?? 0;
-  return summarizeHand({
+  const summary = summarizeHand({
     history: recordToHistory(record.actions || []),
     me: 'player',
     net,
@@ -176,6 +180,8 @@ export function botsHandSummary(record) {
     // result.won: true = won, null = split pot, false = lost
     wonShowdown: showdown && record.result.won !== false,
   });
+  // Played at a Sit & Go (BotPractice marks the record): tournament chips.
+  return record.mode === 'sng' ? { ...summary, tournament: true } : summary;
 }
 
 // How far the board got in a Bots hand: the record keeps all five cards, so go

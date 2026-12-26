@@ -39,12 +39,17 @@ export function suggestBetSize({ street, pot = 0, tableBet = 0, stack = Infinity
         : 'Out of position, re-raise a bit bigger (about 3.5×) so they can’t call cheaply and outplay you after the flop.';
     }
   } else if (tableBet > 0) {
-    const mult = isWet ? 3 : 2.5;
+    // Draws matter only while cards are to come: on the river there's nothing
+    // left to chase, so the raise is sized for value alone.
+    const drawsLive = isWet && street !== 'river';
+    const mult = drawsLive ? 3 : 2.5;
     to    = tableBet * mult;
     label = `${mult}× their bet`;
-    why   = isWet
+    why   = drawsLive
       ? 'On a board with draws, raise to about 3× their bet so chasing a flush or straight costs too much.'
-      : 'On a dry board, about 2.5× their bet gets value from worse hands without scaring them all away.';
+      : street === 'river'
+        ? 'On the river, about 2.5× their bet gets value from the worse hands that called.'
+        : 'On a dry board, about 2.5× their bet gets value from worse hands without scaring them all away.';
   } else {
     const river = street === 'river';
     let frac;
@@ -57,7 +62,9 @@ export function suggestBetSize({ street, pot = 0, tableBet = 0, stack = Infinity
           : 'With a strong hand on a dry board, a solid bet builds the pot while worse hands still call.';
     } else if (score === 2) {
       frac = 0.66;
-      why  = 'Two pair is strong but can be outdrawn: bet about ⅔ pot for value and protection.';
+      why  = river
+        ? 'Two pair on the river: about ⅔ pot gets value from worse hands.'
+        : 'Two pair is strong but can be outdrawn: bet about ⅔ pot for value and protection.';
     } else if (score === 1) {
       frac = 0.5;
       why  = 'With one pair, a half-pot bet gets called by worse pairs and draws without risking much when you’re behind.';

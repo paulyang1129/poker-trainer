@@ -4,9 +4,9 @@
 //
 // BotPractice keeps two notes in sessionStorage while you sit at a table
 // (platform/storage.js loadResume/saveResume):
-//   'bots'      – the table: mode ('cash' | 'sng'), reserve, bots, …
+//   'bots'      – the table: mode ('cash' | 'sng'), reserve, share, bots, …
 //   'bots-over' – a finished table on screen: a cleared cash table
-//                 ({ sng: null, playerChips, reserve }) or a Sit & Go result
+//                 ({ sng: null, playerChips, reserve, share }) or a Sit & Go result
 //                 ({ sng: <finished tournament>, … }).
 // The saved bank counts a cash table's stack too (reserve + stack). At a Sit & Go
 // the stack is tournament chips, so the whole bank is the reserve.
@@ -28,6 +28,30 @@ export function overNoteReserve(note, bank, playerChips) {
   const room = Math.max(0, (cleanChips(bank) ?? 0) - (cleanChips(playerChips) ?? 0));
   const r = cleanChips(note?.reserve);
   return r == null ? room : Math.min(r, room);
+}
+
+// The table's share of the bank (its stack) to sit back down with after a
+// reload: the share the table note kept, never more than the bank holds. A bank
+// change made while this tab wasn't listening (another tab bought something or
+// claimed free chips while this one was discarded) is in the bank but not in
+// the share, so it stays in the reserve: rebuilding the share as bank − reserve
+// put those chips in the stack (or, at a cleared table, deleted them when the
+// stack was written back). A note from before the share was kept: the bank
+// less the note's reserve, as before.
+export function noteShare(note, bank) {
+  const b = cleanChips(bank) ?? 0;
+  const s = cleanChips(isObj(note) ? note.share : null);
+  if (s != null) return Math.min(b, s);
+  const r = cleanChips(isObj(note) ? note.reserve : null) ?? 0;
+  return Math.max(0, b - Math.min(b, r));
+}
+
+// The same for a cleared cash table's note ('bots-over'): its kept share, else
+// the stack on screen (that note is written once the bank holds the stack).
+export function overNoteShare(note, bank, playerChips) {
+  const b = cleanChips(bank) ?? 0;
+  const s = cleanChips(isObj(note) ? note.share : null);
+  return Math.min(b, s ?? (cleanChips(playerChips) ?? 0));
 }
 
 // The reserve of a cash table saved in this tab, for the shop while the Bots

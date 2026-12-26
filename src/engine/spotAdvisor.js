@@ -45,8 +45,12 @@ const TRAITS = ARCHETYPES.gto;
 const HALF = () => 0.5;   // every mixed choice falls on the side of its range edge
 
 const key = c => (c ? `${c.rank}${c.suit}` : '');
+// Only the board dealt by this decision's street counts: turn and river cards
+// typed in later must not change the advice for a flop decision (Review grades
+// each decision with the whole board entered, and the live grade saw less).
 function seedOf(setup, spot) {
-  const s = JSON.stringify([setup.players, setup.hero, spot.log.length, spot.pot, (setup.heroCards || []).map(key), (setup.board || []).map(key), spot.log.map(m => m.pos + m.act + m.to)]);
+  const shown = (setup.board || []).slice(0, BOARD_COUNT[spot.street] ?? 0);
+  const s = JSON.stringify([setup.players, setup.hero, spot.log.length, spot.pot, (setup.heroCards || []).map(key), shown.map(key), spot.log.map(m => m.pos + m.act + m.to)]);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;

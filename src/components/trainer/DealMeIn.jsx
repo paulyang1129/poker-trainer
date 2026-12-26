@@ -29,7 +29,7 @@ import SetSummary from './SetSummary';
 import { DAILY_GOAL, practiceStatus, setSummary } from '../../engine/dailyPractice.js';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
-  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters,
+  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters, bannerStreets,
   gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers, knownKind, knownPosition,
 } from '../../engine/situations.js';
 import {
@@ -896,7 +896,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           setOppChips(nextO);
           setPot(nextPot);
           setOppSB(nextOSB);
-          setOppAction({ ...oppAct, amount: betAmt });
+          setOppAction({ ...oppAct, amount: betAmt, raise: phase === 'preflop' });
         }, 300);
       } else {
         // Bot also checked — advance to next street or finish.
@@ -940,7 +940,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           setOppChips(nextO);
           setPot(nextPot);
           setOppSB(nextOSB);
-          setOppAction({ ...oppAct, amount: nextOSB });
+          setOppAction({ ...oppAct, amount: nextOSB, raise: true }); // the big blind raises its option
         }, 300);
         return;
       }
@@ -1212,42 +1212,56 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // (beside it on a phone held sideways). The spot's name ("Value bet or check
   // back?") isn't shown while you play, since it hints at the answer; the review
   // names it. Your position shows beside your name.
-  const banner = drill ? (
-    <div data-testid="situation-banner" className="min-w-0 text-left px-1">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <p data-testid="situation-street" className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
-          {SITUATION_GROUPS.find(g => g.id === drill.situation.group)?.label}
-        </p>
-        {!drill.multiway && <StackBadge depth={depthInfo(drill)} />}
-        <SpotHistoryToggle log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} />
-      </div>
-      {/* Multiway: the effective stack and the stack of everyone still in, on one row
-          when it fits, so the different depths are plain to see (the seats show the
-          rest; the review lists every stack). */}
-      {drill.multiway && (
-        <div className="flex flex-wrap items-center gap-1 mt-1">
-          <StackBadge depth={multiwayDepthInfo(drill)} compact />
-          <SpotStacks inline seats={drill.seats.filter((_, i) => !drill.table.hand.players[i]?.folded)} />
+  // street: the street being played. Once the hand moves past the spot's own
+  // street the label follows it ("Turn"), with the spot's street beside it
+  // ("Spot: Flop"). decided: you've acted, so the history's last line reads
+  // as what you faced then, not what you face now.
+  // A function, so a multiway spot (MultiwaySpot) draws it for its own street
+  // and decisions.
+  const renderBanner = (street, decided) => {
+    if (!drill) return null;
+    const streets = bannerStreets(drill.situation, street);
+    return (
+      <div data-testid="situation-banner" className="min-w-0 text-left px-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p data-testid="situation-street" className="text-[10px] uppercase tracking-widest text-amber-400/90 font-semibold">
+            {streets.now}
+          </p>
+          {streets.spot && (
+            <span data-testid="situation-spot-street" className="text-[10px] text-gray-500">Spot: {streets.spot}</span>
+          )}
+          {!drill.multiway && <StackBadge depth={depthInfo(drill)} />}
+          <SpotHistoryToggle log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} />
         </div>
-      )}
-      {drill.leakTitle && (
-        <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>
-      )}
-      {/* Only a spot with no action yet tells its story here: a mid-hand spot's
-          "How the hand got here" below already covers it. On short screens the
-          story keeps to one line (index.css); a tap shows it all. */}
-      {!spotLog?.midHand && (
-        <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
-          className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
-      )}
-      {/* Mid-hand spots: every action so far, street by street, with the board as it came. */}
-      <SpotHistory log={spotLog} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} className="mt-1.5" />
-    </div>
-  ) : null;
+        {/* Multiway: the effective stack and the stack of everyone still in, on one row
+            when it fits, so the different depths are plain to see (the seats show the
+            rest; the review lists every stack). */}
+        {drill.multiway && (
+          <div className="flex flex-wrap items-center gap-1 mt-1">
+            <StackBadge depth={multiwayDepthInfo(drill)} compact />
+            <SpotStacks inline seats={drill.seats.filter((_, i) => !drill.table.hand.players[i]?.folded)} />
+          </div>
+        )}
+        {drill.leakTitle && (
+          <p data-testid="situation-leak" className="text-[10px] text-amber-200/80 mt-0.5">Working on: {drill.leakTitle}</p>
+        )}
+        {/* Only a spot with no action yet tells its story here: a mid-hand spot's
+            "How the hand got here" below already covers it. On short screens the
+            story keeps to one line (index.css); a tap shows it all. */}
+        {!spotLog?.midHand && (
+          <p data-testid="situation-story" onClick={() => setStoryOpen(o => !o)}
+            className={`situation-story text-[11px] leading-snug text-gray-400 mt-0.5 ${storyOpen ? 'open' : ''}`}>{drill.situation.story}</p>
+        )}
+        {/* Mid-hand spots: every action so far, street by street, with the board as it came. */}
+        <SpotHistory log={spotLog} decided={decided} open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} className="mt-1.5" />
+      </div>
+    );
+  };
+  const banner = renderBanner(phase, decisions.length > 0);
 
   if (phase === 'multiway' && drill?.multiway) {
     return (
-      <MultiwaySpot key={handIdRef.current} deal={drill} banner={banner} playerAvatar={playerAvatar} playerLook={playerLook} onFinished={finishMultiway}
+      <MultiwaySpot key={handIdRef.current} deal={drill} banner={renderBanner} playerAvatar={playerAvatar} playerLook={playerLook} onFinished={finishMultiway}
         onSnapshot={onMultiwaySnapshot} />
     );
   }

@@ -178,6 +178,21 @@ function pickWinners(eligible, compare) {
 function findPotWinners(eligible, board) {
   return pickWinners(eligible, (a, b) => compareHands([...a.holeCards, ...board], [...b.holeCards, ...board]));
 }
+function splitPot(amount, winners, order = null) {
+  const n = winners.length;
+  if (n === 0) return [];
+  const share = Math.floor(amount / n);
+  let odd = amount - share * n;
+  const shares = winners.map(() => share);
+  const turn = winners.map((_, i) => i);
+  if (order) turn.sort((a, b) => order(winners[a]) - order(winners[b]));
+  for (const i of turn) {
+    if (odd <= 0) break;
+    shares[i] += 1;
+    odd -= 1;
+  }
+  return shares;
+}
 
 // src/engine/cosmetics.js
 var ITEM_KINDS = [
@@ -337,6 +352,10 @@ function createFriendTable({ bigBlind = 100, smallBlind, startingStack = FRIEND_
   };
 }
 var clone = (s) => JSON.parse(JSON.stringify(s));
+var own = (map, id) => map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : void 0;
+function actTurnKey(hand) {
+  return hand ? `${hand.num}:${hand.street}:${hand.toAct}:${(hand.log || []).length}` : "";
+}
 function seatOf(state, playerId) {
   return state.seats.findIndex((s) => s && s.playerId === playerId);
 }
@@ -368,7 +387,7 @@ function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn }) {
   if (savedSeat(state, seatIdx)) throw new TableError("That seat is saved for someone moving there after this hand.");
   if (isBanned(state, playerId)) throw new TableError(REMOVED_MSG);
   if (seatOf(state, playerId) >= 0) throw new TableError("You already have a seat.");
-  const banked = state.banked?.[playerId];
+  const banked = own(state.banked, playerId);
   const chips = banked ?? checkBuyIn(state, buyIn);
   const next = clone(state);
   if (next.banked) delete next.banked[playerId];
@@ -398,7 +417,7 @@ function setLook(state, playerId, look) {
 function freeSeat(state, seatIdx) {
   const s = state.seats[seatIdx];
   if (s && !s.bot) state.banked = { ...state.banked || {}, [s.playerId]: s.chips };
-  if (s && state.pendingMoves?.[s.playerId] != null) {
+  if (s && own(state.pendingMoves, s.playerId) != null) {
     state.pendingMoves = { ...state.pendingMoves };
     delete state.pendingMoves[s.playerId];
   }
@@ -485,7 +504,7 @@ function rebuy(state, playerId, amount) {
   return next;
 }
 var REMOVED_MSG = "The host removed you from this table.";
-var isBanned = (state, playerId) => !!state.banned?.[playerId];
+var isBanned = (state, playerId) => !!own(state.banned, playerId);
 var inLiveHand = (state, seat) => handInProgress(state) && !!state.hand.players[seat] && !state.hand.players[seat].folded;
 function changeStack(state, seat, delta, later = false) {
   const s = state.seats[seat];
@@ -503,7 +522,7 @@ function adjustChips(state, seatIdx, delta) {
   const next = clone(state);
   if (inLiveHand(state, seatIdx)) {
     const pending = { ...next.pendingChips || {} };
-    const total = (pending[s.playerId] || 0) + d;
+    const total = (own(pending, s.playerId) || 0) + d;
     if (total) pending[s.playerId] = total;
     else delete pending[s.playerId];
     next.pendingChips = pending;
@@ -524,7 +543,7 @@ function setChips(state, seatIdx, chips) {
   if (inLiveHand(state, seatIdx)) {
     throw new TableError(`${s.name} is in this hand. Set their stack when it ends, or give or take chips now.`);
   }
-  const hadPending = !!state.pendingChips?.[s.playerId];
+  const hadPending = !!own(state.pendingChips, s.playerId);
   if (target === s.chips && !hadPending) throw new TableError(`${s.name} already has ${fmtChips(target)} chips.`);
   const next = clone(state);
   if (hadPending) delete next.pendingChips[s.playerId];
@@ -538,7 +557,7 @@ function moveSeat(state, from, to) {
   if (!s) throw new TableError("Nobody is in that seat.");
   if (!Number.isInteger(to) || to < 0 || to >= state.seats.length) throw new TableError("There is no such seat.");
   if (to === from) {
-    if (state.pendingMoves?.[s.playerId] == null) throw new TableError(`${s.name} is already in that seat.`);
+    if (own(state.pendingMoves, s.playerId) == null) throw new TableError(`${s.name} is already in that seat.`);
     const next2 = clone(state);
     delete next2.pendingMoves[s.playerId];
     next2.lastMove = { seq: (state.lastMove?.seq || 0) + 1, from, to, name: s.name, later: false, stay: true };
@@ -900,10 +919,9 @@ function showdown(state) {
       won[only] = (won[only] || 0) + pot.amount;
       return;
     }
-    const winners2 = findPotWinners(pot.eligible, board).sort((a, b) => (a.id - h.dealer - 1 + n) % n - (b.id - h.dealer - 1 + n) % n);
-    const share = Math.floor(pot.amount / winners2.length);
-    winners2.forEach((w, k) => {
-      won[w.id] = (won[w.id] || 0) + share + (k === 0 ? pot.amount - share * winners2.length : 0);
+    const winners2 = findPotWinners(pot.eligible, board);
+    splitPot(pot.amount, winners2, (w) => (w.id - h.dealer - 1 + n) % n).forEach((amt, k) => {
+      won[winners2[k].id] = (won[winners2[k].id] || 0) + amt;
     });
   });
   const top = participants.filter((p) => !p.folded).reduce((a, b) => b.investment > a.investment ? b : a);
@@ -932,6 +950,23 @@ function showdown(state) {
   h.result = { winners, returned, shown, showdown: true };
   return applyPendingChips(state);
 }
+function callOffHand(state) {
+  const next = clone(state);
+  const h = next.hand;
+  if (h && !h.result) {
+    Object.entries(h.players).forEach(([k, q]) => {
+      const seat = next.seats[Number(k)];
+      if (seat && (q.playerId == null || seat.playerId === q.playerId)) seat.chips += q.invested;
+      else if (q.playerId) next.banked = { ...next.banked || {}, [q.playerId]: (own(next.banked, q.playerId) || 0) + q.invested };
+    });
+    applyPendingChips(next);
+  }
+  next.hand = null;
+  next.seats.forEach((s, i) => {
+    if (s && s.leaving) freeSeat(next, i);
+  });
+  return next;
+}
 function viewFor(state, playerId) {
   const mySeat = playerId ? seatOf(state, playerId) : -1;
   const h = state.hand;
@@ -950,9 +985,9 @@ function viewFor(state, playerId) {
       // Which sit-down this is (host buttons name it, so they can't hit a newcomer).
       sid: s.sid ?? null,
       // A chip change from the host that lands when the hand ends.
-      pendingChips: state.pendingChips?.[s.playerId] || 0,
+      pendingChips: own(state.pendingChips, s.playerId) || 0,
       // The seat the host is moving them to when this hand ends, if any.
-      movingTo: state.pendingMoves?.[s.playerId] ?? null
+      movingTo: own(state.pendingMoves, s.playerId) ?? null
     }),
     dealer: state.dealer,
     handNum: state.handNum,
@@ -960,7 +995,7 @@ function viewFor(state, playerId) {
     canStart: canStartHand(state),
     lastRebuy: state.lastRebuy || null,
     // Chips this viewer left the table with, if any: they come back on sitting down.
-    myBanked: playerId && state.banked && playerId in state.banked ? state.banked[playerId] : null,
+    myBanked: playerId ? own(state.banked, playerId) ?? null : null,
     lastAdjust: state.lastAdjust || null,
     lastSettings: state.lastSettings || null,
     lastMove: state.lastMove || null,
@@ -2314,7 +2349,9 @@ var NEXT_HAND_MS = 5e3;
 var BOT_THINK_MS = [700, 1500];
 var RUNOUT_STREET_MS = 1600;
 var AWAY_MS = 2e4;
+var SEEN_BUCKET_MS = 1e4;
 var LISTENER_MS = 6 * 60 * 60 * 1e3;
+var MAX_WATCHERS = 20;
 var NO_TABLE_MSG = "No open table has that code. Check the code with the host.";
 var CLOSED_MSG = "The host closed the table.";
 var CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -2328,11 +2365,14 @@ async function playerTopic(code, playerId) {
 }
 var tableTopic = (code) => `ptt-${code}`;
 var clean = (v, n, dflt) => String(v || dflt).slice(0, n);
+var PLAYER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 function cleanPlayerId(raw) {
-  let id = String(raw || "").slice(0, 64);
+  let id = typeof raw === "string" ? raw : "";
+  if (!PLAYER_ID_RE.test(id) || id in Object.prototype) return "";
   if (id.startsWith(BOT_ID_PREFIX)) id = `p-${id}`;
   return id;
 }
+var own2 = (map, id) => map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : void 0;
 function defaultTiming(rng) {
   return {
     turnMs: TURN_MS,
@@ -2393,6 +2433,14 @@ function handleRequest(record, req, ctx = {}) {
   }
   if (!record || record.closed) return { record, reply: { t: "closed", msg: record?.closed ? CLOSED_MSG : NO_TABLE_MSG }, pushes: [], changed: false };
   const t = new Table(structuredCloneSafe(record), now, rng, timing);
+  const removed = { record, reply: { t: "closed", msg: REMOVED_MSG }, pushes: [], changed: false };
+  if (req.op === "close") {
+    if (playerId !== t.rec.hostId) return { record, reply: { t: "error", msg: "Only the host can close the table." }, pushes: [], changed: false };
+    t.rec.closed = true;
+    const pushes = Object.keys(t.rec.people).filter((id) => id !== playerId).map((to) => ({ to, msg: { t: "closed", msg: CLOSED_MSG } }));
+    const tomb = { v: SERVER_RECORD_VERSION, code: t.rec.code, closed: true, rev: (t.rec.rev || 0) + 1, updatedAt: now };
+    return { record: tomb, reply: { t: "closed", msg: "" }, pushes, changed: true, closed: true };
+  }
   const startJson = t.fingerprint();
   const startPeople = t.peopleFingerprint();
   const done = (reply) => {
@@ -2400,30 +2448,28 @@ function handleRequest(record, req, ctx = {}) {
     return reply ? { ...res, reply } : res;
   };
   try {
+    if (isBanned(t.rec.state, playerId)) return removed;
+    t.hear(playerId, null);
     t.advance();
     if (req.op === "hello") {
-      if (isBanned(t.rec.state, playerId)) return { record, reply: { t: "closed", msg: REMOVED_MSG }, pushes: [], changed: false };
-      t.hear(playerId, req);
-      const p = t.rec.people[playerId];
+      const p = t.hear(playerId, req);
       if (seatOf(t.rec.state, playerId) >= 0) t.update(setLook(setAway(t.rec.state, playerId, false), playerId, p.look));
       t.sendChatLog = true;
     } else if (req.op === "do") {
-      if (isBanned(t.rec.state, playerId)) return { record, reply: { t: "closed", msg: REMOVED_MSG }, pushes: [], changed: false };
-      t.hear(playerId, null);
       const m = req.m && typeof req.m === "object" ? req.m : {};
+      t.hear(playerId, null, m.t === "sit");
       if (HOST_ONLY.has(m.t)) {
         if (playerId !== t.rec.hostId) throw new TableError("Only the host can do that.");
-        t.hostDo(m);
+        t.hostDo(m, playerId);
       } else t.perform(playerId, m);
     } else if (req.op === "away") {
+      if (seatOf(t.rec.state, playerId) >= 0) {
+        t.hear(playerId, null, true);
+        t.markAway(Array.isArray(req.m?.seats) ? req.m.seats : []);
+      }
+    } else if (req.op === "tick") {
       t.hear(playerId, null);
-      t.markAway(Array.isArray(req.m?.seats) ? req.m.seats : []);
-    } else if (req.op === "close") {
-      if (playerId !== t.rec.hostId) throw new TableError("Only the host can close the table.");
-      t.rec.closed = true;
-      const pushes = Object.keys(t.rec.people).filter((id) => id !== playerId).map((to) => ({ to, msg: { t: "closed", msg: CLOSED_MSG } }));
-      return { record: t.rec, reply: { t: "closed", msg: "" }, pushes, changed: true, closed: true };
-    } else if (req.op !== "tick") {
+    } else {
       throw new TableError("Something went wrong.");
     }
     t.advance();
@@ -2436,7 +2482,7 @@ function handleRequest(record, req, ctx = {}) {
   }
   return done();
 }
-var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "settings", "deal", "pause"]);
+var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "settings", "deal", "pause", "handoff"]);
 function structuredCloneSafe(o) {
   return JSON.parse(JSON.stringify(o));
 }
@@ -2449,43 +2495,53 @@ var Table = class {
     this.out = [];
     this.sendChatLog = false;
   }
-  // Names and looks, and when each person was last heard from (to the nearest 10s,
-  // so a tick every second doesn't mean a database write every second).
+  // Names and looks, and when each person was last heard from (to the nearest
+  // SEEN_BUCKET_MS, so a tick every second doesn't mean a database write every second).
   peopleFingerprint() {
-    return JSON.stringify(Object.entries(this.rec.people).map(([id, p]) => [id, p.name, p.avatar, p.look, Math.floor((p.seen || 0) / 1e4)]));
+    return JSON.stringify(Object.entries(this.rec.people).map(([id, p]) => [id, p.name, p.avatar, p.look, Math.floor((p.seen || 0) / SEEN_BUCKET_MS)]));
   }
   fingerprint() {
     const r = this.rec;
     return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId]);
   }
   // Remember who this is (their name, look) and that they were just here.
-  hear(playerId, req) {
+  // create: add them if the table doesn't know them yet (a hello does).
+  hear(playerId, req, create = !!req) {
     const people = this.rec.people;
-    const p = people[playerId] || (people[playerId] = { name: "Player", avatar: "fox", look: {}, seen: 0 });
+    let p = own2(people, playerId);
+    if (!p) {
+      if (!create) return null;
+      p = people[playerId] = { name: "Player", avatar: "fox", look: {}, seen: 0 };
+    }
     if (req) {
       p.name = clean(req.name, 16, "Player");
       p.avatar = clean(req.avatar, 24, "fox");
       p.look = cleanLook(req.look);
     }
     p.seen = this.now;
+    return p;
   }
   perform(playerId, m) {
-    const who = this.rec.people[playerId] || { name: "Player", avatar: "fox", look: {} };
+    const who = own2(this.rec.people, playerId) || { name: "Player", avatar: "fox", look: {} };
     const s = this.rec.state;
     if (m.t === "sit") this.update(sitDown(s, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, look: who.look, buyIn: m.buyIn }));
     else if (m.t === "look") {
       who.look = cleanLook(m.look);
       const next = setLook(s, playerId, who.look);
       if (next !== s) this.update(next);
-    } else if (m.t === "act") this.update(act(s, playerId, m.action || {}));
-    else if (m.t === "leave") this.update(standUp(s, playerId));
+    } else if (m.t === "act") {
+      if (typeof m.turn === "string" && m.turn !== actTurnKey(s.hand)) {
+        throw new TableError("The turn moved on before your move arrived.");
+      }
+      this.update(act(s, playerId, m.action && typeof m.action === "object" ? m.action : {}));
+    } else if (m.t === "leave") this.update(standUp(s, playerId));
     else if (m.t === "back") this.update(comeBack(s, playerId));
     else if (m.t === "sitOut") this.update(sitOut(s, playerId));
     else if (m.t === "rebuy") this.update(rebuy(s, playerId, m.amount));
     else if (m.t === "chat") this.chatFrom(playerId, m);
     else throw new TableError("Something went wrong.");
   }
-  hostDo(m) {
+  hostDo(m, playerId) {
     const s = this.rec.state;
     if (m.sid != null && SEAT_CMDS.has(m.t) && s.seats[Number(m.seat)]?.sid !== m.sid) {
       throw new TableError("That seat changed before your tap. Check who sits there now.");
@@ -2501,6 +2557,52 @@ var Table = class {
     else if (m.t === "mute") this.mute(Number(m.seat), m.on !== false);
     else if (m.t === "deal") this.deal();
     else if (m.t === "pause") this.pause();
+    else if (m.t === "handoff") this.handOff(playerId);
+  }
+  // ── Who's host ──
+  // The host's chair moves when the host leaves ("Leave, keep it going") or is
+  // gone (their tab closed and the server hasn't heard from them): otherwise
+  // nobody could deal, pause, kick or close. It goes to the next person
+  // clockwise from the host's seat who is there (not a bot, not away, heard from
+  // lately). The old host stays seated and comes back as a player.
+  // The saved `seen` is the first request in its SEEN_BUCKET_MS step: later ones
+  // in the same step aren't written (peopleFingerprint), so the person may have
+  // been heard from as late as the end of that step. Counting from there, a
+  // host whose heartbeats arrive on time is never judged gone (counting from
+  // `seen` handed the table over with the host's tab open and ticking).
+  heardLately(playerId) {
+    const p = own2(this.rec.people, playerId);
+    if (!p) return false;
+    const lastPossible = (Math.floor((p.seen || 0) / SEEN_BUCKET_MS) + 1) * SEEN_BUCKET_MS;
+    return this.now - Math.min(lastPossible, this.now) < this.timing.awayMs;
+  }
+  nextHost(lately = true) {
+    const r = this.rec;
+    const seats = r.state.seats;
+    const n = seats.length;
+    const from = seatOf(r.state, r.hostId);
+    for (let k = 1; k <= n; k++) {
+      const s = seats[((from < 0 ? -1 : from) + k + n) % n];
+      if (s && !s.bot && !s.away && !s.leaving && s.playerId !== r.hostId && (!lately || this.heardLately(s.playerId))) return s;
+    }
+    return null;
+  }
+  moveHost(to) {
+    const r = this.rec;
+    r.hostId = to.playerId;
+    r.muted = r.muted.filter((id) => id !== to.playerId);
+    this.postChat({ note: true, text: `${to.name} is the host now.` });
+  }
+  handOff(playerId) {
+    if (playerId !== this.rec.hostId) return;
+    const to = this.nextHost(true) || this.nextHost(false);
+    if (to) this.moveHost(to);
+  }
+  // The host's tab has gone and someone else is there: they get the table.
+  hostIfGone() {
+    if (this.heardLately(this.rec.hostId)) return;
+    const to = this.nextHost(true);
+    if (to) this.moveHost(to);
   }
   chatFrom(playerId, m) {
     const s = this.rec.state;
@@ -2564,18 +2666,22 @@ var Table = class {
     for (const raw of seats.slice(0, 9)) {
       const seat = s.seats[Number(raw)];
       if (!seat || seat.bot || seat.away) continue;
-      const seen = this.rec.people[seat.playerId]?.seen || 0;
-      if (this.now - seen < this.timing.awayMs) continue;
+      if (this.heardLately(seat.playerId)) continue;
       s = setAway(s, seat.playerId, true);
     }
     if (s !== this.rec.state) this.update(s);
+    this.hostIfGone();
   }
   update(next) {
     const before = this.rec.state.hand;
     this.rec.state = next;
     const h = next.hand;
     if (h?.result && !(before && before.num === h.num && before.result)) {
-      this.rec.brains = friendHandFinished(next, this.rec.brains, this.rec.reads);
+      try {
+        this.rec.brains = friendHandFinished(next, this.rec.brains, this.rec.reads);
+      } catch (e) {
+        console.error("friends table: bot notes", e);
+      }
     }
     this.schedule();
   }
@@ -2604,25 +2710,68 @@ var Table = class {
   }
   // Run whatever clock is due. Each step schedules the next one from now, so
   // a late tick plays one step at a time rather than the whole hand at once.
+  // A step that throws (a bug) is logged and the table moves on anyway (stepFailed),
+  // so one bad step can't leave the same due clock failing on every request.
   advance() {
     const r = this.rec;
     for (let i = 0; i < 20; i++) {
       if (r.event && r.event.at <= this.now && r.event.key === r.turnKey) {
         const ev = r.event;
         r.event = null;
-        if (ev.kind === "bot") this.botMove();
-        else if (ev.kind === "runout") {
-          r.turnKey = "";
-          this.update(dealRunout(r.state));
-        } else if (ev.kind === "timeout") this.timeOut();
+        try {
+          if (ev.kind === "bot") this.botMove();
+          else if (ev.kind === "runout") {
+            r.turnKey = "";
+            this.update(dealRunout(r.state));
+          } else if (ev.kind === "timeout") this.timeOut();
+        } catch (e) {
+          this.stepFailed(ev.kind, e);
+        }
         continue;
       }
       if (r.nextDeadline && r.nextDeadline <= this.now) {
         r.nextDeadline = 0;
-        if (r.running) this.dealNow();
+        try {
+          if (r.running) this.dealNow();
+        } catch (e) {
+          this.stepFailed("deal", e);
+        }
         continue;
       }
       break;
+    }
+  }
+  stepFailed(kind, e) {
+    console.error(`friends table: the ${kind} step failed`, e);
+    const r = this.rec;
+    r.event = null;
+    if (kind === "deal") {
+      r.running = false;
+      r.nextDeadline = 0;
+      try {
+        this.schedule();
+      } catch {
+      }
+      return;
+    }
+    if (kind !== "runout") {
+      try {
+        const seat = r.state.hand?.toAct;
+        const legal = legalActions(r.state, seat);
+        if (legal) {
+          r.turnKey = "";
+          this.update(applyAction(r.state, seat, { type: legal.canCheck ? "check" : "fold" }));
+          return;
+        }
+      } catch {
+      }
+    }
+    try {
+      r.turnKey = "";
+      this.update(callOffHand(r.state));
+      this.postChat({ note: true, text: "Something went wrong with that hand, so it was called off and everyone got their chips back." });
+    } catch (e2) {
+      console.error("friends table: calling the hand off failed", e2);
     }
   }
   botMove() {
@@ -2652,6 +2801,7 @@ var Table = class {
     r.turnKey = "";
     const next = applyAction(r.state, seat, { type: legal.canCheck ? "check" : "fold" });
     this.update(sitOut(next, r.state.seats[seat].playerId));
+    this.hostIfGone();
   }
   meta(forId) {
     const r = this.rec;
@@ -2663,6 +2813,8 @@ var Table = class {
       turnMsLeft: r.turnDeadline ? Math.max(0, r.turnDeadline - this.now) : 0,
       nextHandMsLeft: r.nextDeadline ? Math.max(0, r.nextDeadline - this.now) : 0,
       dueMs: due.length ? Math.max(0, Math.min(...due) - this.now) : -1,
+      // The newest chat line's number: a browser that has fewer missed one and asks again.
+      chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
       chatMuted: r.state.seats.map((s) => !!s && r.muted.includes(s.playerId)),
       server: true
@@ -2671,21 +2823,27 @@ var Table = class {
   stateMsg(forId) {
     return { t: "state", rev: this.rec.rev, view: viewFor(this.rec.state, forId), meta: this.meta(forId) };
   }
-  // Who hears about a change: everyone seated, and anyone who came by lately.
+  // Who hears about a change: everyone seated (and the host), and the
+  // MAX_WATCHERS people not seated who came by most recently. The rest are
+  // forgotten (they get the table again with their next hello).
   listeners() {
     const r = this.rec;
     const ids = /* @__PURE__ */ new Set();
     r.state.seats.forEach((s) => {
       if (s && !s.bot) ids.add(s.playerId);
     });
-    Object.entries(r.people).forEach(([id, p]) => {
-      if (this.now - (p.seen || 0) < LISTENER_MS) ids.add(id);
-      else if (!ids.has(id)) delete r.people[id];
-    });
-    return [...ids];
+    if (own2(r.people, r.hostId)) ids.add(r.hostId);
+    const watchers = Object.entries(r.people).filter(([id, p]) => !ids.has(id) && this.now - (p.seen || 0) < LISTENER_MS).sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0)).slice(0, MAX_WATCHERS).map(([id]) => id);
+    const keep = /* @__PURE__ */ new Set([...ids, ...watchers]);
+    for (const id of Object.keys(r.people)) if (!keep.has(id)) delete r.people[id];
+    return [...keep];
   }
   finish(callerId, changed, peopleChanged = false) {
     const r = this.rec;
+    if (Object.keys(r.people).length > MAX_WATCHERS + r.state.seats.length + 1) {
+      this.listeners();
+      peopleChanged = true;
+    }
     if (changed || peopleChanged) {
       r.rev = (r.rev || 0) + 1;
       r.updatedAt = this.now;
@@ -2710,9 +2868,11 @@ export {
   AWAY_MS,
   BOT_THINK_MS,
   CLOSED_MSG,
+  MAX_WATCHERS,
   NEXT_HAND_MS,
   NO_TABLE_MSG,
   RUNOUT_STREET_MS,
+  SEEN_BUCKET_MS,
   SERVER_RECORD_VERSION,
   TURN_MS,
   cleanPlayerId,

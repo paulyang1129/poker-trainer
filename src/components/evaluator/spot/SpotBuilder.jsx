@@ -135,7 +135,8 @@ export default function SpotBuilder({ onOpenOdds }) {
     // Your own move with its answer already worked out: keep that answer for the review.
     if (mv.pos === setup.hero && advice && advice !== 'working') {
       const next = { ...setup, actions: [...setup.actions, mv] };
-      const d = heroDecisions(next).at(-1);
+      const ds = heroDecisions(next);
+      const d = ds[ds.length - 1];
       if (d && d.index === setup.actions.length) remember(d, advice);
     }
     change(s => ({ ...s, actions: [...s.actions, mv] }));
@@ -257,11 +258,11 @@ export default function SpotBuilder({ onOpenOdds }) {
   const canPass = !spot.done && !heroTurn && !heroActedThisStreet
     && (spot.street === 'preflop' || spot.options?.canCheck);
   const boardMissing = !spot.done && setup.board.slice(0, BOARD_COUNT[spot.street]).some(c => !c);
-  const lastHero = reviews.at(-1);
+  const lastHero = reviews[reviews.length - 1];
 
   return (
     // On a computer: the table set-up on the left, the action, the advice and the review beside it.
-    <div className="space-y-3 desk-cols" data-testid="spot-builder">
+    <div className={`space-y-3 desk-cols${slot ? ' spot-builder-picking' : ''}`} data-testid="spot-builder">
       <div className="space-y-3">
       <p className="text-xs text-gray-400 leading-snug px-1">
         Type in a hand you played, here or in any other game: the table, your cards and what everyone did.
@@ -389,7 +390,7 @@ export default function SpotBuilder({ onOpenOdds }) {
       <SavedHands hands={saved} onOpen={openSaved} onDelete={deleteSaved} />
 
       {slot && (
-        <div className="spot-picker sticky z-30">
+        <div className="spot-picker z-30">
           <div className="flex justify-end -mb-1 pr-1">
             <button type="button" data-testid="spot-picker-close" onClick={() => setSlot(null)}
               className="rounded-t-lg bg-[#121216] border border-b-0 border-white/10 px-3 py-1 text-[11px] font-semibold text-gray-300">

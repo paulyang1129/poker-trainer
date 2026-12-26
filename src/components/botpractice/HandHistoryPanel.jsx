@@ -44,7 +44,9 @@ function getBotName(record, actorId) {
 }
 
 // `to` is the seat's total on this street after the action, so a raise reads
-// "raises to $6,000" (the amount in the record is only the chips added).
+// "raises to $6,000" and a shove "goes all in for $20,000", as in the replayer
+// (engine/handReplay.js actionWords): the amount in the record is only the chips
+// added, so a big blind's shove read "all-in ($19,000)".
 function actionText(entry, record, to) {
   const isPlayer = entry.actor === 'player';
   const name = isPlayer ? 'You' : getBotName(record, entry.actor);
@@ -56,7 +58,7 @@ function actionText(entry, record, to) {
     case 'call':   return `${name} call${isPlayer ? '' : 's'} ${fmt(amount)}`;
     case 'bet':    return `${name} bet${isPlayer ? '' : 's'} ${fmt(amount)}`;
     case 'raise':  return `${name} raise${isPlayer ? '' : 's'} to ${fmt(to ?? amount)}`;
-    case 'all-in': return `${name} ${isPlayer ? 'go' : 'goes'} all-in (${fmt(amount)})`;
+    case 'all-in': return `${name} ${isPlayer ? 'go' : 'goes'} all in for ${fmt(to ?? amount)}`;
     default:       return `${name} ${action}`;
   }
 }
@@ -294,7 +296,7 @@ function resultWords(record) {
   if (fold && /^You folded and left/i.test(msg)) return `Folded ${onStreet(fold.street)}, then left`;
   if (fold) return `Folded ${onStreet(fold.street)}`;
   if (/all folded/i.test(msg)) return 'Won, everyone folded';
-  const m = msg.match(/^(.+?) wins!/);
+  const m = msg.match(/^(.+?) wins?!/);
   if (m) return `Lost to ${m[1]} at showdown`;
   if (/^You win/i.test(msg)) return `Won at showdown${record.result?.handName ? ` · ${record.result.handName}` : ''}`;
   if (/split/i.test(msg)) return 'Split pot';

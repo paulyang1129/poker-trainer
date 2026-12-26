@@ -15,6 +15,15 @@ export function PositionBadge({ position }) {
   );
 }
 
+// The badge's words. A raise (oppAction.raise: a raise over a bet, or any
+// preflop bet, since an open raises the big blind) reads "Raise to $X", the
+// street total; a bet into an unopened pot reads "Bet $X".
+export function oppActionText(oppAction) {
+  if (!oppAction) return '';
+  if (oppAction.action === 'bet') return `↑ ${oppAction.raise ? 'Raise to' : 'Bet'} ${fmt(oppAction.amount)}`;
+  return oppAction.action === 'call' ? '✓ Call' : '✓ Check';
+}
+
 export function OppActionBadge({ oppAction }) {
   if (!oppAction) return null;
   const isBet = oppAction.action === 'bet';
@@ -25,7 +34,7 @@ export function OppActionBadge({ oppAction }) {
         : 'bg-gray-700/40 text-gray-500 border-gray-600/30'
       }`}
     >
-      {isBet ? `↑ Bet ${fmt(oppAction.amount)}` : oppAction.action === 'call' ? '✓ Call' : '✓ Check'}
+      {oppActionText(oppAction)}
     </span>
   );
 }

@@ -488,6 +488,7 @@ test('FR-11b the host taps a player to set an exact stack and move them to anoth
 });
 
 test('FR-12 the host reloads mid-hand: same cards, the hand carries on; closing the tab leaves the table to the others', async ({ page }) => {
+  test.setTimeout(150_000);
   // Reloads put you back where you were (off by default in test browsers).
   await page.context().addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { ...(window.__POKER_TEST_OVERRIDES__ || {}), resume: true }; });
   const code = await hostTable(page);
@@ -521,4 +522,8 @@ test('FR-12 the host reloads mid-hand: same cards, the hand carries on; closing 
     await expect(p.getByTestId('friends-seat-4')).toContainText('Jo');
     await expect(p.getByTestId('friends-host-open')).toHaveCount(0);
   }
+  // Once the server hasn't heard from the host for a while (20s), the next person
+  // clockwise who is there (Sam) gets the host's powers, so the table can't get stuck.
+  await expect(sam.getByTestId('friends-host-open')).toBeVisible({ timeout: 45_000 });
+  await expect(jo.getByTestId('friends-host-open')).toHaveCount(0);
 });

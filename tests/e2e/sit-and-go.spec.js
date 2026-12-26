@@ -90,6 +90,8 @@ test('SNG-03 · turbo blinds go up after 4 hands', async ({ page }) => {
   await openSng(page, 1);
   await page.getByTestId('sng-speed-turbo').click();
   await page.getByTestId('sng-start').click();
+  // (The table seats once this tab holds the Bots seat: a moment after the click.)
+  await page.waitForFunction(() => !!window.__POKER_STATE__?.sng, null, { timeout: 10_000 });
   // The bot folds to any bet preflop and you fold when it's your turn, so each
   // hand ends at once.
   const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
