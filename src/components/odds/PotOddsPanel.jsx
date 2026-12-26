@@ -6,7 +6,7 @@ import { potOdds, callEV, ratioText, pctText } from '../../engine/oddsCalculator
 export const parseAmount = s => (String(s).trim() === '' ? NaN : Number(String(s).replace(/[,\s$]/g, '')));
 const fmtAmount = n => (Math.round(n * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
 
-function AmountField({ id, label, hint, value, onChange }) {
+function AmountField({ id, label, hint, value, onChange, onFocus }) {
   return (
     <label className="flex-1 min-w-0 block">
       <span className="block text-[10px] uppercase tracking-[0.18em] text-gray-400 mb-1">{label}</span>
@@ -18,6 +18,7 @@ function AmountField({ id, label, hint, value, onChange }) {
         placeholder={hint}
         value={value}
         onChange={e => onChange(e.target.value)}
+        onFocus={onFocus}
         className="w-full rounded-lg px-3 text-white tabular-nums outline-none focus:ring-2 focus:ring-yellow-400/60"
         style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', minHeight: 44, fontSize: 16 }}
       />
@@ -26,7 +27,9 @@ function AmountField({ id, label, hint, value, onChange }) {
 }
 
 // equity: your equity (0..1) once it's worked out; cardsReady: your cards are in.
-export default function PotOddsPanel({ pot, toCall, onPot, onToCall, equity, cardsReady }) {
+// onFocus: a box was tapped (the Odds tab puts the card picker away, which on a
+// phone sat over these boxes and the answer below them).
+export default function PotOddsPanel({ pot, toCall, onPot, onToCall, equity, cardsReady, onFocus }) {
   const potN = parseAmount(pot);
   const callN = parseAmount(toCall);
   const odds = potOdds(potN, callN);
@@ -53,8 +56,8 @@ export default function PotOddsPanel({ pot, toCall, onPot, onToCall, equity, car
     <section data-testid="odds-pot-panel" className="rounded-2xl p-3 space-y-3" style={{ background: '#141416', border: '1px solid #222228' }}>
       <h2 className="text-[11px] uppercase tracking-[0.25em] font-semibold" style={{ color: '#e03030' }}>Pot odds</h2>
       <div className="flex gap-2">
-        <AmountField id="odds-pot" label="Pot, with their bet" hint="e.g. 150" value={pot} onChange={onPot} />
-        <AmountField id="odds-call" label="Your call" hint="e.g. 50" value={toCall} onChange={onToCall} />
+        <AmountField id="odds-pot" label="Pot, with their bet" hint="e.g. 150" value={pot} onChange={onPot} onFocus={onFocus} />
+        <AmountField id="odds-call" label="Your call" hint="e.g. 50" value={toCall} onChange={onToCall} onFocus={onFocus} />
       </div>
 
       {odds ? (

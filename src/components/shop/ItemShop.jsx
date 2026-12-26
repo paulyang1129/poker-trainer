@@ -117,7 +117,7 @@ export default function ItemShop({ collection, look, spendable, bank, avatarId, 
               ) : (
                 <button data-testid={`item-${item.id}-buy`} disabled={short} onClick={() => setConfirming(item.id)}
                   className={`${btn.base} disabled:opacity-100`} style={short ? btn.off : btn.red}>
-                  {short ? `Need ${shortAmount(item.price - spendable)}` : shortAmount(item.price)}
+                  {short ? `Need ${shortAmount(item.price - spendable, { up: true })}` : shortAmount(item.price)}
                 </button>
               )}
             </div>

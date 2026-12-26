@@ -25,6 +25,10 @@ import { fmt } from '../../engine/constants';
 import { titleOf } from '../../engine/cosmetics';
 import SeatShop from '../shared/SeatShop';
 
+// The table writes "Raise 19,200" for a raise to 19,200; the seat says "Raise
+// to 19,200", as Bots seats do, so it can't be read as raising by that much.
+export const seatActionText = (a) => (a ? a.replace(/^Raise (?=\d)/, 'Raise to ') : null);
+
 // A 9-seat table needs a taller oval than the Bots one (220px) for eight seats to
 // fit around it without touching; when the screen is short, shorter seats let it
 // come down to 220. Everything on the felt moves with the height (feltSpots) so
@@ -364,7 +368,7 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                     folded={!!p?.folded}
                     position={POSITION(h, seat)}
                     acting={!!h && !h.result && h.toAct === seat}
-                    lastAction={away ? 'Away' : out ? 'Sitting out' : h?.result ? null : p?.lastAction || null}
+                    lastAction={away ? 'Away' : out ? 'Sitting out' : h?.result ? null : seatActionText(p?.lastAction)}
                   />
                 </div>
               );

@@ -2560,8 +2560,9 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
               {sng.remaining} of {sng.players} left
             </span>
           ) : !isResult && (
-            <span className="active-count text-[11px] text-gray-500 whitespace-nowrap">
-              {bots.filter(b => !b.folded).length}/{bots.length} active
+            <span className="active-count bots-in-count text-[11px] text-gray-500 whitespace-nowrap">
+              {/* Bots still in this hand (one with no cards was out of chips). */}
+              {bots.filter(b => !b.folded && b.holeCards?.length).length}/{bots.length} bots in
             </span>
           )}
           <button

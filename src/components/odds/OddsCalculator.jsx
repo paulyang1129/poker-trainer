@@ -216,7 +216,8 @@ export default function OddsCalculator({ incoming = null, onBack = null }) {
       </div>
 
       <PotOddsPanel pot={pot} toCall={toCall} onPot={setPot} onToCall={setToCall}
-        equity={result && !stale ? result.players[0].equity : null} cardsReady={check.ok} />
+        equity={result && !stale ? result.players[0].equity : null} cardsReady={check.ok}
+        onFocus={() => setActiveSlot(null)} />
       </div>
 
       <CardPicker usedCards={usedCards} onCardSelect={placeCard} activeSlot={activeSlot}
