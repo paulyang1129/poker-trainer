@@ -729,12 +729,15 @@ summary::-webkit-details-marker { display: none; }
 
 /* Narrow phones held upright: the Friends bar's four buttons left too little
    room for the table code (it ran under the Host button below ~430px wide), so
-   the code takes its own row and the buttons share the next one. The Bots
-   header drops its "bots in" count before it gets that tight. */
+   the buttons drop a word ("Invite", "Close"), sit tighter and the code's
+   letters close up, keeping the bar on one row (a second row pushed your seat
+   under the action bar). The Bots header drops its "bots in" count before it
+   gets that tight. */
 @media (max-width: 479px) and (orientation: portrait) {
-  .friends-bar { flex-wrap: wrap; row-gap: 6px; }
-  .friends-bar > button:first-child { flex-basis: 100%; }
-  .friends-bar > button:not(:first-child) { flex: 1; justify-content: center; }
+  .friends-bar { gap: 6px; }
+  .friends-bar .bar-long, .friends-bar .bar-copy { display: none; }
+  .friends-bar .header-btn { padding-left: 9px; padding-right: 9px; }
+  .friends-bar .bar-code { letter-spacing: 0.12em; }
 }
 @media (max-width: 400px) and (orientation: portrait) {
   .bots-in-count { display: none; }

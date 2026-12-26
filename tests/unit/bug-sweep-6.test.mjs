@@ -19,7 +19,7 @@
  *   F16 Bots header: "bots in", counting only bots with cards.
  *   F17 Raise menu: the slider ends at your whole stack; a capped All In says it covers all.
  *   F18 Fold with no bet says staying is free.
- *   F19 Friends bar: "Copy", and the code gets its own row on narrow phones.
+ *   F19 Friends bar: "Copy", and on narrow phones the buttons drop a word so the code fits on one row.
  *   F20 Friends seats: "Raise to 19,200".
  *   F21 Friends: a closed table's code leaves the Join box.
  *   F22 Sit & Go result: "Back to Bot Practice".
@@ -183,9 +183,11 @@ t('F18 Fold with no bet says staying is free', () => {
 });
 
 // ── F19, F20, F21 ───────────────────────────────────────────────────────────
-t('F19 Friends bar: Copy, and its own row on narrow phones', () => {
+t('F19 Friends bar: Copy, and one row on narrow phones', () => {
   assert.match(src('src/components/friends/FriendsTable.jsx'), /\{copied === 'code' \? 'Copied' : 'Copy'\}/);
-  assert.match(src('src/index.css'), /@media \(max-width: 479px\) and \(orientation: portrait\) \{\s*\n\s*\.friends-bar \{ flex-wrap: wrap;/);
+  const css = src('src/index.css');
+  assert.match(css, /\.friends-bar \.bar-long, \.friends-bar \.bar-copy \{ display: none; \}/);
+  assert.doesNotMatch(css, /@media \(max-width: 479px\)[^}]*flex-wrap/, 'the bar stays on one row');
 });
 t('F20 Friends seats say Raise to', async () => {
   const f = src('src/components/friends/FriendsFelt.jsx');

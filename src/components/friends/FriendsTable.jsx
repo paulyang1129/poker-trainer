@@ -635,8 +635,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       <div className="friends-bar flex items-center gap-2 px-1">
         <button data-testid="friends-copy-code" onClick={copyCode} className="flex-1 min-w-0 text-left" aria-label={`Table code ${meta.code}. Copy it`}>
           <span className="flex items-baseline gap-2 min-w-0">
-            <span data-testid="friends-table-code" className="text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>
-            <span className="text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
+            <span data-testid="friends-table-code" className="bar-code text-lg leading-6 font-extrabold tracking-[0.25em] text-white">{meta.code}</span>
+            <span className="bar-copy text-[10px] uppercase tracking-[0.12em] font-semibold whitespace-nowrap truncate" style={{ color: 'rgba(240,165,0,0.7)' }}>
               {copied === 'code' ? 'Copied' : 'Copy'}
             </span>
           </span>
@@ -656,11 +656,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           style={{ color: unread ? '#fde68a' : '#9ca3af', borderColor: unread ? 'rgba(240,165,0,0.45)' : '#2a2a32', background: 'transparent', minHeight: 40 }} />
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
-          {copied === 'link' ? 'Link copied' : 'Invite link'}
+          {copied === 'link' ? <>Link<span className="bar-long"> copied</span></> : <>Invite<span className="bar-long"> link</span></>}
         </button>
         <button data-testid="friends-leave" onClick={onLeaveClick} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
-          {meta.isHost ? 'Close table' : '↩ Leave'}
+          {meta.isHost ? <>Close<span className="bar-long"> table</span></> : '↩ Leave'}
         </button>
       </div>
       {meta.offline && (
