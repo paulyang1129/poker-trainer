@@ -262,20 +262,29 @@ var SHOP_ITEMS = [
   // frame or table item at the same step; Paul asked Dec 25 for pricier decks)
   { id: "cards-classic-blue", kind: "cards", name: "Classic blue", price: 500 * K },
   { id: "cards-crimson", kind: "cards", name: "Crimson", price: 750 * K },
+  { id: "cards-mint", kind: "cards", name: "Mint", price: 800 * K },
   { id: "cards-rose", kind: "cards", name: "Rose", price: 1 * M },
   { id: "cards-emerald", kind: "cards", name: "Emerald", price: 1.5 * M },
+  { id: "cards-coral", kind: "cards", name: "Coral", price: 2 * M },
   { id: "cards-four-color", kind: "cards", name: "Four-color deck", price: 2.5 * M },
+  { id: "cards-lavender", kind: "cards", name: "Lavender", price: 3 * M },
   { id: "cards-midnight", kind: "cards", name: "Midnight", price: 4 * M },
   { id: "cards-sunset", kind: "cards", name: "Sunset", price: 5 * M },
+  { id: "cards-forest", kind: "cards", name: "Forest", price: 6 * M },
   { id: "cards-royal", kind: "cards", name: "Royal purple", price: 8 * M },
   { id: "cards-arctic", kind: "cards", name: "Arctic", price: 10 * M },
+  { id: "cards-cosmos", kind: "cards", name: "Cosmos", price: 12 * M },
   { id: "cards-ocean", kind: "cards", name: "Ocean", price: 15 * M },
+  { id: "cards-aurora", kind: "cards", name: "Aurora", price: 20 * M },
   { id: "cards-obsidian", kind: "cards", name: "Obsidian", price: 25 * M },
+  { id: "cards-ember", kind: "cards", name: "Ember", price: 30 * M },
   { id: "cards-gold", kind: "cards", name: "Gold leaf", price: 40 * M },
+  { id: "cards-deep-sea", kind: "cards", name: "Deep sea", price: 50 * M },
   { id: "cards-platinum", kind: "cards", name: "Platinum", price: 60 * M },
   { id: "cards-neon", kind: "cards", name: "Neon night", price: 100 * M },
   // Table felts (pricier too, Dec 25: the whole table changes). Plain colors
-  // and, from 3M, felts with a design woven in (Paul asked Dec 25).
+  // and, from 3M, felts with a design woven in (Paul asked Dec 25), and from
+  // 15M scenes in the style of Galaxy (Paul asked Dec 25 evening).
   { id: "felt-blue", kind: "felt", name: "Royal blue", price: 1 * M },
   { id: "felt-red", kind: "felt", name: "Casino red", price: 2.5 * M },
   { id: "felt-pinstripe", kind: "felt", name: "Pinstripe", price: 3 * M },
@@ -284,9 +293,16 @@ var SHOP_ITEMS = [
   { id: "felt-tartan", kind: "felt", name: "Tartan", price: 8 * M },
   { id: "felt-purple", kind: "felt", name: "Purple velvet", price: 10 * M },
   { id: "felt-ripple", kind: "felt", name: "Ripple", price: 12 * M },
+  { id: "felt-northern-lights", kind: "felt", name: "Northern lights", price: 15 * M },
+  { id: "felt-deep-sea", kind: "felt", name: "Deep sea", price: 18 * M },
   { id: "felt-slate", kind: "felt", name: "Slate grey", price: 20 * M },
+  { id: "felt-lava", kind: "felt", name: "Lava", price: 25 * M },
   { id: "felt-sunburst", kind: "felt", name: "Sunburst", price: 30 * M },
+  { id: "felt-rose-nebula", kind: "felt", name: "Rose nebula", price: 35 * M },
   { id: "felt-black", kind: "felt", name: "Black velvet", price: 40 * M },
+  { id: "felt-fireflies", kind: "felt", name: "Firefly forest", price: 45 * M },
+  { id: "felt-frost", kind: "felt", name: "Frost", price: 55 * M },
+  { id: "felt-twilight", kind: "felt", name: "Twilight", price: 65 * M },
   { id: "felt-burgundy", kind: "felt", name: "Burgundy", price: 75 * M },
   { id: "felt-galaxy", kind: "felt", name: "Galaxy", price: 100 * M }
 ];

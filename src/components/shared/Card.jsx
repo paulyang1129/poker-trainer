@@ -22,18 +22,18 @@ function CardEdge() {
 
 // Deep navy / gold-diamond card back — Bot Practice visual standard.
 // line: the pattern's color as 'r,g,b' (a card design from the item shop), gold by default.
-function BackFace({ size, line = '198,161,40' }) {
+function BackFace({ size, line = '198,161,40', plain = false }) {
   const r = size === 'md' ? 7 : 6;
   const c = (a) => `rgba(${line},${a})`;
   return (
     <>
-      <div style={{
+      {!plain && <div style={{
         position: 'absolute', inset: 0,
         backgroundImage: [
           `repeating-linear-gradient(45deg,  ${c(0.16)} 0,${c(0.16)} 0.75px,transparent 0.75px,transparent 7px)`,
           `repeating-linear-gradient(-45deg, ${c(0.16)} 0,${c(0.16)} 0.75px,transparent 0.75px,transparent 7px)`,
         ].join(','),
-      }} />
+      }} />}
       <div style={{
         position: 'absolute',
         inset: size === 'md' ? 4 : 3,
@@ -126,7 +126,7 @@ export default function Card({
         onClick={!disabled ? onClick : undefined}
         data-design={look?.back ? designId : undefined}
       >
-        <BackFace size={size} line={look?.back?.line} />
+        <BackFace size={size} line={look?.back?.line} plain={!!look?.back?.plain} />
       </div>
     );
   }

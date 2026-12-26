@@ -22,6 +22,8 @@
  *        stays after a reload, and Take off brings the green back.
  * IS-09: a felt with a design (Argyle) draws its pattern on the table and on
  *        its shop swatch.
+ * IS-10: a scenic card design (Cosmos) paints the bots' backs with its night
+ *        sky and keeps your faces plain; a scenic felt (Lava) draws its glows.
  */
 import { test, expect } from '@playwright/test';
 
@@ -377,4 +379,27 @@ test('IS-09 · a felt with a design draws its pattern on the table and its swatc
   await expect(swatch).toBeVisible();
   expect(await swatch.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('repeating-linear-gradient');
   await expect(page.getByTestId('item-felt-argyle')).toHaveAttribute('data-worn', 'true');
+});
+
+test('IS-10 · a scenic card back and a scenic felt draw at the table, faces stay plain', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 760 });
+  await seed(page, {
+    bank: 1_000_000, tab: 'bots', overrides: { botFold: true, botActionDelay: 10 },
+    items: { owned: ['cards-cosmos', 'felt-lava'], equipped: { cards: 'cards-cosmos', felt: 'felt-lava' } },
+  });
+  await page.goto('/');
+  await page.locator('button').filter({ hasText: /^1$/ }).click();
+  await page.locator('button', { hasText: 'Start Playing' }).click();
+  const bots = page.locator('[data-mode="bots"]');
+  const table = bots.locator('[data-testid="poker-table"]');
+  await expect(table).toHaveAttribute('data-felt', 'felt-lava');
+  expect(await table.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('radial-gradient');
+  const back = bots.locator('[data-testid^="bot-seat-"] [data-design="cards-cosmos"]').first();
+  await expect(back).toBeVisible({ timeout: 10_000 });
+  // The night sky: nebula glows in the back's own background.
+  expect(await back.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('radial-gradient');
+  // Your own cards: a plain face (no glow or pattern), the design's dark ink.
+  const face = bots.locator('[data-testid="hero-seat"] [data-face-up="true"][data-design="cards-cosmos"]').first();
+  await expect(face).toBeVisible({ timeout: 10_000 });
+  expect(await face.evaluate(el => getComputedStyle(el).backgroundImage)).not.toContain('radial-gradient');
 });
