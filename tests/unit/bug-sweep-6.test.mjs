@@ -18,7 +18,7 @@
  *   F15 Shop: three figures, the next unit at 1000, "Need" rounds up.
  *   F16 Bots header: "bots in", counting only bots with cards.
  *   F17 Raise menu: the slider ends at your whole stack; a capped All In says it covers all.
- *   F18 Fold with no bet says checking is free.
+ *   F18 Fold with no bet says staying is free.
  *   F19 Friends bar: "Copy", and the code gets its own row on narrow phones.
  *   F20 Friends seats: "Raise to 19,200".
  *   F21 Friends: a closed table's code leaves the Join box.
@@ -178,8 +178,8 @@ t('F17 raise menu: slider end is your stack; a capped All In covers all', () => 
   assert.equal(s.effectiveAllIn, 2925);
   assert.equal(s.maxTotal, 3300);
 });
-t('F18 Fold with no bet says checking is free', () => {
-  assert.match(src('src/components/shared/ActionButtons.jsx'), /id === 'fold' && !facingBet \? 'check is free'/);
+t('F18 Fold with no bet says staying is free', () => {
+  assert.match(src('src/components/shared/ActionButtons.jsx'), /id === 'fold' && !facingBet \? 'staying is free'/);
 });
 
 // ── F19, F20, F21 ───────────────────────────────────────────────────────────

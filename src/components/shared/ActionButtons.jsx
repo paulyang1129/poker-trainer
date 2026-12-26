@@ -62,9 +62,10 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
           const opening = id === 'raise' && !facingBet && chipsIn <= 0;
           const label = opening ? 'Bet' : btn.label;
           // With no bet to call, folding throws away a hand you could keep for
-          // free, so the Fold button says checking costs nothing.
+          // free, so the Fold button says staying in costs nothing (no "check" in it,
+          // so it can't be taken for the Check button).
           const sub = id === 'call' ? fmt(toCall) : opening ? 'open bet'
-            : id === 'fold' && !facingBet ? 'check is free' : btn.sub;
+            : id === 'fold' && !facingBet ? 'staying is free' : btn.sub;
           // A call that takes your whole stack says so in a small tag along the
           // button's bottom edge: it fits a phone-width button with a long amount
           // and doesn't make the button any taller.
