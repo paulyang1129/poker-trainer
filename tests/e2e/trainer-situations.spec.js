@@ -39,7 +39,7 @@ const main = (page) => page.locator('[data-testid="main-action-buttons"]');
 
 test('TS-01 · picker shows the groups and keeps the choice', async ({ page }) => {
   await open(page);
-  await expect(page.getByText('Practice Situations')).toBeVisible();
+  await expect(page.getByText('Deal me a spot')).toBeVisible();
   for (const g of ['mix', 'preflop', 'flop', 'turn', 'river']) {
     await expect(page.locator(`[data-testid="situation-group-${g}"]`)).toBeVisible();
   }
@@ -128,7 +128,7 @@ test('TS-05 · situations only: done goes back to the picker, and Deal Hand deal
   await expect(page.locator('[data-testid="situations-done"]')).toHaveText('Customize situations');
   await page.locator('[data-testid="situations-done"]').click();
 
-  await expect(page.getByText('Practice Situations')).toBeVisible();
+  await expect(page.getByText('Deal me a spot')).toBeVisible();
   await expect(page.locator('[data-testid="situation-group-preflop"]')).toContainText('0/1 right');
 
   await page.locator('[data-testid="deal-situation"]').click();

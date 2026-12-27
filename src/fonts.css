@@ -22,3 +22,28 @@
   font-display: swap;
   src: url('./assets/fonts/barlow-condensed-900.woff2') format('woff2');
 }
+
+/* Card room look (Trainer home and header). Fraunces for headings and IBM Plex
+   Sans for the words around them, both SIL Open Font License, bundled for the
+   same reason as Barlow Condensed. Latin subsets of the variable fonts. */
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url('./assets/fonts/fraunces-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/fraunces-italic-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('./assets/fonts/ibm-plex-sans-latin.woff2') format('woff2');
+}

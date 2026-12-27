@@ -8,12 +8,22 @@
 
 :root {
   /* Page / app shell */
-  --page-bg:            #0d0d0f;
+  --page-bg:            #0f2e21;   /* deep felt: the card room around every table */
   /* Brand palette */
   --brand-red:          #e03030;
   --brand-gold:         #f0a500;
   --surface-hud:        #111114;
   --border-hud:         #1a1a22;
+
+  /* Card room (header, Trainer home): ivory paper, brass, oxblood */
+  --room-ivory:         #f3ecdc;
+  --room-ivory-dim:     #b9b29f;
+  --room-brass:         #c9a25a;
+  --room-brass-light:   #e2c27f;
+  --room-oxblood:       #8a3b2a;
+  --room-rule:          #2c5a45;
+  --room-ink:           #1d2a22;
+  --room-ink-dim:       #5b5a4f;
 
   /* Felt */
   --felt-100:           #2a8a52;
@@ -85,17 +95,13 @@ body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
-  background-color: #0d0d0f;
+  background-color: var(--page-bg);
   color: #fff;
-  /* Subtle diagonal noise pattern — barely-visible felt texture */
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent 0px,
-    transparent 3px,
-    rgba(255,255,255,0.006) 3px,
-    rgba(255,255,255,0.006) 4px
-  );
 }
+
+/* Card room type: Fraunces headings, IBM Plex Sans for the words around them. */
+.font-room-serif { font-family: 'Fraunces', Georgia, serif; }
+.font-room-sans  { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 
 /* ── Hand History panel slide-up ─────────────────────────────────────────── */
 /* A chat bubble popping up from a player's avatar (friends/TableChat.jsx). */
@@ -368,21 +374,24 @@ body {
 /* Bottom action bar (Bot table, Trainer): solid backdrop that fades into the
    table above it, and room for the phone's home indicator below it. */
 .action-bar {
-  background: linear-gradient(to top, #0d0d0f 82%, rgba(13,13,15,0));
+  background: var(--page-bg);
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 
-/* Header tabs (tablets and computers; phones use the bottom bar). */
+/* Header tabs (tablets and computers; phones use the bottom bar): words on the
+   felt, the open one in ivory with a brass rule under it. */
 .header-tab {
-  font-size: 12px; padding: 5px 12px; color: #9ca3af; letter-spacing: 0.01em;
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 13px; padding: 6px 10px; color: var(--room-ivory-dim); letter-spacing: 0.01em;
+  border-bottom: 2px solid transparent; border-radius: 0;
 }
-.header-tab:hover { color: #fff; background: rgba(255,255,255,0.06); }
+.header-tab:hover { color: var(--room-ivory); }
 .header-tab.is-on, .header-tab.is-on:hover {
-  color: #fff; background: #e03030; box-shadow: 0 2px 8px rgba(224,48,48,0.4);
+  color: var(--room-ivory); border-bottom-color: var(--room-brass);
 }
 @media (min-width: 1024px) and (min-height: 600px) {
-  .header-tabs { padding: 4px; }
-  .header-tab { font-size: 14px; padding: 7px 16px; }
+  .header-tabs { gap: 12px; }
+  .header-tab { font-size: 15px; padding: 8px 12px; }
 }
 /* Phones held sideways: every pixel of height goes to the table. */
 @media (max-height: 500px) {
@@ -392,8 +401,8 @@ body {
 /* Phone tab bar (below the sm breakpoint). The page and the sticky action bar
    leave room for it and for the home indicator. */
 .bottom-tabs {
-  background: rgba(13,13,15,0.97);
-  border-top: 1px solid #1e1e24;
+  background: var(--page-bg);
+  border-top: 1px solid var(--room-rule);
   backdrop-filter: blur(12px);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -405,7 +414,7 @@ body {
     position: fixed; left: 0; right: 0; z-index: 30;
     bottom: calc(56px + env(safe-area-inset-bottom));
     padding: 14px 12px 10px;
-    background: linear-gradient(to top, #0d0d0f 78%, rgba(13,13,15,0));
+    background: var(--page-bg);
   }
   .has-start-bar { padding-bottom: 88px; }
   .action-bar { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 10px; }

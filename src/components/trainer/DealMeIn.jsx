@@ -1110,18 +1110,19 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   if (phase === 'idle') {
     return (
-      // On a computer: the picker and Deal on the left, leaks and stats on the right.
-      <div className="space-y-4 desk-cols">
+      // The card room: on a computer the spot and Deal on the left, your
+      // scorecard and leaks on the right; on a phone one column.
+      <div className="space-y-6 desk-cols desk-wide-left pt-2">
         {/* Deal first: the screen opens on the thing you came to do. */}
-        <div className="text-center space-y-3 pt-2">
+        <section className="space-y-5 text-left" style={{ color: 'var(--room-ivory)' }}>
+          <DailyGoal status={practiceStatus(practiceDays, Date.now())} />
+
           <div>
-            <h2 className="text-xl font-bold text-white">Practice Situations</h2>
-            <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">
-              Get dealt into a set-up spot, play it out, then see how you handled it.
+            <h2 className="font-room-serif text-[40px] lg:text-[56px] leading-[1.05]" style={{ fontWeight: 600 }}>Deal me a spot</h2>
+            <p className="font-room-sans text-[15px] mt-2 max-w-md" style={{ color: 'var(--room-ivory-dim)' }}>
+              You join a hand already under way, play it out, then see how you handled each decision.
             </p>
           </div>
-
-          <DailyGoal status={practiceStatus(practiceDays, Date.now())} />
 
           {leakFocus
             ? <LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} />
@@ -1129,26 +1130,31 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
                 players={drillPlayers} onPlayers={choosePlayers} kind={drillKind} onKind={chooseKind}
                 pos={drillPos} onPos={choosePos} stats={drillStats} />}
 
-          <button
-            data-testid="deal-situation"
-            onClick={dealSituationHand}
-            className="w-full text-white font-bold py-4 text-base tracking-widest
-              transition-all duration-150 active:scale-95 uppercase"
-            style={{
-              background: '#e03030',
-              borderRadius: 8,
-              letterSpacing: '0.12em',
-              boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
-            }}
-          >
-            ♠ Deal Hand
-          </button>
-        </div>
+          {/* Deal is a big ivory chip with an oxblood edge. */}
+          <div className="flex justify-center lg:justify-start pt-1">
+            <button
+              data-testid="deal-situation"
+              onClick={dealSituationHand}
+              className="font-room-serif rounded-full flex flex-col items-center justify-center leading-none transition-transform duration-150 active:scale-95 hover:scale-[1.03]"
+              style={{
+                width: 136, height: 136,
+                background: 'var(--room-ivory)',
+                color: '#123f2c',
+                border: '9px dashed var(--room-oxblood)',
+                boxShadow: '0 10px 24px rgba(0,0,0,0.35)',
+                fontWeight: 800,
+                fontSize: 26,
+              }}
+            >
+              <span>Deal</span> <span style={{ fontSize: 17, fontWeight: 600, marginTop: 4 }}>hand</span>
+            </button>
+          </div>
+        </section>
 
-        <div className="space-y-4">
-          {!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}
-
+        <div className="space-y-5">
           <StatsPanel stats={stats} onReset={setStats} />
+
+          {!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}
         </div>
       </div>
     );

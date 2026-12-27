@@ -10,6 +10,7 @@
 - Dark theme (deep green felt / casino aesthetic)
 - Clean, modern UI — not cluttered
 - Mobile-friendly
+- **Card room** look (Dec 2026, Paul's pick): the page is deep felt (`--page-bg` #0f2e21) behind every tab; the header and the Trainer home use ivory (`--room-ivory`), brass (`--room-brass`, rules and outlines), oxblood (`--room-oxblood`) and the bundled Fraunces (headings, `.font-room-serif`) and IBM Plex Sans (`.font-room-sans`). Tokens in `src/index.css`. Header tabs are words with a brass underline, no icons; the Trainer's filters are words in ruled rows under a sentence that reads them back (`spotSentence` in SituationPicker.jsx); Deal is an ivory chip; StatsPanel is an ivory scorecard. Paul asked for no gradients, no identical card grids and no emoji icons
 
 ## Code Rules
 - Keep components small and focused (one responsibility each)

@@ -28,7 +28,7 @@ const main = (page) => page.locator('[data-testid="main-action-buttons"]');
 test('LF-01 · no spots yet: the leak finder says what it needs', async ({ page }) => {
   await open(page);
   await expect(page.locator('[data-testid="leak-finder"]')).toBeVisible();
-  await expect(page.locator('[data-testid="leak-finder-empty"]')).toContainText('Play 8 more practice spots');
+  await expect(page.locator('[data-testid="leak-finder-empty"]')).toContainText('After 8 more practice spots');
 });
 
 test('LF-02 · practising a spot that keeps going wrong', async ({ page }) => {

@@ -80,9 +80,9 @@ test('RS-02 · Trainer: the same spot comes back, then its review, counted once'
 
   // Back to the picker: a reload then stays on the picker.
   await page.getByRole('button', { name: /Customize situations/ }).click();
-  await expect(page.getByText('Practice Situations')).toBeVisible();
+  await expect(page.getByText('Deal me a spot')).toBeVisible();
   await page.reload({ waitUntil: 'networkidle' });
-  await expect(page.getByText('Practice Situations')).toBeVisible();
+  await expect(page.getByText('Deal me a spot')).toBeVisible();
 });
 
 test('RS-03 · Bots: back at the same table with the same bots and reserve', async ({ page }) => {

@@ -15,22 +15,20 @@ export default function DailyGoal({ status }) {
       ? (inSet ? `Goal reached. ${goal - inSet} more ${goal - inSet === 1 ? 'finishes' : 'finish'} your next set.` : `Goal reached: ${today} spots today.`)
       : `${left} more ${left === 1 ? 'spot' : 'spots'} to reach today's goal.`;
   return (
-    <section data-testid="daily-goal" className="rounded-2xl border p-3 text-left space-y-2"
-      style={{ background: '#121215', borderColor: met ? 'rgba(52,211,153,0.35)' : 'rgba(255,255,255,0.1)' }}>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] uppercase tracking-widest text-gray-500">Today</p>
-        <p data-testid="daily-streak" className="text-[11px] font-semibold" style={{ color: streak ? '#fbbf24' : '#6b7280' }}>
+    <section data-testid="daily-goal" className="font-room-sans text-left space-y-1.5">
+      <p className="flex flex-wrap items-baseline gap-x-2 text-[12px] uppercase tracking-[0.14em] text-[color:var(--room-ivory-dim)]">
+        <span>Today</span>
+        <span aria-hidden="true">·</span>
+        <span><span data-testid="daily-count" className="text-[color:var(--room-ivory)] font-semibold tabular-nums">{dailyCount(status)}</span> spots</span>
+        <span aria-hidden="true">·</span>
+        <span data-testid="daily-streak" style={{ color: streak ? 'var(--room-brass-light)' : undefined }}>
           {streak ? `${streak} ${streak === 1 ? 'day' : 'days'} in a row` : 'No streak yet'}
-        </p>
+        </span>
+      </p>
+      <div className="h-0.5 max-w-sm bg-[color:var(--room-rule)]" aria-hidden="true">
+        <div className="h-full transition-all" style={{ width: `${pct}%`, background: met ? '#7fc49a' : 'var(--room-brass)' }} />
       </div>
-      <div className="flex items-baseline gap-2">
-        <span data-testid="daily-count" className="text-lg font-extrabold text-white tabular-nums">{dailyCount(status)}</span>
-        <span className="text-xs text-gray-400">spots</span>
-      </div>
-      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: met ? '#34d399' : '#e03030' }} />
-      </div>
-      <p className="text-[11px] text-gray-400">{line}</p>
+      <p className="text-[13px] text-[color:var(--room-ivory-dim)]">{line}</p>
     </section>
   );
 }

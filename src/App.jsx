@@ -526,38 +526,24 @@ export default function App() {
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
 
   return (
-    <div className="min-h-screen text-white" style={{ background: '#0d0d0f' }}>
+    <div className="min-h-screen text-white" style={{ background: 'var(--page-bg)' }}>
 
       {/* Sticky top navigation bar */}
       <header
         className="sticky top-0 z-50 w-full"
         style={{
-          background: 'rgba(13,13,15,0.96)',
-          borderBottom: '1px solid #1a1a22',
+          background: 'var(--page-bg)',
+          borderBottom: '1px solid var(--room-rule)',
           backdropFilter: 'blur(12px)',
         }}
       >
         <div className="app-header-inner max-w-xl lg:max-w-5xl mx-auto px-3 py-2 flex items-center gap-2">
 
-          {/* Left: logo mark */}
-          <div
-            className="flex items-center gap-1.5 shrink-0 select-none"
-            style={{ fontFamily: "'Barlow Condensed', 'Impact', sans-serif" }}
-          >
-            <span style={{ color: '#e03030', fontSize: 20, lineHeight: 1, fontWeight: 900 }}>♠</span>
-            {/* Wordmark only from lg (1024px) up, where the header is wider: with
-                five tabs it pushed them into the chip balance below that (four now). */}
-            <span
-              className="hidden lg:inline"
-              style={{
-                fontWeight: 800,
-                fontSize: 13,
-                letterSpacing: '0.12em',
-                color: '#fff',
-                lineHeight: 1,
-                textTransform: 'uppercase',
-              }}
-            >
+          {/* Left: the wordmark in Fraunces. Below lg (1024px) only the initials,
+              so the tabs keep their room beside the chip balance. */}
+          <div className="font-room-serif flex items-center shrink-0 select-none" style={{ color: 'var(--room-ivory)', lineHeight: 1 }}>
+            <span className="lg:hidden" aria-hidden="true" style={{ fontWeight: 800, fontSize: 18 }}>PT</span>
+            <span className="hidden lg:inline" style={{ fontWeight: 800, fontSize: 21, letterSpacing: '0.01em' }}>
               Poker Trainer
             </span>
           </div>
@@ -565,18 +551,14 @@ export default function App() {
           {/* Center: tab navigation (phones use the bottom tab bar). Readable
               labels with the phone bar's icons; icons from lg up, where there's room. */}
           {!isPhone && <nav aria-label="Modes" className="flex flex-1 justify-center min-w-0">
-            <div
-              className="header-tabs flex gap-1 p-0.5 rounded-full"
-              style={{ background: '#141416', border: '1px solid #1e1e24' }}
-            >
+            <div className="header-tabs flex gap-1">
               {TABS.map(({ id, label }) => (
                 <button
                   key={id}
                   onClick={() => handleTabChange(id)}
                   aria-current={tab === id ? 'page' : undefined}
-                  className={`header-tab relative flex items-center gap-1.5 rounded-full font-semibold transition-colors duration-150 active:scale-95 ${tab === id ? 'is-on' : ''}`}
+                  className={`header-tab relative flex items-center font-medium transition-colors duration-150 ${tab === id ? 'is-on' : ''}`}
                 >
-                  <span className="hidden lg:inline-flex"><TabIcon id={id} active={tab === id} size={16} onRed /></span>
                   {label}
                   {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
                     <span
@@ -596,41 +578,31 @@ export default function App() {
           {/* Right: user HUD */}
           <div className="flex items-center gap-1.5 shrink-0">
 
-            {/* Chip balance counter */}
-            <div
-              className="flex items-center gap-1.5 px-2 py-1 rounded"
-              style={{ background: '#141416', border: '1px solid #222228' }}
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <circle cx="6" cy="6" r="5" fill="#f0a500" opacity="0.9"/>
-                <circle cx="6" cy="6" r="5" stroke="rgba(0,0,0,0.3)" strokeWidth="0.8"/>
-                <ellipse cx="6" cy="5.5" rx="2.8" ry="2.8" fill="rgba(255,255,255,0.18)"/>
-                <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
-                  fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
-              </svg>
-              <span className="hidden sm:inline" style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>
+            {/* Chip balance, in brass on the felt */}
+            <div className="font-room-sans flex items-center px-1" style={{ color: 'var(--room-brass-light)' }}>
+              <span className="hidden sm:inline" style={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                 ${headerChips.toLocaleString()}
               </span>
               {/* Short form on phones so the tabs keep their room */}
-              <span className="sm:hidden" title={`$${headerChips.toLocaleString()}`} style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+              <span className="sm:hidden" title={`$${headerChips.toLocaleString()}`} style={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                 ${compactChips(headerChips)}
               </span>
             </div>
 
-            {/* Get Chips — compact label on narrow screens */}
+            {/* Chip shop: an outlined brass pill */}
             <button
               data-testid="add-chips"
               onClick={handleAddChips}
-              className="font-bold rounded transition-all duration-150 active:scale-95 whitespace-nowrap"
+              className="font-room-sans rounded-full transition-colors duration-150 active:scale-95 whitespace-nowrap hover:bg-white/5"
               style={{
-                background: '#e03030',
-                color: '#fff',
-                fontSize: 11,
-                padding: '5px 8px',
+                background: 'transparent',
+                color: 'var(--room-ivory)',
+                border: '1px solid var(--room-brass)',
+                fontSize: 12,
+                fontWeight: 500,
+                padding: '5px 12px',
                 minHeight: 32,
                 minWidth: 32,
-                letterSpacing: '0.04em',
-                boxShadow: '0 2px 8px rgba(224,48,48,0.35)',
               }}
             >
               <span className="hidden sm:inline">+ Chips</span>
@@ -749,7 +721,7 @@ export default function App() {
             onClick={() => handleTabChange(id)}
             aria-current={tab === id ? 'page' : undefined}
             className="relative flex flex-col items-center justify-center gap-0.5 font-semibold active:scale-95 transition-transform"
-            style={{ minHeight: 56, fontSize: 11, color: tab === id ? '#fff' : '#8b8b94' }}
+            style={{ minHeight: 56, fontSize: 11, color: tab === id ? 'var(--room-ivory)' : 'var(--room-ivory-dim)' }}
           >
             <TabIcon id={id} active={tab === id} />
             {label}
@@ -765,9 +737,9 @@ export default function App() {
 }
 
 // Bottom-tab icons: a magnifier over a card (Review), a target (Trainer), a table (Bots), two people (Friends).
-// onRed: drawn on the header's red pill, so the active icon stays white.
-function TabIcon({ id, active, size = 22, onRed = false }) {
-  const c = active && !onRed ? '#e03030' : 'currentColor';
+// The open tab's icon is brass, like the header's underline.
+function TabIcon({ id, active, size = 22 }) {
+  const c = active ? '#c9a25a' : 'currentColor';
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
   if (id === 'evaluator') return (
     <svg {...common}><rect x="4" y="3" width="11" height="15" rx="2" /><circle cx="15.5" cy="15.5" r="3.5" /><path d="M18 18l3 3" /></svg>
