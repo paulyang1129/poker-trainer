@@ -18,7 +18,7 @@ export default function GameOver({ playerChips, oppChips, onRebuy, stats }) {
         </p>
       </div>
 
-      <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2 text-left max-w-xs mx-auto">
+      <div className="lobby-panel p-4 space-y-2 text-left max-w-xs mx-auto">
         <div className="flex justify-between text-sm">
           <span className="text-gray-400">Your chips</span>
           <span className="font-bold" style={{ color: playerBroke ? '#ef4444' : '#f0a500' }}>
@@ -50,16 +50,15 @@ export default function GameOver({ playerChips, oppChips, onRebuy, stats }) {
 
       <button
         onClick={onRebuy}
-        className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest
+        className="text-white font-bold py-4 px-10 text-base
           transition-all duration-150 active:scale-95"
         style={{
-          background: '#e03030',
-          borderRadius: 8,
-          letterSpacing: '0.1em',
-          boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+          background: '#e0312b',
+          borderRadius: 9999
+
         }}
       >
-        ♠ Rebuy — 1,000,000 Chips
+        Rebuy — 1,000,000 Chips
       </button>
     </div>
   );

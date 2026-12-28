@@ -8,12 +8,27 @@
 
 :root {
   /* Page / app shell */
-  --page-bg:            #0d0d0f;
+  --page-bg:            #141416;   /* the lobby's charcoal */
   /* Brand palette */
   --brand-red:          #e03030;
   --brand-gold:         #f0a500;
   --surface-hud:        #111114;
   --border-hud:         #1a1a22;
+
+  /* Lobby look (every tab): black header, charcoal page, solid panels with a
+     hairline, red for action, gold for money, green for counts. */
+  --lobby-header:       #0b0b0c;
+  --lobby-side:         #0f0f11;
+  --lobby-panel:        #1c1c1f;
+  --lobby-panel-hi:     #242428;
+  --lobby-line:         #2c2c31;
+  --lobby-red:          #e0312b;
+  --lobby-red-soft:     #ff5a4f;
+  --lobby-red-deep:     #5a1410;
+  --lobby-gold:         #f2c14e;
+  --lobby-green:        #3ccf6e;
+  --lobby-green-deep:   #14482b;
+  --lobby-muted:        #9a9aa3;
 
   /* Felt */
   --felt-100:           #2a8a52;
@@ -83,19 +98,27 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
-  background-color: #0d0d0f;
+  background-color: var(--page-bg);
   color: #fff;
-  /* Subtle diagonal noise pattern — barely-visible felt texture */
-  background-image: repeating-linear-gradient(
-    -45deg,
-    transparent 0px,
-    transparent 3px,
-    rgba(255,255,255,0.006) 3px,
-    rgba(255,255,255,0.006) 4px
-  );
 }
+
+/* Lobby building blocks, shared by every tab. */
+.lobby-panel { background: var(--lobby-panel); border: 1px solid var(--lobby-line); border-radius: 12px; }
+.lobby-title { font-size: 22px; font-weight: 500; color: #fff; }
+.lobby-btn {
+  background: var(--lobby-red); color: #fff; border-radius: 9999px; font-weight: 700;
+  transition: background-color 150ms, transform 150ms;
+}
+.lobby-btn:hover { background: #c8261f; }
+.lobby-btn:active { transform: scale(0.97); }
+.lobby-btn-outline {
+  background: transparent; color: var(--lobby-red-soft); border: 1.5px solid var(--lobby-red);
+  border-radius: 9999px; font-weight: 500; transition: background-color 150ms;
+}
+.lobby-btn-outline:hover { background: #2a1513; }
+.lobby-pill-green { background: var(--lobby-green-deep); color: var(--lobby-green); border-radius: 9999px; font-weight: 700; }
 
 /* ── Hand History panel slide-up ─────────────────────────────────────────── */
 /* A chat bubble popping up from a player's avatar (friends/TableChat.jsx). */
@@ -368,32 +391,33 @@ body {
 /* Bottom action bar (Bot table, Trainer): solid backdrop that fades into the
    table above it, and room for the phone's home indicator below it. */
 .action-bar {
-  background: linear-gradient(to top, #0d0d0f 82%, rgba(13,13,15,0));
+  background: var(--page-bg);
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 
-/* Header tabs (tablets and computers; phones use the bottom bar). */
+/* Header tabs (tablets and computers; phones use the bottom bar): tall blocks
+   on the black bar, the open one filled dark red with a red rule under it. */
 .header-tab {
-  font-size: 12px; padding: 5px 12px; color: #9ca3af; letter-spacing: 0.01em;
+  font-size: 15px; font-weight: 500; padding: 0 14px; color: #fff;
+  border-bottom: 3px solid transparent; border-radius: 0;
 }
-.header-tab:hover { color: #fff; background: rgba(255,255,255,0.06); }
+.header-tab:hover { background: #1a1a1d; }
 .header-tab.is-on, .header-tab.is-on:hover {
-  color: #fff; background: #e03030; box-shadow: 0 2px 8px rgba(224,48,48,0.4);
+  background: var(--lobby-red-deep); border-bottom-color: var(--lobby-red);
 }
 @media (min-width: 1024px) and (min-height: 600px) {
-  .header-tabs { padding: 4px; }
-  .header-tab { font-size: 14px; padding: 7px 16px; }
+  .header-tab { font-size: 18px; padding: 0 22px; }
 }
 /* Phones held sideways: every pixel of height goes to the table. */
 @media (max-height: 500px) {
-  .header-tab { font-size: 11px; line-height: 16px; padding: 4px 10px; }
+  .header-tab { font-size: 12px; padding: 0 10px; }
 }
 
 /* Phone tab bar (below the sm breakpoint). The page and the sticky action bar
    leave room for it and for the home indicator. */
 .bottom-tabs {
-  background: rgba(13,13,15,0.97);
-  border-top: 1px solid #1e1e24;
+  background: var(--lobby-header);
+  border-top: 1px solid var(--lobby-line);
   backdrop-filter: blur(12px);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -405,7 +429,7 @@ body {
     position: fixed; left: 0; right: 0; z-index: 30;
     bottom: calc(56px + env(safe-area-inset-bottom));
     padding: 14px 12px 10px;
-    background: linear-gradient(to top, #0d0d0f 78%, rgba(13,13,15,0));
+    background: var(--page-bg);
   }
   .has-start-bar { padding-bottom: 88px; }
   .action-bar { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 10px; }
@@ -715,7 +739,7 @@ summary::-webkit-details-marker { display: none; }
   position: absolute; top: -8px; left: -10px; z-index: 6;
   width: 22px; height: 22px; border-radius: 9999px;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(160deg, #9ca3af, #4b5563);
+  background: #6b7280;
   border: 1.5px solid rgba(0,0,0,0.55);
   box-shadow: 0 2px 6px rgba(0,0,0,0.55);
   cursor: pointer;
@@ -742,3 +766,24 @@ summary::-webkit-details-marker { display: none; }
 @media (max-width: 400px) and (orientation: portrait) {
   .bots-in-count { display: none; }
 }
+
+/* Trainer lobby (DealMeIn's start screen). Phones: the Deal strip, then the
+   side menu, then the rest. Computers: the side menu down the left. */
+.trainer-lobby {
+  display: grid; gap: 20px;
+  grid-template-areas: "strip" "side" "rest";
+  padding-top: 8px;
+}
+.trainer-lobby-strip { grid-area: strip; }
+.trainer-lobby-side  { grid-area: side; }
+.trainer-lobby-rest  { grid-area: rest; min-width: 0; }
+@media (min-width: 1024px) and (min-height: 600px) {
+  .trainer-lobby {
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-areas: "side strip" "side rest";
+    grid-template-rows: auto 1fr;
+    column-gap: 28px; row-gap: 28px; align-items: start;
+  }
+}
+.quick-spots-row::-webkit-scrollbar { height: 6px; }
+.quick-spots-row::-webkit-scrollbar-thumb { background: var(--lobby-line); border-radius: 3px; }

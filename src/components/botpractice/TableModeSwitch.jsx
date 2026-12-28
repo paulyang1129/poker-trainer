@@ -7,8 +7,7 @@ const MODES = [
 
 export default function TableModeSwitch({ mode, onChange }) {
   return (
-    <div className="flex rounded-2xl border p-1 gap-1" role="group" aria-label="Game type"
-      style={{ background: 'rgba(255,255,255,0.04)', borderColor: 'rgba(255,255,255,0.1)' }}>
+    <div className="flex" role="group" aria-label="Game type" style={{ borderBottom: '1px solid var(--lobby-line)' }}>
       {MODES.map(m => {
         const on = m.id === mode;
         return (
@@ -17,12 +16,13 @@ export default function TableModeSwitch({ mode, onChange }) {
             data-testid={`mode-${m.id}`}
             aria-pressed={on}
             onClick={() => onChange(m.id)}
-            className="flex-1 rounded-xl font-bold text-sm transition-all duration-150 active:scale-[0.98]"
+            className="flex-1 font-medium text-[16px] transition-colors duration-150 hover:bg-white/5"
             style={{
-              minHeight: 44,
-              background: on ? '#c02020' : 'transparent',
-              color: on ? '#fff' : '#9ca3af',
-              boxShadow: on ? '0 2px 10px rgba(224,48,48,0.3)' : 'none',
+              minHeight: 48,
+              background: on ? 'var(--lobby-red-deep)' : 'transparent',
+              color: on ? '#fff' : 'var(--lobby-muted)',
+              borderBottom: `3px solid ${on ? 'var(--lobby-red)' : 'transparent'}`,
+              marginBottom: -1,
             }}
           >
             {m.label}

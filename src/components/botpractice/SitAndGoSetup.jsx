@@ -7,7 +7,7 @@ import {
   SNG_START_STACK, SNG_BLINDS, SNG_SPEEDS, sngEntry, payouts, ordinal, sngRecord,
 } from '../../engine/sitAndGo.js';
 
-const card = 'bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3';
+const card = 'lobby-panel p-4 space-y-3';
 const label = 'text-[10px] uppercase tracking-widest text-gray-500';
 
 // Hand history from the setup screen, as a link after the screen's intro line.
@@ -137,10 +137,10 @@ export default function SitAndGoSetup({ bank, levelId, onPickLevel, botCount, on
         data-testid="sng-start"
         disabled={!canPlay}
         onClick={onStart}
-        className="w-full text-white font-bold py-4 text-base tracking-widest uppercase transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-        style={{ background: '#e03030', borderRadius: 8, boxShadow: canPlay ? '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' : 'none' }}
+        className="w-full text-white font-bold py-4 text-base transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+        style={{ background: '#e0312b', borderRadius: 9999 }}
       >
-        ♠ Pay {shortChips(entry)} and start
+        Pay {shortChips(entry)} and start
       </button>
       </div>
       </div>

@@ -69,7 +69,7 @@ const WATCH_STREET_DELAY = 450; // ms before the next street is dealt
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-export default function BotPractice({ onHandActiveChange, active = true, playerAvatar = null, playerLook = null, freeChips = null, onClaimFreeChips = null, onOpenShop = null }) {
+export default function BotPractice({ onHandActiveChange, active = true, modeRequest = null, playerAvatar = null, playerLook = null, freeChips = null, onClaimFreeChips = null, onOpenShop = null }) {
   const [phase, setPhase]                     = useState('setup');
   const [botCount, setBotCount]               = useState(() => Number(loadPref('poker-trainer-botCount', '5')) || 5);
   const [bots, setBots]                       = useState([]);
@@ -2094,6 +2094,11 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
   // ── Render: Setup ─────────────────────────────────────────────────────────────
 
   const pickMode = (m) => { setTableMode(m); savePref('poker-trainer-botMode', m); };
+  // The Trainer lobby's Bots table or Sit & Go banner: show that setup, unless
+  // a table is already being played.
+  useEffect(() => {
+    if (modeRequest && phase === 'setup' && (modeRequest.mode === 'sng' || modeRequest.mode === 'cash')) setTableMode(modeRequest.mode);
+  }, [modeRequest?.at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Your Bots table is open in another tab of this browser (one per browser).
   if (phase === 'setup' && seatNote === 'elsewhere') {
@@ -2115,8 +2120,8 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         <button
           data-testid="seat-play-here"
           onClick={playHereInstead}
-          className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest transition-all duration-150 active:scale-95"
-          style={{ background: '#e03030', borderRadius: 8, boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' }}
+          className="text-white font-bold py-4 px-10 text-base transition-all duration-150 active:scale-95"
+          style={{ background: '#e0312b', borderRadius: 9999 }}
         >
           Play here instead
         </button>
@@ -2243,18 +2248,17 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         <HandHistoryPanel open={showHistory} onClose={() => setShowHistory(false)} />
         <TableModeSwitch mode={tableMode} onChange={pickMode} />
 
-        <div className="text-center">
-          <h2 className="text-xl font-bold text-white">Bot Practice</h2>
-          <p className="text-sm text-gray-500 mt-1">
+        <div className="text-left">
+          <h2 className="lobby-title">Bot Practice</h2>
+          <p className="text-sm mt-1" style={{ color: 'var(--lobby-muted)' }}>
             Casual play — no coaching, just poker. <SetupHistoryLink onClick={() => setShowHistory(true)} />
           </p>
         </div>
 
         {/* Play now: your last table in one tap (like a lobby's quick seat). */}
         {quickSeat && (
-          <section data-testid="quick-seat" className="rounded-2xl border p-4 space-y-4 desk-narrow"
-            style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.1)' }}>
-            <p className="text-[10px] uppercase tracking-widest text-gray-500">Your table</p>
+          <section data-testid="quick-seat" className="lobby-panel p-5 space-y-4 desk-narrow">
+            <p className="text-[13px]" style={{ color: 'var(--lobby-muted)' }}>Your table</p>
             <div className="flex items-center gap-3">
               <LevelChip rim={level.chip.rim} ins={level.chip.ins} label={shortChips(TABLE_MIN)} />
               <div className="min-w-0">
@@ -2267,15 +2271,15 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
             <button
               data-testid="play-now"
               onClick={startCash}
-              className="w-full text-white font-bold py-4 text-base tracking-widest uppercase transition-all duration-150 active:scale-95"
-              style={{ background: '#e03030', borderRadius: 8, boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' }}
+              className="w-full text-white font-bold py-4 text-base transition-all duration-150 active:scale-95"
+              style={{ background: '#e0312b', borderRadius: 9999 }}
             >
-              ♠ Play now
+              Play now
             </button>
             <button
               data-testid="change-table"
               onClick={() => setFullSetup(true)}
-              className="w-full rounded-lg py-2 text-sm font-semibold text-gray-300 bg-white/5 hover:bg-white/10"
+              className="lobby-btn-outline w-full py-2.5 text-sm"
             >
               Change table
             </button>
@@ -2293,7 +2297,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         />
 
         <div className="space-y-6">
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
+        <div className="lobby-panel p-5 space-y-4">
           <p className="text-[10px] uppercase tracking-widest text-gray-500 text-center">Number of Opponents</p>
           <div className="flex justify-center gap-3">
             {[1, 2, 3, 4, 5].map(n => (
@@ -2317,7 +2321,7 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
         </div>
 
         {/* Buy-in selector */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+        <div className="lobby-panel p-4 space-y-3">
           <div className="flex justify-between items-center">
             <span className="text-[10px] uppercase tracking-widest text-gray-500">Chip Bank</span>
             <span className="font-bold font-mono" style={{ color: '#f0a500', fontSize: 13 }}>
@@ -2457,15 +2461,14 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           <button
             disabled={!canPlay}
             onClick={startCash}
-            className="w-full text-white font-bold py-4 text-base tracking-widest uppercase
+            className="w-full text-white font-bold py-4 text-base
               transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
             style={{
-              background: '#e03030',
-              borderRadius: 8,
-              boxShadow: canPlay ? '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' : 'none',
+              background: '#e0312b',
+              borderRadius: 9999
             }}
           >
-            ♠ Start Playing
+            Start Playing
           </button>
         </div>
         </div>
@@ -2503,15 +2506,14 @@ export default function BotPractice({ onHandActiveChange, active = true, playerA
           // A cash table leaves the same way Stand Up does, so the sitting's
           // summary shows (the bank already holds the last hand's result).
           onClick={sng ? returnToSetup : handleLeave}
-          className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest
+          className="text-white font-bold py-4 px-10 text-base
             transition-all duration-150 active:scale-95"
           style={{
-            background: '#e03030',
-            borderRadius: 8,
-            boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
+            background: '#e0312b',
+            borderRadius: 9999
           }}
         >
-          ♠ Play Again
+          Play Again
         </button>
       </div>
     );

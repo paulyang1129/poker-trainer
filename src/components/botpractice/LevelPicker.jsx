@@ -48,7 +48,7 @@ const accentOf = L => (L.chip.rim === '#111827' ? L.chip.ins : L.chip.rim === '#
 // price (a Sit & Go shows its entry there instead of the buy-in range).
 export default function LevelPicker({ levelId, bank, onPick, priceLabel = 'Buy-in', priceSub = L => `to ${shortChips(maxBuyIn(L))}`, showBlinds = true }) {
   return (
-    <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+    <div className="lobby-panel p-4 space-y-3">
       <div className="flex items-baseline justify-between">
         <p className="text-[10px] uppercase tracking-widest text-gray-500">Table Level</p>
         <p className="text-[10px] uppercase tracking-widest text-gray-500">{priceLabel}</p>

@@ -13,7 +13,7 @@ import { botAvatarStyle } from '../../ui/theme';
 import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
-const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
+const input = { background: '#111113', border: '1px solid var(--lobby-line)', color: '#fff' };
 const quiet = { color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' };
 
 function Amount({ value, setValue, testid, label, placeholder }) {

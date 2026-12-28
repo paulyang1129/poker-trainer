@@ -47,11 +47,17 @@ export default function EvaluatorTab({ strength }) {
   };
   return (
     <div className="space-y-3">
-      <div role="tablist" aria-label="Review tools" className="grid grid-cols-3 gap-1 rounded-xl bg-white/5 border border-white/10 p-1">
+      <div role="tablist" aria-label="Review tools" className="grid grid-cols-3" style={{ borderBottom: '1px solid var(--lobby-line)' }}>
         {MODES.map(m => (
           <button key={m.id} type="button" role="tab" aria-selected={mode === m.id}
             data-testid={`evaluator-mode-${m.id}`} onClick={() => pick(m.id)}
-            className={`rounded-lg py-2 px-1 text-xs font-bold leading-tight transition-colors ${mode === m.id ? 'bg-[#e03030] text-white' : 'text-gray-400 hover:text-white'}`}>
+            className="py-3 px-1 text-[14px] font-medium leading-tight transition-colors hover:bg-white/5"
+            style={{
+              background: mode === m.id ? 'var(--lobby-red-deep)' : 'transparent',
+              color: mode === m.id ? '#fff' : 'var(--lobby-muted)',
+              borderBottom: `3px solid ${mode === m.id ? 'var(--lobby-red)' : 'transparent'}`,
+              marginBottom: -1,
+            }}>
             {m.label}
           </button>
         ))}

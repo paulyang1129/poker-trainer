@@ -29,7 +29,7 @@ import SetSummary from './SetSummary';
 import { DAILY_GOAL, practiceStatus, setSummary } from '../../engine/dailyPractice.js';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
-  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters, bannerStreets,
+  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters, handsIn, bannerStreets,
   gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers, knownKind, knownPosition,
 } from '../../engine/situations.js';
 import {
@@ -42,7 +42,9 @@ import SpotHistory, { SpotHistoryToggle } from './SpotHistory';
 import { spotActionLog } from '../../engine/spotHistory.js';
 import { testOverrides } from '../../engine/testOverrides.js';
 import { isAutomatedBrowser, resumeOn } from '../../ui/automation';
-import SituationPicker from './SituationPicker';
+import SituationPicker, { spotLine } from './SituationPicker';
+import QuickSpots from './QuickSpots';
+import PlayModes from './PlayModes';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { SHOWDOWN_HOLD_MS, WIN_FLIGHT_MS, COLLECT_LANDED_MS, COLLECT_CLEAR_MS, slowWinMoment } from '../../ui/winMoment';
@@ -103,7 +105,7 @@ function resumedTrainer() {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
-function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', onHandActiveChange }, ref) {
+function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', onHandActiveChange, onOpenMode = null }, ref) {
   const [phase, setPhase]           = useState('idle');
   const side = useSideLayout(); // phone held sideways: buttons beside the table
   // Computer screens: the story beside the table, and a bigger table.
@@ -539,7 +541,12 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
   // Deals a practice situation: the cards, pot, stacks and the action so far are
   // set up from the spot, and the hand plays on from the player's decision.
-  const dealSituationHand = () => {
+  // preset: a quick spot's filters ({ group, stack, players, kind, pos }); with
+  // none (or a click event) the deal uses the filters chosen in the side menu.
+  const dealSituationHand = (preset) => {
+    const f = preset && preset.group
+      ? preset
+      : { group: drillGroup, stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos };
     setSetDone(null);
     if (STREETS.includes(phase) || phase === 'multiway') return;
     // Test override: 'spot-id', 'spot-id#variant' or 'spot-id@depthBB'.
@@ -550,12 +557,12 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const focus = leakFocusRef.current;
     const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
-      ?? pickSituation(drillGroup, recentSpotsRef.current, Math.random, drillStack, drillPlayers, drillKind, drillPos);
+      ?? pickSituation(f.group, recentSpotsRef.current, Math.random, f.stack, f.players, f.kind, f.pos);
     // The stack and kind the deal picks a depth by, after the same fallback the
     // pick made (and the picker shows): a filter with no spot here is 'any', so
     // it can't pull the deal to a depth of another kind (River + Vs all-in +
     // Deep: no deep all-in river spot, so the all-in at its own depth).
-    const used = resolveFilters(drillGroup, { stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos });
+    const used = resolveFilters(f.group, { stack: f.stack, players: f.players, kind: f.kind, pos: f.pos });
     const args = {
       sitId: sit.id,
       variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
@@ -819,6 +826,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const choosePlayers = (pl) => { setDrillPlayers(pl); savePref('poker-trainer-situation-players', pl); };
   const chooseKind = (k) => { setDrillKind(k); savePref('poker-trainer-situation-kind', k); };
   const choosePos = (p) => { setDrillPos(p); savePref('poker-trainer-situation-position', p); };
+  const dealQuickSpot = (q) => {
+    chooseGroup(q.group); chooseStack(q.stack); choosePlayers(q.players); chooseKind(q.kind); choosePos(q.pos);
+    dealSituationHand(q);
+  };
 
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
@@ -1109,46 +1120,63 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // ── Idle screen ───────────────────────────────────────────────────────────────
 
   if (phase === 'idle') {
+    const nextUsed = resolveFilters(drillGroup, { stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos });
+    const nextHands = handsIn(nextUsed.spots, nextUsed.stack, nextUsed.kind);
     return (
-      // On a computer: the picker and Deal on the left, leaks and stats on the right.
-      <div className="space-y-4 desk-cols">
+      // The Trainer's lobby: the side menu of filters on the left (above the
+      // rest on a phone, under the Deal strip), the next spot, quick spots,
+      // your accuracy and leaks, and the other ways to play.
+      <div className="trainer-lobby">
         {/* Deal first: the screen opens on the thing you came to do. */}
-        <div className="text-center space-y-3 pt-2">
-          <div>
-            <h2 className="text-xl font-bold text-white">Practice Situations</h2>
-            <p className="text-sm text-gray-400 mt-1 max-w-xs mx-auto">
-              Get dealt into a set-up spot, play it out, then see how you handled it.
-            </p>
-          </div>
-
-          <DailyGoal status={practiceStatus(practiceDays, Date.now())} />
-
-          {leakFocus
-            ? <LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} />
-            : <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack}
-                players={drillPlayers} onPlayers={choosePlayers} kind={drillKind} onKind={chooseKind}
-                pos={drillPos} onPos={choosePos} stats={drillStats} />}
-
+        <section className="trainer-lobby-strip lobby-panel flex flex-wrap items-center justify-between gap-4 p-5 text-left" aria-label="Your next spot">
+          {leakFocus ? (
+            <div className="flex-1 min-w-[240px]"><LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} /></div>
+          ) : (
+            <div className="min-w-0">
+              <p className="text-[14px]" style={{ color: 'var(--lobby-muted)' }}>Your next spot</p>
+              <h2 className="text-[24px] lg:text-[28px] font-bold leading-tight mt-1">{spotLine(nextUsed)}</h2>
+              <p className="text-[14px] mt-1" style={{ color: 'var(--lobby-muted)' }}>
+                <span className="font-medium" style={{ color: 'var(--lobby-green)' }}>{nextHands.toLocaleString('en-US')} situations</span>. Play it out, then see each decision graded.
+              </p>
+            </div>
+          )}
           <button
             data-testid="deal-situation"
             onClick={dealSituationHand}
-            className="w-full text-white font-bold py-4 text-base tracking-widest
-              transition-all duration-150 active:scale-95 uppercase"
-            style={{
-              background: '#e03030',
-              borderRadius: 8,
-              letterSpacing: '0.12em',
-              boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)',
-            }}
+            className="lobby-btn shrink-0 text-[18px] lg:text-[20px]"
+            style={{ padding: '14px 40px', minHeight: 52 }}
           >
-            ♠ Deal Hand
+            Deal hand
           </button>
-        </div>
+        </section>
 
-        <div className="space-y-4">
-          {!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}
+        <aside className="trainer-lobby-side rounded-xl py-4 px-2 space-y-4" aria-label="Practice menu"
+          style={{ background: 'var(--lobby-side)', border: '1px solid var(--lobby-line)' }}>
+          <div className="flex items-center gap-3 px-2">
+            <span className="flex items-center justify-center rounded-lg" style={{ width: 36, height: 36, background: '#3a1210' }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff5a4f" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /></svg>
+            </span>
+            <span className="text-[16px] font-medium">Practice spots</span>
+          </div>
+          {!leakFocus && (
+            <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack}
+              players={drillPlayers} onPlayers={choosePlayers} kind={drillKind} onKind={chooseKind}
+              pos={drillPos} onPos={choosePos} stats={drillStats} />
+          )}
+          <div className="pt-3" style={{ borderTop: '1px solid var(--lobby-line)' }}>
+            <DailyGoal status={practiceStatus(practiceDays, Date.now())} />
+          </div>
+        </aside>
 
-          <StatsPanel stats={stats} onReset={setStats} />
+        <div className="trainer-lobby-rest space-y-8">
+          {!leakFocus && <QuickSpots stats={drillStats} onDeal={dealQuickSpot} />}
+
+          <section aria-label="Your game" className="grid gap-4 lg:grid-cols-5 items-start">
+            <div className="lg:col-span-3"><StatsPanel stats={stats} onReset={setStats} /></div>
+            <div className="lg:col-span-2">{!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}</div>
+          </section>
+
+          <PlayModes onOpen={onOpenMode} />
         </div>
       </div>
     );

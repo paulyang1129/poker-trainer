@@ -22,3 +22,14 @@
   font-display: swap;
   src: url('./assets/fonts/barlow-condensed-900.woff2') format('woff2');
 }
+
+/* Roboto (SIL Open Font License, see assets/fonts/OFL-Roboto.txt): the lobby
+   look's type for the whole app, bundled like Barlow Condensed. Latin subset of
+   the variable font, weights 400 to 900. */
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./assets/fonts/roboto-latin.woff2') format('woff2');
+}
