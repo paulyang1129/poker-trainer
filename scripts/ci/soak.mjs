@@ -194,7 +194,7 @@ async function soakTrainer({ label, vp, hands, players = 'hu' }) {
     const trail = [];
     const deadline = Date.now() + 240_000;
     while (played < hands && Date.now() < deadline) {
-      const deal = page.locator('button', { hasText: /Deal Hand|Next Situation/ }).first();
+      const deal = page.locator('button', { hasText: /Deal [Hh]and|Next Situation/ }).first();
       if (await deal.isVisible().catch(() => false)) {
         if (played === 3) await shot(page, `${label}-scorecard`);
         trail.push('click: ' + (await deal.innerText().catch(() => '?')).trim());
