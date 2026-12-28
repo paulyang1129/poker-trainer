@@ -70,7 +70,7 @@ export function setSummary(grades, size = DAILY_GOAL) {
     const order = [...worst.vis, ...all.filter(vi => !worst.vis.includes(vi))];
     fix = {
       id: `fix-${worst.id}`, title: sit.title, missed: worst.vis.length, count: worst.count,
-      tip: `You missed this ${worst.count === 1 ? 'once' : `${worst.count} times`} in your last set. Deal Hand now deals only this spot.`,
+      tip: `You missed this ${worst.count === 1 ? 'once' : `${worst.count} times`} in your last set. Deal hand now deals only this spot.`,
       spots: order.map(vi => ({ id: worst.id, vi })),
     };
   }

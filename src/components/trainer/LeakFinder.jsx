@@ -24,7 +24,7 @@ export default function LeakFinder({ result, focus = null, focusScore = null, on
         <p data-testid="leak-focus-score" className="text-[11px] text-amber-200/90 tabular-nums">
           {focusScore?.played
             ? `${focusScore.right} of ${focusScore.played} right so far · ${focus.spots.length} ${focus.spots.length === 1 ? 'spot' : 'spots'} in this drill`
-            : `Deal Hand deals from ${focus.spots.length} ${focus.spots.length === 1 ? 'spot' : 'spots'} that work${focus.spots.length === 1 ? 's' : ''} on this.`}
+            : `Deal hand deals from ${focus.spots.length} ${focus.spots.length === 1 ? 'spot' : 'spots'} that work${focus.spots.length === 1 ? 's' : ''} on this.`}
         </p>
       </div>
     );
