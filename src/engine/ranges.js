@@ -249,12 +249,12 @@ export function getSpotLabel(street, position, facingBet) {
   const pos = position === 'BTN' ? 'BTN' : 'BB';
   const opp = position === 'BTN' ? 'BB'  : 'BTN';
   if (street === 'preflop') {
-    if (position === 'BTN' && !facingBet) return { title: 'BTN Opening Range',    sub: 'BTN vs BB — raise first in, HU' };
-    if (position === 'BB'  && facingBet)  return { title: 'BB Defense vs BTN',    sub: 'BB vs BTN — facing a 3x open' };
-    if (position === 'BTN' && facingBet)  return { title: 'BTN vs 3-Bet',         sub: 'BTN vs BB — facing a 3-bet; 4-bet or fold' };
-    return                                       { title: 'BB Option vs Limp',    sub: 'BB option — raise or check' };
+    if (position === 'BTN' && !facingBet) return { title: 'BTN Opening Range',    sub: 'BTN vs BB · Raise first in, HU' };
+    if (position === 'BB'  && facingBet)  return { title: 'BB Defense vs BTN',    sub: 'BB vs BTN · Facing a 3x open' };
+    if (position === 'BTN' && facingBet)  return { title: 'BTN vs 3-Bet',         sub: 'BTN vs BB · Facing a 3-bet; 4-bet or fold' };
+    return                                       { title: 'BB Option vs Limp',    sub: 'BB option · Raise or check' };
   }
   const sLabel = { flop: 'Flop', turn: 'Turn', river: 'River' }[street] ?? street;
   const actDesc = facingBet ? 'facing bet' : `${pos} acts`;
-  return { title: `${pos} vs ${opp} — ${sLabel}`, sub: `${actDesc} · ${position === 'BTN' ? 'in position' : 'out of position'}` };
+  return { title: `${pos} vs ${opp}: ${sLabel}`, sub: `${actDesc} · ${position === 'BTN' ? 'in position' : 'out of position'}` };
 }

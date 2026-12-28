@@ -359,7 +359,7 @@ console.log('\nD9 the river has no draws to speak of');
   const g = evaluateDecision('river', 'raise', [c('Q', 'd'), c('4', 'd')], [c('7', 'd'), c('6', 'd'), c('2', 'c'), c('K', 's'), c('3', 'c')], 'BTN', ctx(1_000, 0));
   const fold = evaluateDecision('river', 'fold', [c('Q', 'd'), c('4', 'd')], [c('7', 'd'), c('6', 'd'), c('2', 'c'), c('K', 's'), c('3', 'c')], 'BTN', ctx(1_000, 800));
   ok(![g, fold].some(x => /significant draw/.test(x.feedback + ' ' + x.shortFeedback)), 'river air: no "no significant draw"');
-  ok(/no pair \(~\d+% equity\)/.test(fold.feedback), 'river air still says "no pair (~N% equity)"');
+  ok(/[Nn]o pair \(~\d+% equity\)/.test(fold.feedback), 'river air still says "no pair (~N% equity)"');
   const flop = evaluateDecision('flop', 'fold', [c('Q', 'c'), c('4', 'h')], [c('9', 'd'), c('8', 's'), c('2', 'c')], 'BTN', ctx(1_000, 800));
   ok(/no significant draw/.test(flop.feedback), 'the flop still says it');
 }

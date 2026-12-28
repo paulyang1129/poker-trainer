@@ -2750,7 +2750,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
               className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
               style={{ color: '#9ca3af', borderColor: 'rgba(156,163,175,0.3)', background: 'rgba(156,163,175,0.08)' }}
             >
-              You folded — playing it out…
+              You folded. Playing out the hand…
             </span>
           </div>
         ) : !isResult && (
@@ -2761,7 +2761,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
                   className="text-xs font-bold uppercase tracking-widest px-4 py-2 rounded-full border"
                   style={{ color: '#f0a500', borderColor: 'rgba(240,165,0,0.3)', background: 'rgba(240,165,0,0.08)' }}
                 >
-                  All-In — running it out…
+                  All in. Running out the board…
                 </span>
               </div>
             )

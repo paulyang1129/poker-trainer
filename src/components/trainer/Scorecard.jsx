@@ -26,10 +26,10 @@ function letterGrade(correct, total, totalEVDelta) {
   if (total === 0) return { letter: '—', color: 'text-gray-500', bg: 'bg-gray-800/40', desc: 'No decisions made' };
   const pct = correct / total;
   const ev  = totalEVDelta;
-  if (pct >= 0.75 && ev >= -1.0) return { letter: 'A', color: 'text-emerald-400', bg: 'bg-emerald-950/60', desc: 'Excellent — near-optimal play' };
-  if (pct >= 0.75 || (pct >= 0.5 && ev >= -2.0)) return { letter: 'B', color: 'text-blue-400', bg: 'bg-blue-950/60', desc: 'Good play — minor leaks only' };
-  if (pct >= 0.5 || ev >= -3.5) return { letter: 'C', color: 'text-yellow-400', bg: 'bg-yellow-950/60', desc: 'Room to improve — review the misses' };
-  return { letter: 'D', color: 'text-red-400', bg: 'bg-red-950/60', desc: 'Several significant errors — study the feedback' };
+  if (pct >= 0.75 && ev >= -1.0) return { letter: 'A', color: 'text-emerald-400', bg: 'bg-emerald-950/60', desc: 'Near-perfect play' };
+  if (pct >= 0.75 || (pct >= 0.5 && ev >= -2.0)) return { letter: 'B', color: 'text-blue-400', bg: 'bg-blue-950/60', desc: 'Good play with a few small leaks' };
+  if (pct >= 0.5 || ev >= -3.5) return { letter: 'C', color: 'text-yellow-400', bg: 'bg-yellow-950/60', desc: 'Some misses to look over below' };
+  return { letter: 'D', color: 'text-red-400', bg: 'bg-red-950/60', desc: 'Several big mistakes. Read the note on each one' };
 }
 
 function fmtEV(evDelta) {
