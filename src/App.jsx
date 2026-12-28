@@ -54,14 +54,14 @@ const TABS = [
   { id: 'friends',   label: 'Friends' },
 ];
 
-// The tab to open on: the one this browser tab was on (a reload comes back to
-// it), else the last one used anywhere. Odds used to be a tab of its own and
-// now lives in Review, so a saved 'odds' opens Review on its Odds tool.
+// The tab to open on: a reload comes back to the one this browser tab was on,
+// and a fresh visit opens on Trainer. The end-to-end suite (no resume) picks
+// its tab through the saved preference instead. Odds used to be a tab of its
+// own and now lives in Review, so a saved 'odds' opens Review on its Odds tool.
 const TAB_KEY = 'poker-trainer-tab';
 function startTab() {
   if (invitedToTable()) return 'friends';
-  const here = resumeOn() ? loadTabPref(TAB_KEY) : '';
-  const saved = TABS.some(t => t.id === here) ? here : loadPref(TAB_KEY, 'trainer');
+  const saved = resumeOn() ? loadTabPref(TAB_KEY, 'trainer') : loadPref(TAB_KEY, 'trainer');
   if (saved === 'odds') { savePref(MODE_PREF, 'odds'); savePref('poker-trainer-tab', 'evaluator'); return 'evaluator'; }
   return TABS.some(t => t.id === saved) ? saved : 'trainer';
 }
