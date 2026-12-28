@@ -87,7 +87,7 @@ function RangeCell({ i, j, cell, isCurrent, words }) {
           text-[11px] text-white leading-tight"
         >
           <span className="font-bold text-emerald-300">{label}</span>
-          <span className="text-gray-300 ml-1">— {sd ?? actionLabel(cell, words)}</span>
+          <span className="text-gray-300 ml-1.5">{sd ?? actionLabel(cell, words)}</span>
         </div>
       )}
     </div>
@@ -192,7 +192,7 @@ export default function RangeGrid({ street, position, facingBet, board, holeCard
           {playerCell && (
             <p className="text-[10px] text-gray-500 text-center px-1">
               Your hand: <span className="text-white font-bold">{handLabel(...playerCell)}</span>
-              {' '}— highlighted above
+              {', '}highlighted above
             </p>
           )}
         </div>

@@ -58,7 +58,7 @@ export default function GameOver({ playerChips, oppChips, onRebuy, stats }) {
 
         }}
       >
-        Rebuy — 1,000,000 Chips
+        Rebuy 1,000,000 chips
       </button>
     </div>
   );
