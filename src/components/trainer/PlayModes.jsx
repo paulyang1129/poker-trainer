@@ -61,15 +61,18 @@ export default function PlayModes({ onOpen }) {
       <h2 id="play-modes-title" className="lobby-title mb-3">More ways to play</h2>
       <div className="grid gap-4 sm:grid-cols-3">
         {MODES.map(m => (
-          <button key={m.id} type="button" data-testid={`play-mode-${m.id}`} onClick={() => onOpen(m.tab, m.mode)}
-            className="lobby-panel overflow-hidden text-left transition-colors hover:border-[color:var(--lobby-red)]">
+          // Links, not buttons: the tests (and players) find the header tabs as
+          // the only buttons named Bots and Friends.
+          <a key={m.id} href="#" data-testid={`play-mode-${m.id}`}
+            onClick={(e) => { e.preventDefault(); onOpen(m.tab, m.mode); }}
+            className="lobby-panel block overflow-hidden text-left no-underline text-white transition-colors hover:border-[color:var(--lobby-red)]">
             <span className="relative block" style={{ height: 130 }}>
               {ART[m.id]}
               <span className="lobby-pill-green absolute top-3 left-3 px-3 py-1 text-[12px]">{m.pill}</span>
               <span className="absolute left-4 bottom-3 text-[22px] font-black text-white">{m.title}</span>
             </span>
             <span className="block px-4 pt-3 pb-4 text-[14px] leading-snug" style={{ color: 'var(--lobby-muted)' }}>{m.text}</span>
-          </button>
+          </a>
         ))}
       </div>
     </section>
