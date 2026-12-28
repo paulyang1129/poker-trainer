@@ -395,6 +395,10 @@ body {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 
+/* The black header bar: tall enough for the tab blocks (shorter on a phone
+   held sideways, below). */
+.app-header-inner { min-height: 48px; }
+
 /* Header tabs (tablets and computers; phones use the bottom bar): tall blocks
    on the black bar, the open one filled dark red with a red rule under it. */
 .header-tab {
@@ -535,7 +539,7 @@ body {
    action buttons. The screen is wider than the usual column, so it breaks out
    of it, keeping clear of the notch. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .app-header-inner { padding-top: 4px; padding-bottom: 4px; }
+  .app-header-inner { min-height: 36px; }
   .app-main { margin-top: 6px; padding-bottom: 8px; }
   .table-screen-side {
     --side-w: min(1100px, calc(100vw - 24px - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))));

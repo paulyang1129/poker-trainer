@@ -2251,7 +2251,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
         <div className="text-left">
           <h2 className="lobby-title">Bot Practice</h2>
           <p className="text-sm mt-1" style={{ color: 'var(--lobby-muted)' }}>
-            Casual play — no coaching, just poker. <SetupHistoryLink onClick={() => setShowHistory(true)} />
+            Casual play with no coaching, just poker. <SetupHistoryLink onClick={() => setShowHistory(true)} />
           </p>
         </div>
 

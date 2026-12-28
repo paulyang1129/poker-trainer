@@ -548,7 +548,7 @@ export default function App() {
           backdropFilter: 'blur(12px)',
         }}
       >
-        <div className="app-header-inner max-w-xl lg:max-w-5xl mx-auto px-3 flex items-stretch gap-2" style={{ minHeight: 52 }}>
+        <div className="app-header-inner max-w-xl lg:max-w-5xl mx-auto px-3 flex items-stretch gap-2">
 
           {/* Left: a red spade and the wordmark (the wordmark from lg up, where
               the header has room beside the tabs and the chip balance). */}
