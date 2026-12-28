@@ -42,10 +42,10 @@ export default function SitAndGoResult({ sng, canPlayAgain, onAgain, onDone }) {
           <button
             data-testid="sng-again"
             onClick={onAgain}
-            className="text-white font-bold py-4 px-10 text-base uppercase tracking-widest transition-all duration-150 active:scale-95"
-            style={{ background: '#e03030', borderRadius: 8, boxShadow: '0 4px 18px rgba(224,48,48,0.35), inset 0 1px 0 rgba(255,255,255,0.1)' }}
+            className="text-white font-bold py-4 px-10 text-base transition-all duration-150 active:scale-95"
+            style={{ background: '#e0312b', borderRadius: 9999 }}
           >
-            ♠ Play again · {shortChips(entry)}
+            Play again · {shortChips(entry)}
           </button>
         )}
         <button

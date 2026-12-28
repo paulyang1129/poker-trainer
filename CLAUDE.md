@@ -10,6 +10,7 @@
 - Dark theme (deep green felt / casino aesthetic)
 - Clean, modern UI — not cluttered
 - Mobile-friendly
+- **Lobby look** (Dec 2026, Paul's pick, the same on every tab): a poker-site lobby. Charcoal page (`--page-bg` #141416), black header (`--lobby-header`) with the open tab as a dark red block with a red rule, a gold chip balance and a red + Chips pill; solid panels (`.lobby-panel`: `--lobby-panel` with a `--lobby-line` hairline), red pill buttons (`.lobby-btn`, `.lobby-btn-outline`), gold for money (`--lobby-gold`), green for counts (`--lobby-green`, `.lobby-pill-green`), section titles `.lobby-title`. Type is the bundled Roboto. Tokens and classes in `src/index.css`. The Trainer's start screen is a lobby (`.trainer-lobby`): side menu of filters (SituationPicker), a Deal strip, Quick spots cards (QuickSpots.jsx), accuracy and leaks panels, and More ways to play banners (PlayModes.jsx, which open Bots, Sit & Go or Friends). Paul asked for no gradients and no emoji or spade glyphs as button icons
 
 ## Code Rules
 - Keep components small and focused (one responsibility each)

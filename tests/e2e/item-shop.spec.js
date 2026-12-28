@@ -294,7 +294,7 @@ test('IS-07 · the shop button by your seat opens the shop on Table items', asyn
   const btn = seat.getByTestId('seat-shop');
   await expect(btn).toBeVisible();
   // Grey, not gold.
-  expect(await btn.evaluate(el => getComputedStyle(el).backgroundImage)).toContain('rgb(156, 163, 175)');
+  expect(await btn.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(107, 114, 128)');
   // On screen and big enough to tap.
   const box = await btn.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);

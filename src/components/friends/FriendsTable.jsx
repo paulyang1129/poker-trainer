@@ -312,7 +312,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
           <p className="text-sm" style={{ color: '#e5e7eb' }}>{closedMsg}</p>
           <div className="flex gap-2 justify-center">
             {closedMsg.startsWith('Lost') && (
-              <button className="px-4 py-2 rounded-lg font-semibold text-sm" style={{ background: '#e03030' }}
+              <button className="px-4 py-2 rounded-full font-semibold text-sm" style={{ background: '#e0312b' }}
                 onClick={() => join(lastCodeRef.current)}>Rejoin</button>
             )}
             <button className="px-4 py-2 rounded-lg font-semibold text-sm" style={{ background: '#1f2937' }} onClick={leave}>Back</button>
@@ -331,12 +331,12 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
 // ── Lobby ────────────────────────────────────────────────────────────────────
 
 function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook }) {
-  const panel = { background: '#121216', border: '1px solid #1e1e26' };
-  const input = { background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' };
+  const panel = { background: 'var(--lobby-panel)', border: '1px solid var(--lobby-line)' };
+  const input = { background: '#111113', border: '1px solid var(--lobby-line)', color: '#fff' };
   const ready = !!pickServerNet();
   const joinBlock = (
-    <section className="rounded-2xl p-4 space-y-3" style={panel}>
-      <h2 className="font-bold">{invited ? `You're invited to table ${joinCode}` : 'Join a table'}</h2>
+    <section className="rounded-xl p-5 space-y-3" style={panel}>
+      <h2 className="text-[18px] font-medium">{invited ? `You're invited to table ${joinCode}` : 'Join a table'}</h2>
       <div className="flex gap-2">
         <input data-testid="friends-join-code" aria-label="Table code" value={joinCode} maxLength={5}
           onChange={e => setJoinCode(cleanTableCode(e.target.value))}
@@ -344,7 +344,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
           placeholder="CODE" autoCapitalize="characters" autoComplete="off" spellCheck={false}
           className="flex-1 min-w-0 rounded-lg px-3 py-2 text-lg font-bold tracking-[0.3em] uppercase" style={input} />
         <button data-testid="friends-join-btn" onClick={() => join()} disabled={!ready}
-          className="px-4 rounded-lg font-semibold" style={{ background: ready && isTableCode(joinCode) ? '#e03030' : '#2a2a33' }}>
+          className="px-5 rounded-full font-semibold" style={{ background: ready && isTableCode(joinCode) ? '#e0312b' : '#2a2a33' }}>
           Join
         </button>
       </div>
@@ -352,8 +352,8 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
   );
   return (
     <div data-testid="friends-lobby" className="space-y-3 desk-narrow">
-      <section className="rounded-2xl p-4 space-y-2" style={panel}>
-        <h1 className="text-lg font-bold">Play with friends</h1>
+      <section className="rounded-xl p-5 space-y-2" style={panel}>
+        <h1 className="lobby-title">Play with friends</h1>
         <p className="text-sm" style={{ color: '#9ca3af' }}>
           Host a table and we'll make a code for you to share. Up to {FRIEND_MAX_SEATS} players, play chips only.
           At your table you can fill empty seats with bots.
@@ -376,10 +376,10 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
       <div className="space-y-3 desk-cols">
         {invited && joinBlock}
 
-        <section className="rounded-2xl p-4 space-y-3" style={panel}>
-          <h2 className="font-bold">Host a table</h2>
+        <section className="rounded-xl p-5 space-y-3" style={panel}>
+          <h2 className="text-[18px] font-medium">Host a table</h2>
           <StackField stackText={stackText} setStackText={setStackText} input={input} />
-          <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-lg py-3 font-bold" style={{ background: ready ? '#e03030' : '#2a2a33' }}>
+          <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-full py-3 font-bold" style={{ background: ready ? '#e0312b' : '#2a2a33' }}>
             Host a table
           </button>
         </section>
@@ -744,9 +744,9 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           <div className="flex flex-wrap gap-2 justify-center">
             {meta.isHost && !meta.running && (
               <button data-testid="friends-deal" disabled={!view.canStart} onClick={deal}
-                className="w-full text-white font-bold py-4 text-base tracking-widest uppercase transition-all duration-150 active:scale-95 disabled:opacity-40"
-                style={{ background: view.canStart ? '#e03030' : '#2a2a33', borderRadius: 8 }}>
-                ♠ Deal
+                className="w-full text-white font-bold py-4 text-base transition-all duration-150 active:scale-95 disabled:opacity-40"
+                style={{ background: view.canStart ? '#e0312b' : '#2a2a33', borderRadius: 9999 }}>
+                Deal
               </button>
             )}
             {meta.isHost && view.mySeat >= 0 && (openSeat >= 0 || seated > 1) && (
@@ -788,7 +788,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           <div className="flex flex-col items-center gap-1">
             <button data-testid="friends-back" onClick={() => send({ t: 'back' })}
               className="w-full text-white font-bold py-3 text-base tracking-widest uppercase transition-all duration-150 active:scale-95"
-              style={{ background: '#e03030', borderRadius: 8 }}>
+              style={{ background: '#e0312b', borderRadius: 9999 }}>
               I'm back
             </button>
             <span className="text-xs" style={{ color: '#9ca3af' }}>You’re dealt in from the next hand after you tap I’m back.</span>

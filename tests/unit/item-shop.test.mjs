@@ -162,7 +162,7 @@ await test('scenic felts in the style of Galaxy: at least 7 more, soft glows and
 await test('the shop button at the table is grey, not gold', () => {
   const css = readFileSync(new URL('../../src/index.css', import.meta.url), 'utf8');
   const rule = css.slice(css.indexOf('.seat-shop-btn {'), css.indexOf('}', css.indexOf('.seat-shop-btn {')));
-  assert.match(rule, /background: linear-gradient\(160deg, #9ca3af, #4b5563\)/);
+  assert.match(rule, /background: #6b7280;/);
   const bag = readFileSync(new URL('../../src/components/shared/SeatShop.jsx', import.meta.url), 'utf8');
   assert.ok(!/#fde68a|#78350f|#f59e0b|#b45309/.test(rule + bag), 'no gold left on the button');
 });

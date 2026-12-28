@@ -311,16 +311,15 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
       <div className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2 space-y-2">
       <button
         onClick={onDealAgain}
-        className="w-full text-white font-bold py-4 uppercase tracking-widest text-sm
+        className="w-full text-white font-bold py-4 text-sm
           transition-all duration-150 active:scale-95"
         style={{
-          background: '#e03030',
-          borderRadius: 8,
-          letterSpacing: '0.12em',
-          boxShadow: '0 4px 16px rgba(224,48,48,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
+          background: '#e0312b',
+          borderRadius: 9999
+
         }}
       >
-        {spot ? '♠ Next Situation' : '♠ Deal Again'}
+        {spot ? 'Next Situation' : 'Deal Again'}
       </button>
       {onDone && (
         <button

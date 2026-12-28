@@ -304,6 +304,17 @@ export default function App() {
   const [liveBots, setLiveBots] = useState(false);
   const [liveFriends, setLiveFriends] = useState(false);
 
+  // The Trainer lobby's "More ways to play": open a tab, and for the Bots tab
+  // say which table (cash or Sit & Go) its setup should show.
+  const [botsModeRequest, setBotsModeRequest] = useState(null);
+  const openMode = (id, mode) => {
+    if (id === 'bots' && mode) {
+      savePref('poker-trainer-botMode', mode);
+      setBotsModeRequest({ mode, at: Date.now() });
+    }
+    handleTabChange(id);
+  };
+
   const handleTabChange = (id) => {
     if (id === tab) return;
     setTab(id);
@@ -526,57 +537,41 @@ export default function App() {
   const avatarObj = PLAYER_AVATARS.find(a => a.id === playerAvatar) || PLAYER_AVATARS[0];
 
   return (
-    <div className="min-h-screen text-white" style={{ background: '#0d0d0f' }}>
+    <div className="min-h-screen text-white" style={{ background: 'var(--page-bg)' }}>
 
       {/* Sticky top navigation bar */}
       <header
         className="sticky top-0 z-50 w-full"
         style={{
-          background: 'rgba(13,13,15,0.96)',
-          borderBottom: '1px solid #1a1a22',
+          background: 'var(--lobby-header)',
+          borderBottom: '1px solid #3a1210',
           backdropFilter: 'blur(12px)',
         }}
       >
-        <div className="app-header-inner max-w-xl lg:max-w-5xl mx-auto px-3 py-2 flex items-center gap-2">
+        <div className="app-header-inner max-w-xl lg:max-w-5xl mx-auto px-3 flex items-stretch gap-2">
 
-          {/* Left: logo mark */}
-          <div
-            className="flex items-center gap-1.5 shrink-0 select-none"
-            style={{ fontFamily: "'Barlow Condensed', 'Impact', sans-serif" }}
-          >
-            <span style={{ color: '#e03030', fontSize: 20, lineHeight: 1, fontWeight: 900 }}>♠</span>
-            {/* Wordmark only from lg (1024px) up, where the header is wider: with
-                five tabs it pushed them into the chip balance below that (four now). */}
-            <span
-              className="hidden lg:inline"
-              style={{
-                fontWeight: 800,
-                fontSize: 13,
-                letterSpacing: '0.12em',
-                color: '#fff',
-                lineHeight: 1,
-                textTransform: 'uppercase',
-              }}
-            >
-              Poker Trainer
+          {/* Left: a red spade and the wordmark (the wordmark from lg up, where
+              the header has room beside the tabs and the chip balance). */}
+          <div className="flex items-center gap-2 shrink-0 select-none">
+            <svg width="22" height="24" viewBox="0 0 26 28" aria-hidden="true">
+              <path d="M13 1C9 7 2 10 2 16.5 2 20.6 5.4 23 8.6 23c1.6 0 2.9-.6 3.6-1.4L10.5 27h5l-1.7-5.4c.7.8 2 1.4 3.6 1.4 3.2 0 6.6-2.4 6.6-6.5C24 10 17 7 13 1z" fill="#e0312b" />
+            </svg>
+            <span className="hidden lg:inline" style={{ fontWeight: 900, fontSize: 19, letterSpacing: '0.02em', color: '#fff', lineHeight: 1 }}>
+              POKER TRAINER
             </span>
           </div>
 
           {/* Center: tab navigation (phones use the bottom tab bar). Readable
               labels with the phone bar's icons; icons from lg up, where there's room. */}
-          {!isPhone && <nav aria-label="Modes" className="flex flex-1 justify-center min-w-0">
-            <div
-              className="header-tabs flex gap-1 p-0.5 rounded-full"
-              style={{ background: '#141416', border: '1px solid #1e1e24' }}
-            >
+          {!isPhone && <nav aria-label="Modes" className="flex flex-1 justify-center lg:justify-start lg:pl-6 min-w-0">
+            <div className="header-tabs flex items-stretch">
               {TABS.map(({ id, label }) => (
                 <button
                   key={id}
                   onClick={() => handleTabChange(id)}
                   aria-current={tab === id ? 'page' : undefined}
-                  className={`header-tab relative flex items-center gap-1.5 rounded-full font-semibold transition-colors duration-150 active:scale-95 ${tab === id ? 'is-on' : ''}`}
+                  className={`header-tab relative flex items-center transition-colors duration-150 ${tab === id ? 'is-on' : ''}`}
                 >
-                  <span className="hidden lg:inline-flex"><TabIcon id={id} active={tab === id} size={16} onRed /></span>
                   {label}
                   {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
                     <span
@@ -596,42 +591,28 @@ export default function App() {
           {/* Right: user HUD */}
           <div className="flex items-center gap-1.5 shrink-0">
 
-            {/* Chip balance counter */}
-            <div
-              className="flex items-center gap-1.5 px-2 py-1 rounded"
-              style={{ background: '#141416', border: '1px solid #222228' }}
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <circle cx="6" cy="6" r="5" fill="#f0a500" opacity="0.9"/>
-                <circle cx="6" cy="6" r="5" stroke="rgba(0,0,0,0.3)" strokeWidth="0.8"/>
-                <ellipse cx="6" cy="5.5" rx="2.8" ry="2.8" fill="rgba(255,255,255,0.18)"/>
-                <text x="6" y="8.5" textAnchor="middle" fontSize="5.5" fontWeight="900"
-                  fill="rgba(80,40,0,0.7)" fontFamily="monospace">$</text>
+            {/* Chip balance: gold, in a dark pill */}
+            <div className="flex items-center gap-1.5 px-2.5 sm:px-3 rounded-full"
+              style={{ background: '#1f1f23', minHeight: 32, color: 'var(--lobby-gold)' }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="7" fill="#f2c14e" />
+                <circle cx="8" cy="8" r="4" fill="none" stroke="#9a6e08" strokeWidth="1.5" strokeDasharray="2 2" />
               </svg>
-              <span className="hidden sm:inline" style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.01em' }}>
+              <span className="hidden sm:inline" style={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                 ${headerChips.toLocaleString()}
               </span>
               {/* Short form on phones so the tabs keep their room */}
-              <span className="sm:hidden" title={`$${headerChips.toLocaleString()}`} style={{ color: '#ffffff', fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+              <span className="sm:hidden" title={`$${headerChips.toLocaleString()}`} style={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                 ${compactChips(headerChips)}
               </span>
             </div>
 
-            {/* Get Chips — compact label on narrow screens */}
+            {/* Chip shop: the red pill */}
             <button
               data-testid="add-chips"
               onClick={handleAddChips}
-              className="font-bold rounded transition-all duration-150 active:scale-95 whitespace-nowrap"
-              style={{
-                background: '#e03030',
-                color: '#fff',
-                fontSize: 11,
-                padding: '5px 8px',
-                minHeight: 32,
-                minWidth: 32,
-                letterSpacing: '0.04em',
-                boxShadow: '0 2px 8px rgba(224,48,48,0.35)',
-              }}
+              className="lobby-btn whitespace-nowrap"
+              style={{ fontSize: 13, fontWeight: 500, padding: '6px 14px', minHeight: 32, minWidth: 32 }}
             >
               <span className="hidden sm:inline">+ Chips</span>
               <span className="sm:hidden" aria-label="Add chips">+</span>
@@ -722,12 +703,12 @@ export default function App() {
         )}
         {visited.trainer && (
           <div data-mode="trainer" hidden={tab !== 'trainer'} className="space-y-4">
-            <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerLook={playerLook} playerName={playerName} onHandActiveChange={setLiveTrainer} />
+            <DealMeIn ref={dealMeInRef} playerAvatar={playerAvatar} playerLook={playerLook} playerName={playerName} onHandActiveChange={setLiveTrainer} onOpenMode={openMode} />
           </div>
         )}
         {visited.bots && (
           <div data-mode="bots" hidden={tab !== 'bots'} className="space-y-4">
-            <BotPractice active={tab === 'bots'} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} freeChips={freeChips} onClaimFreeChips={handleClaimSmallPackage} onOpenShop={openShopAtTable} />
+            <BotPractice active={tab === 'bots'} modeRequest={botsModeRequest} onHandActiveChange={setLiveBots} playerAvatar={playerAvatar} playerLook={playerLook} freeChips={freeChips} onClaimFreeChips={handleClaimSmallPackage} onOpenShop={openShopAtTable} />
           </div>
         )}
         {visited.friends && (
@@ -749,7 +730,7 @@ export default function App() {
             onClick={() => handleTabChange(id)}
             aria-current={tab === id ? 'page' : undefined}
             className="relative flex flex-col items-center justify-center gap-0.5 font-semibold active:scale-95 transition-transform"
-            style={{ minHeight: 56, fontSize: 11, color: tab === id ? '#fff' : '#8b8b94' }}
+            style={{ minHeight: 56, fontSize: 11, color: tab === id ? '#fff' : '#9a9aa3' }}
           >
             <TabIcon id={id} active={tab === id} />
             {label}
@@ -765,9 +746,9 @@ export default function App() {
 }
 
 // Bottom-tab icons: a magnifier over a card (Review), a target (Trainer), a table (Bots), two people (Friends).
-// onRed: drawn on the header's red pill, so the active icon stays white.
-function TabIcon({ id, active, size = 22, onRed = false }) {
-  const c = active && !onRed ? '#e03030' : 'currentColor';
+// The open tab's icon is the lobby red.
+function TabIcon({ id, active, size = 22 }) {
+  const c = active ? '#e0312b' : 'currentColor';
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: c, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
   if (id === 'evaluator') return (
     <svg {...common}><rect x="4" y="3" width="11" height="15" rx="2" /><circle cx="15.5" cy="15.5" r="3.5" /><path d="M18 18l3 3" /></svg>
