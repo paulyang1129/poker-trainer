@@ -27,6 +27,7 @@
  * RS-16 Bots: a reload while the bots answer your all-in keeps your all-in and
  *       their answers (nothing is asked again), and the hand plays out
  * RS-17 Sit & Go: the hand in progress comes back in the same tournament
+ * RS-18 a fresh visit opens on Trainer, whatever tab was used last time
  */
 import { test, expect } from '@playwright/test';
 
@@ -37,6 +38,20 @@ async function openWith(page, overrides = {}, url = '/') {
 
 const trainerState = (page) => page.evaluate(() => window.__TRAINER_STATE__);
 const botsState = (page) => page.evaluate(() => window.__POKER_STATE__);
+
+test('RS-18 · a fresh visit opens on Trainer, and a reload keeps your tab', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('poker-trainer-tab', 'bots'));
+  await openWith(page);
+  await expect(page.getByText('Your next spot')).toBeVisible();
+  await page.getByRole('button', { name: 'Bots', exact: true }).first().click();
+  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible();
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('button', { hasText: 'Start Playing' })).toBeVisible();
+  const fresh = await page.context().newPage();
+  await fresh.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { resume: true }; });
+  await fresh.goto('/', { waitUntil: 'networkidle' });
+  await expect(fresh.getByText('Your next spot')).toBeVisible();
+});
 
 test('RS-01 · the tab you were on comes back after a reload', async ({ page }) => {
   await openWith(page);
