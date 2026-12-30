@@ -76,12 +76,15 @@ async function screenReport(page) {
       if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
       if (el.closest('button:disabled, [aria-disabled="true"], input:disabled')) continue;   // WCAG: inactive controls are exempt
       const r = el.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+      // Only text wholly on screen: a line cut by the screen's edge can't be read against its background.
+      if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
       const st = getComputedStyle(el);
       const fg = parse(st.color);
       if (!fg) continue;
       let op = 1; for (let e = el; e; e = e.parentElement) op *= Number(getComputedStyle(e).opacity);
       const text = el.textContent.trim().slice(0, 30);
+      // Separators and placeholders (·, |, —, ›) are decoration, not text to read.
+      if (/^[\s·|—–\-•›‹…:/]+$/.test(text)) continue;
       if (seen.has(text)) continue;
       seen.add(text);
       const size = parseFloat(st.fontSize);
@@ -99,7 +102,7 @@ async function contrastReport(page, texts) {
   if (!texts.length) return [];
   await page.addStyleTag({ content: '*{color:transparent!important;text-shadow:none!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important}', }).then(h => h.evaluate(n => n.setAttribute('data-audit-hide', '1')));
   await page.waitForTimeout(80);
-  const shot = (await page.screenshot({ animations: 'disabled' })).toString('base64');
+  const shot = (await page.screenshot()).toString('base64');
   await page.evaluate(() => document.querySelectorAll('[data-audit-hide]').forEach(n => n.remove()));
   return page.evaluate(async ({ shot, texts }) => {
     const img = new Image();
@@ -127,7 +130,8 @@ async function contrastReport(page, texts) {
       const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
       const large = t.size >= 24 || (t.bold && t.size >= 18.66);
       const need = large ? 3 : 4.5;
-      if (ratio < need) bad.push({ text: t.text, ratio: Math.round(ratio * 100) / 100, size: t.size, need, dimmed: t.op < 0.95 });
+      const hex = (c) => '#' + [c.r, c.g, c.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+      if (ratio < need) bad.push({ text: t.text, ratio: Math.round(ratio * 100) / 100, size: t.size, need, dimmed: t.op < 0.95, fg: hex(fg), bg: hex(bg) });
     }
     return bad;
   }, { shot, texts });
@@ -165,7 +169,18 @@ async function check(page, where, problems, findings) {
   await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming?.().iterations === Infinity), null, { timeout: 4_000 }).catch(() => {});
   await page.waitForTimeout(250);
   const r = await screenReport(page);
-  const contrast = await contrastReport(page, r.texts);
+  // Contrast for each screenful, top to bottom (at most three).
+  const contrast = [];
+  const tall = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  for (let pass = 0; pass < 3; pass++) {
+    const texts = pass === 0 ? r.texts : (await screenReport(page)).texts;
+    for (const x of await contrastReport(page, texts)) if (!contrast.some(y => y.text === x.text)) contrast.push(x);
+    if (tall <= 0 || pass === 2) break;
+    const moved = await page.evaluate(() => { const y = scrollY; scrollBy(0, Math.round(innerHeight * 0.8)); return scrollY !== y; });
+    if (!moved) break;
+    await page.waitForTimeout(250);
+  }
+  await page.evaluate(() => scrollTo(0, 0));
   const k = await keyboardReport(page);
   const f = {
     where,

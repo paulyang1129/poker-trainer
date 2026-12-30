@@ -40,7 +40,8 @@ const BTN = {
       boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12), 0 4px 18px rgba(217,119,6,0.45)',
     },
     hoverCls: 'hover:brightness-125',
-    textColor: '#fcd34d', subColor: '#fbbf24',
+    // Light cream, not yellow: yellow on the amber gradient read at about 2.4:1.
+    textColor: '#fffbeb', subColor: '#fffbeb',
   },
 };
 
