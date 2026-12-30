@@ -321,6 +321,12 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   the answer; the review shows it), and a mid-hand spot drops its written story since the history covers it. A spot with no
   action yet (first to act preflop) keeps its one-line story. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
+- Later decisions in a spot (after the key one, and every Bots decision) are graded by `evaluateDecision`, which is told what
+  the table allows: `ctx.canRaise` (false: no raise advice or size, `fitToTable` in decisionAnalyzer.js) and
+  `ctx.callEndsBetting` (the call is your last decision: no cheap-flop or later-street words; before the flop it's graded on
+  equity against the hands that usually shove that much, `allInRangeWidth`, against the price). MultiwaySpot passes
+  `heroGradeCtx`, DealMeIn and BotPractice their own. `tests/unit/trainer-legal-advice.test.mjs` checks every key decision
+  and played-out later decisions only recommend legal moves.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
   their hand ("Opponent's hand · after your fold").
 - e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.

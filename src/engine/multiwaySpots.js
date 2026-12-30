@@ -362,6 +362,23 @@ export function heroLegal(t, heroSeat) {
   return legalActions(t, heroSeat);
 }
 
+// What the grading of a later decision needs to know about the table: whether
+// you may raise, whether a call leaves you no more decisions (it puts you all
+// in, or nobody else still in has chips), and how many opponents are in.
+export function heroGradeCtx(t, heroSeat) {
+  const l = legalActions(t, heroSeat);
+  const h = t.hand;
+  const live = Object.keys(h.players).map(Number).filter(s => s !== heroSeat && !h.players[s].folded);
+  const withChips = live.filter(s => t.seats[s].chips > 0);
+  const stack = t.seats[heroSeat].chips + h.players[heroSeat].streetBet;
+  const toCall = l?.toCall ?? 0;
+  return {
+    canRaise: !!l?.canRaise,
+    callEndsBetting: toCall > 0 && (stack <= h.tableBet || withChips.length === 0),
+    opponents: live.length,
+  };
+}
+
 // Position names for every seat at the table (BTN, SB, BB, UTG, MP, CO).
 export function seatPositions(t) {
   return t.hand ? tablePositions(t) : {};

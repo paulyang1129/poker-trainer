@@ -1801,6 +1801,12 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     const _gradeCtx    = {
       pot: winnablePot(pot, playerStreetBet, playerChips, bots.filter(b => !b.folded).map(b => b.streetBet || 0)),
       toCall, tableBet, stack: playerChips + playerStreetBet, bigBlind,
+      // What the table allows: no raise advice when raising is locked, and no
+      // talk of later streets when the call is your last decision.
+      canRaise: !isRaiseLocked,
+      raiseBlock: !raiseLocked && !allBotsAllIn && !heroCallOnly && playerChips > toCall && streetRaiseCount >= STREET_RAISE_CAP ? 'cap' : undefined,
+      callEndsBetting: toCall > 0 && (playerChips <= toCall || allBotsAllIn),
+      opponents: activeBots.filter(b => b.holeCards?.length).length,
     };
     const _facing      = toCall > 0;
 

@@ -18,7 +18,7 @@ import { applyAction, dealRunout, totalChips } from '../../engine/friendTable.js
 import { friendBotAction } from '../../engine/botBrain/friendBots.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import {
-  heroView, heroLegal, decisionPoint, gradeMultiwayDecision, posName, heroActsLast, reseatAdvice,
+  heroView, heroLegal, heroGradeCtx, decisionPoint, gradeMultiwayDecision, posName, heroActsLast, reseatAdvice,
 } from '../../engine/multiwaySpots.js';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
 import { BIG_BLIND, fmt } from '../../engine/constants';
@@ -143,6 +143,7 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
       const inPos = heroActsLast(t, heroSeat);
       result = reseatAdvice(evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
         pot: point.winPot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
+        ...heroGradeCtx(t, heroSeat),
       }), deal.seats[heroSeat].pos, inPos);
     }
     decisionsRef.current = [...decisionsRef.current, {

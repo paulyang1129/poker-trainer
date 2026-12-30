@@ -2,6 +2,9 @@
 import { evaluateBestHand } from './handEvaluator.js';
 import { cardStr, fmt, BIG_BLIND } from './gtoLogic.js';
 import { suggestBetSize, judgeBetSize } from './betSizing.js';
+import { estimateEquity as rangeEquity } from './botBrain/equity.js';
+import { cardId } from './botBrain/cards.js';
+import { seededRng } from './botBrain/rng.js';
 
 const RV = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
 const RL = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };
@@ -403,9 +406,156 @@ function postflopShortFeedback(action, isCorrect, score, equity, toCall, pot, ou
 // ── Decision evaluation ───────────────────────────────────────────────────────
 
 // ctx: { pot, toCall, bigBlind? } — used for pot-odds feedback on postflop streets (bigBlind: the table's, for losses in big blinds and bet sizes)
+// ctx.canRaise: false when the table doesn't let the player raise (their bet
+//   puts you all in, everyone else is all in, or a short all-in didn't reopen
+//   the betting). The advice then never says to raise (see fitToTable).
+// ctx.callEndsBetting: true when calling leaves you no more decisions (the call
+//   puts you all in, or nobody else has chips to bet). Defaults to "the call
+//   puts you all in" (stack ≤ the bet you face) when canRaise is false.
+// ctx.opponents: how many opponents are still in (for the all-in equity).
 export function evaluateDecision(street, action, holeCards, board, position, ctx = {}) {
-  if (street === 'preflop') return evalPreflop(action, holeCards, position, ctx);
-  return evalPostflop(street, action, holeCards, board, position, ctx);
+  const r = street === 'preflop'
+    ? evalPreflop(action, holeCards, position, ctx)
+    : evalPostflop(street, action, holeCards, board, position, ctx);
+  return fitToTable(r, street, action, holeCards, board, ctx);
+}
+
+// ── Advice that fits what the table allows ───────────────────────────────────
+//
+// The grading above judges the hand as if every move were open. When it isn't
+// (facing a bet that puts you all in, an all-in opponent, a short all-in that
+// didn't reopen the betting) the advice must not say to re-raise, and when the
+// call ends your betting it must not talk about cheap flops, free cards,
+// implied odds or keeping the pot small: only the price and your equity count.
+
+// Why the player can't raise, in words, for the advice.
+function raiseBlockReason(ctx, callAllIn) {
+  if (callAllIn) return 'Their bet puts you all in';
+  if (ctx.raiseBlock === 'cap') return 'This street\'s raises are capped, so you can only call or fold';
+  if (ctx.callEndsBetting) return 'Everyone else is all in, so nobody could call a raise';
+  return 'A short all-in didn\'t reopen the betting, so you can only call or fold';
+}
+
+// Rough share of starting hands that go all in for this many big blinds: the
+// shorter the stack, the wider the shove (and the call that ends the betting
+// faces this range). Used only for the all-in call's equity.
+export function allInRangeWidth(bb) {
+  if (bb <= 8) return 0.45;
+  if (bb <= 12) return 0.32;
+  if (bb <= 18) return 0.22;
+  if (bb <= 30) return 0.14;
+  if (bb <= 60) return 0.08;
+  return 0.05;
+}
+
+// Seeded so the same spot always gets the same answer.
+function preflopAllInEquity(holeCards, shoveBB, opponents) {
+  const ids = holeCards.map(cardId);
+  const width = allInRangeWidth(shoveBB);
+  const seed = ids[0] * 53 + ids[1] + Math.round(shoveBB) * 2861 + opponents * 7;
+  const equity = rangeEquity({
+    hole: ids, board: [], opponents: Array.from({ length: Math.max(1, opponents) }, () => ({ width })),
+    iterations: 3000, rng: seededRng(seed),
+  });
+  return { equity, width };
+}
+
+// Advice text that talks about raising (not "their raise", the bet you face).
+const RAISE_ADVICE = /re-?rais|raise to|\b[Rr]aising\b|(?<!(?:large|their|a|short|the) )\b[Rr]aise\b/;
+
+function fitToTable(r, street, action, holeCards, board, ctx) {
+  if (ctx.canRaise !== false) return r;
+  const toCall   = ctx.toCall ?? 0;
+  const tableBet = ctx.tableBet ?? toCall;
+  const bb       = ctx.bigBlind ?? BIG_BLIND;
+  const callAllIn = toCall > 0 && ctx.stack != null && ctx.stack <= tableBet;
+  const ends = toCall > 0 && (ctx.callEndsBetting ?? callAllIn);
+  const hadRaise = r.correctActions.includes('raise');
+  // Nothing about raising applies: no size to suggest.
+  const out = { ...r, sizing: null };
+  if (!ends && !hadRaise && !RAISE_ADVICE.test(`${r.shortFeedback} ${r.feedback}`)) return out;
+
+  const pot  = ctx.pot ?? 0;
+  const need = toCall > 0 ? Math.round((toCall / (pot + toCall)) * 100) : 0;
+  const price = `the call needs ${need}% (${fmt(toCall)} to win ${fmt(pot)})`;
+  const reason = raiseBlockReason({ ...ctx, callEndsBetting: ends }, callAllIn);
+  const endNote = callAllIn
+    ? 'Calling puts you all in, so this is your last decision: the cards decide the rest.'
+    : 'Nobody can bet after this call, so this is your last decision: the cards decide the rest.';
+  const h = holeStr(holeCards);
+
+  if (street === 'preflop' && ends) {
+    // A call that ends the betting before the flop: no cheap flop, no implied
+    // odds. Equity against the hands that usually go all in for this much,
+    // against the price.
+    const desc = r.handInfo?.name ?? '';
+    const shoveBB = tableBet / bb;
+    const { equity } = preflopAllInEquity(holeCards, shoveBB, ctx.opponents ?? 1);
+    const eq = Math.round(equity * 100);
+    const correctActions = eq > need + 2 ? ['call'] : eq >= need - 3 ? ['call', 'fold'] : ['fold'];
+    const isCorrect = correctActions.includes(action);
+    const gap = Math.abs(equity - toCall / (pot + toCall)) * (pot + toCall) / bb;
+    const evDelta = isCorrect ? 0 : -Math.max(0.3, +gap.toFixed(1));
+    const vs = `about ${eq}% against the hands that usually go all in for ${+shoveBB.toFixed(1)} big blinds`;
+    const close = correctActions.length > 1;
+    let shortFeedback, feedback;
+    if (action === 'call') {
+      shortFeedback = isCorrect
+        ? (close ? `Close: ${desc} has ${vs}, and ${price}. Calling is fine, and so is folding.`
+                 : `Calling is right: ${desc} has ${vs}, and ${price}.`)
+        : `Calling needs ${need}% and ${desc} has ${vs}. Fold.`;
+    } else {
+      shortFeedback = isCorrect
+        ? (close ? `Close: ${desc} has ${vs}, and ${price}. Folding is fine, and so is calling.`
+                 : `Folding is right: ${desc} has ${vs}, but ${price}.`)
+        : `Don't fold: ${desc} has ${vs}, and ${price}. Call.`;
+    }
+    feedback = `${h} (${desc}). ${shortFeedback} ${endNote}`;
+    return { ...out, isCorrect, correctActions, evDelta, rating: getRating(evDelta), shortFeedback, feedback, equity };
+  }
+
+  // Postflop, or a raise that isn't allowed but more betting can follow: the
+  // grade stands, without the raise.
+  let correctActions = r.correctActions.filter(a => a !== 'raise');
+  if (!correctActions.length) correctActions = [toCall > 0 ? 'call' : 'check'];
+  const isCorrect = correctActions.includes(action);
+  const evDelta = isCorrect ? 0 : r.evDelta;
+  const lower = t => t.charAt(0).toLowerCase() + t.slice(1);
+  const made = r.handInfo?.playsBoard ? 'only the board\'s hand' : r.handInfo?.kickersOnly ? 'no pair of your own'
+    : r.handInfo?.score === 0 ? 'no pair'
+    : lower(r.handInfo?.desc ?? r.handInfo?.name ?? 'your hand');
+  const drawText = r.draws?.length ? ` with a ${r.draws.join(' and a ')}` : '';
+  const what = street === 'preflop' ? (r.handInfo?.name ?? '') : `${made}${drawText}`;
+  const eqPct = r.equity != null ? Math.round(r.equity * 100) : null;
+  // "A♥-K♦ (pair of Kings)", and with the equity "A♥-K♦ (pair of Kings, about 37% equity)".
+  const name = `${h} (${what})`;
+  const nameEq = eqPct != null ? `${h} (${what}, about ${eqPct}% equity)` : name;
+  const callRight = correctActions.includes('call');
+  const foldRight = correctActions.includes('fold');
+  const below = eqPct != null && eqPct < need;
+  const verdict = action === 'call'
+    ? (isCorrect
+        ? (foldRight ? `Close: ${nameEq}, and ${price}. Calling is fine, and so is folding.`
+           : below ? `${nameEq} is too strong to fold, even though ${price}. Calling is right.`
+           : `Calling is right: ${nameEq}, and ${price}.`)
+        : `Calling loses: ${price}, and ${nameEq} isn't worth that. Fold.`)
+    : action === 'fold'
+    ? (isCorrect
+        ? (callRight ? `Close: ${nameEq}, and ${price}. Folding is fine, and so is calling.`
+           : `Folding is right: ${price}, and ${nameEq} isn't worth that.`)
+        : `Don't fold: ${nameEq} is worth the call, and ${price}. Call.`)
+    : null;
+  let shortFeedback = r.shortFeedback, feedback = r.feedback;
+  if (ends && verdict) {
+    // The call is your last decision: only the price and your equity count.
+    shortFeedback = verdict;
+    feedback = `${verdict} ${endNote}`;
+  } else if (verdict && toCall > 0 && (hadRaise || RAISE_ADVICE.test(r.shortFeedback) || RAISE_ADVICE.test(r.feedback))) {
+    // A raise isn't allowed, but the hand goes on: say why, with the price.
+    shortFeedback = `${reason}. ${verdict}`;
+    feedback = shortFeedback;
+  }
+  return { ...out, isCorrect, correctActions, evDelta, rating: getRating(evDelta), shortFeedback, feedback };
 }
 
 // Bet-sizing advice for a decision: shown whenever a bet or raise is one of the right
@@ -1042,5 +1192,5 @@ function evalPostflop(street, action, holeCards, board, position, ctx = {}) {
   fb = tidy(fb);
   // Draws are live only while cards are to come (B12: river sizing spoke of draws).
   const sizing = sizingAdvice(street, action, correctActions, ctx, { inPosition: inPos, score, isWet: isWet && streetsLeft > 0, drawEq });
-  return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, evDelta, rating, shortFeedback, sizing };
+  return { isCorrect, correctActions, feedback: fb, handInfo: handResult, outs, draws, drawEquity: drawEq, equity, evDelta, rating, shortFeedback, sizing };
 }

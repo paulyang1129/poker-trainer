@@ -863,6 +863,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       : evaluateDecision(phase, action, game.holeCards, board, game.position, {
           pot: pot - (toCall - Math.min(toCall, playerChips)), toCall: Math.min(toCall, playerChips),
           tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB,
+          // Raising is locked while they're all in or the call takes your whole
+          // stack; either way the call is your last decision (no re-raise advice).
+          canRaise: !(oppChips <= 0 || playerChips <= toCall),
+          callEndsBetting: toCall > 0 && (oppChips <= 0 || playerChips <= toCall),
         });
     const decision = { street: phase, action, board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: toCall > 0, ...result };
     const newDec   = [...decisions, decision];
