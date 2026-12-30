@@ -4,7 +4,8 @@
  *   AU-01/02  Every tab and dialog at 390×844 (phone) and 1440×900 (computer):
  *             no console errors, no page errors, no failed or 4xx/5xx requests,
  *             nothing wider than the screen, every button has a name, every
- *             image has alt text, text contrast at least 3:1, and keyboard Tab
+ *             image has alt text, no text under 3:1 contrast (text under the
+ *             4.5:1 guideline is listed for the report), and keyboard Tab
  *             reaches controls with a visible focus ring.
  *   AU-03     Friends, two browsers' worth of tabs (?net=local): every message
  *             the guest's tab receives holds only cards the guest may see; the
@@ -47,7 +48,7 @@ async function screenReport(page) {
       const st = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
     };
-    const out = { overflow: null, unnamed: [], noAlt: [], lowContrast: [], tinyText: [] };
+    const out = { overflow: null, unnamed: [], noAlt: [], tinyText: [] };
     const sw = document.documentElement.scrollWidth, w = window.innerWidth;
     if (sw > w + 1) {
       // Name the widest offenders.
@@ -64,44 +65,71 @@ async function screenReport(page) {
     }
     for (const img of document.querySelectorAll('img')) if (vis(img) && !img.hasAttribute('alt')) out.noAlt.push(img.src.slice(-40));
 
-    // Contrast: text over a plain colour we can find (gradients and pictures are skipped).
+    // Text to check for contrast: each element with its own text, its colour
+    // (with the opacity of everything it sits in) and where it is.
     const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 }; };
-    const lum = ({ r, g, b }) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
-    const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
-    function backdrop(el) {
-      const layers = [];
-      for (let e = el; e; e = e.parentElement) {
-        const st = getComputedStyle(e);
-        if (st.backgroundImage && st.backgroundImage !== 'none') return null;
-        if (Number(st.opacity) < 1) return null;
-        const c = parse(st.backgroundColor);
-        if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; }
-      }
-      let col = { r: 255, g: 255, b: 255, a: 1 };
-      for (let i = layers.length - 1; i >= 0; i--) col = blend(layers[i], col);
-      return col;
-    }
+    out.texts = [];
     const seen = new Set();
     for (const el of document.querySelectorAll('body *')) {
       if (!vis(el) || el.closest('[aria-hidden="true"], svg')) continue;
-      const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
-      if (!own) continue;
-      if (el.closest('button:disabled, [aria-disabled="true"]')) continue;     // WCAG: inactive controls are exempt
+      if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      if (el.closest('button:disabled, [aria-disabled="true"], input:disabled')) continue;   // WCAG: inactive controls are exempt
+      const r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       const st = getComputedStyle(el);
       const fg = parse(st.color);
-      const bg = backdrop(el);
-      if (!fg || !bg) continue;
+      if (!fg) continue;
+      let op = 1; for (let e = el; e; e = e.parentElement) op *= Number(getComputedStyle(e).opacity);
       const text = el.textContent.trim().slice(0, 30);
-      const fgc = blend(fg, bg);
-      const L1 = lum(fgc), L2 = lum(bg);
-      const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+      if (seen.has(text)) continue;
+      seen.add(text);
       const size = parseFloat(st.fontSize);
-      const key = `${text}|${Math.round(ratio * 10)}`;
-      if (ratio < 3 && !seen.has(key)) { seen.add(key); out.lowContrast.push(`"${text}" ${ratio.toFixed(2)}:1 at ${size}px`); }
-      if (size < 10 && !seen.has(`t${text}`)) { seen.add(`t${text}`); out.tinyText.push(`"${text}" ${size}px`); }
+      out.texts.push({ text, fg: { ...fg, a: fg.a * op }, size, bold: Number(st.fontWeight) >= 700, x: r.left, y: r.top, w: r.width, h: r.height });
+      if (size < 10) out.tinyText.push(`"${text}" ${size}px`);
+      if (out.texts.length >= 150) break;
     }
     return out;
   });
+}
+
+// Contrast from real pixels: hide all text, take a screenshot, and read the
+// colour behind each piece of text (gradients and pictures included).
+async function contrastReport(page, texts) {
+  if (!texts.length) return [];
+  await page.addStyleTag({ content: '*{color:transparent!important;text-shadow:none!important;-webkit-text-fill-color:transparent!important;caret-color:transparent!important}', }).then(h => h.evaluate(n => n.setAttribute('data-audit-hide', '1')));
+  await page.waitForTimeout(80);
+  const shot = (await page.screenshot({ animations: 'disabled' })).toString('base64');
+  await page.evaluate(() => document.querySelectorAll('[data-audit-hide]').forEach(n => n.remove()));
+  return page.evaluate(async ({ shot, texts }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${shot}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const scale = img.width / innerWidth;
+    const lum = ({ r, g: gg, b }) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(b); };
+    const bad = [];
+    for (const t of texts) {
+      const x0 = Math.max(0, Math.floor(t.x * scale)), y0 = Math.max(0, Math.floor(t.y * scale));
+      const w = Math.max(1, Math.min(c.width - x0, Math.floor(t.w * scale))), h = Math.max(1, Math.min(c.height - y0, Math.floor(t.h * scale)));
+      if (w <= 0 || h <= 0) continue;
+      const d = g.getImageData(x0, y0, w, h).data;
+      // The background behind the text: the median of its pixels.
+      const rs = [], gs = [], bs = [];
+      for (let i = 0; i < d.length; i += 16) { rs.push(d[i]); gs.push(d[i + 1]); bs.push(d[i + 2]); }
+      const med = a => a.sort((p, q) => p - q)[a.length >> 1];
+      const bg = { r: med(rs), g: med(gs), b: med(bs) };
+      const fg = { r: t.fg.r * t.fg.a + bg.r * (1 - t.fg.a), g: t.fg.g * t.fg.a + bg.g * (1 - t.fg.a), b: t.fg.b * t.fg.a + bg.b * (1 - t.fg.a) };
+      const L1 = lum(fg), L2 = lum(bg);
+      const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+      const large = t.size >= 24 || (t.bold && t.size >= 18.66);
+      const need = large ? 3 : 4.5;
+      if (ratio < need) bad.push({ text: t.text, ratio: Math.round(ratio * 100) / 100, size: t.size, need });
+    }
+    return bad;
+  }, { shot, texts });
 }
 
 // Tab through the screen: each stop must be visible with a focus ring.
@@ -133,12 +161,13 @@ async function tab(page, label) {
 
 async function check(page, where, problems, findings) {
   const r = await screenReport(page);
+  const contrast = await contrastReport(page, r.texts);
   const k = await keyboardReport(page);
   const f = {
     where,
     console: problems.splice(0),
     overflow: r.overflow,
-    unnamed: r.unnamed, noAlt: r.noAlt, lowContrast: r.lowContrast, tinyText: r.tinyText, keyboard: k,
+    unnamed: r.unnamed, noAlt: r.noAlt, lowContrast: contrast.filter(x => x.ratio < 3), belowAA: contrast.filter(x => x.ratio >= 3), tinyText: r.tinyText, keyboard: k,
   };
   findings.push(f);
   console.log(`AUDIT ${JSON.stringify(f)}`);
@@ -156,7 +185,7 @@ for (const size of SIZES) {
 
     await tab(page, 'Review');
     for (const sub of ['Review a hand', 'Odds', 'Hand strength']) {
-      await page.getByRole('button', { name: sub, exact: true }).filter({ visible: true }).first().click();
+      await page.getByRole('tab', { name: sub, exact: true }).filter({ visible: true }).first().click();
       await page.waitForTimeout(300);
       await check(page, `Review / ${sub}`, problems, findings);
     }
@@ -251,6 +280,8 @@ const keyOf = c => `${c.rank}${c.suit}`;
 async function table2(browser) {
   const ctx = await browser.newContext();
   await ctx.addInitScript(TAP);
+  // A reload puts you back at the table (the app turns this off for test browsers unless asked).
+  await ctx.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { ...(window.__POKER_TEST_OVERRIDES__ || {}), resume: true }; });
   const h = await ctx.newPage();
   const g = await ctx.newPage();
   const code = await host(h, 'auditHost');
