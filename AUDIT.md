@@ -42,7 +42,7 @@ Realtime channels `ptp-<code>-<hash of code and player id>` (each player's own p
 | Lint | Not set up | no linter in the project (A4) |
 | Syntax check of every .js/.jsx/.mjs (`node --check`) | Pass | no errors |
 | Edge function bundle current (`build-friend-server.mjs --check`) | Pass | "core.js is current" |
-| Unit tests (60 files) | Pass | "All unit tests passed." exit 0 |
+| Unit tests (58 files) | Pass | "All unit tests passed." exit 0 |
 | CI on main da1501c (e2e, layout, soak, chip probe) | Pass | GitHub Actions success |
 
 ## Checklist
@@ -102,6 +102,8 @@ Legend: Pass (ran, passed), Fail (ran, failed: see bug log), Not tested (with re
 
 | # | Severity | Where | What happens | Cause | Fix | Regression test |
 |---|----------|-------|--------------|-------|-----|-----------------|
+| B1 | Medium | Friends server | Every bot the host ever added stayed in the table's saved record, with notes on every player ever dealt in. A table where bots come and go grows without end (about 500 bytes a bot; 105 KB after 80 bots), and every move reads and writes the whole record, so the table gets slower. | `addBotAt` made a bot brain and `friendHandFinished` kept reads, but nothing removed them when the bot or player left. | `Table.forgetGone()` keeps brains only for seated bots and reads only for seated or known people, run on every table change. | audit-fixes B1 (fails before the fix, passes after); chaos fuzz seed 7: record 105 KB → brains 1.5 KB |
+| B2 | Low | Profile menu, Bots setup, action bar, Hand strength, Odds, Review a hand, Trainer street bar | Small text read at under 3:1 contrast on the dark background or the felt (measured from real pixels in the browser): profile headings and stat hints (2.3–2.5:1), the Bots tagline (2.25:1) and Reserve (2.3:1), table-level blinds (2.5:1), "Your action" (2.4:1), Hand strength's empty-state words (2.5:1, dimmed by the box's opacity), gold "Your hand"/"The Board"/street labels on the felt (2.7–3.0:1), the strength scale ends. | Colours a step too dark for the dark theme (#555, gray-600) and gold at 80% strength on green. | Raised to the theme's own muted grey (`--lobby-muted`) or gray-400, gold at full strength, opacity moved from the words to the card picture. No layout change. | audit-sweep AU-01/AU-02 contrast check |
 
 ## Destructive database changes needed
 
@@ -111,3 +113,6 @@ None so far.
 
 | When | Commit | What ran | Result |
 |------|--------|----------|--------|
+| Dec 30 00:46Z | ff892c6 | Full CI: unit, 206 e2e, layout, soak, chip probe | 203 e2e passed; AU-01/02 and AU-06 failed from mistakes in the new test (Review tools are tabs, not buttons; reload resume is off in test browsers unless asked). AU-03 (no card leaks, 12 messages over 4 hands), AU-04 (10 bad moves, all refused), AU-05 pass. Layout: no problems. Soak: 0 problems. Chip probe: 0 findings. |
+| Dec 30 01:20Z | 4f0d4cc | Full CI | 204 e2e passed; AU-01/02 failed on contrast only (no console, network, overflow, naming or keyboard problems on any screen at 390 or 1440). AU-06 passed (guest reload keeps seat and cards). Fixed in B2; the check now waits for animations to end and lists text dimmed on purpose (folded players) apart. |
+| Dec 30 local | b29e4b6 | Server chaos fuzz (12 seeds × 60,000 random requests incl. host buttons, leave, kick, hand-off) and junk-input fuzz (5 × 40,000 requests with bad types) | No crashes, no bad stacks, no stuck hands after B1; B1 found here |

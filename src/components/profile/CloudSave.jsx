@@ -78,7 +78,7 @@ export default function CloudSave() {
 
   return (
     <div data-testid="cloud-save" style={{ padding: '12px 16px' }}>
-      <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
+      <p style={{ fontSize: 10, color: 'var(--lobby-muted)', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
         Cloud save
       </p>
 

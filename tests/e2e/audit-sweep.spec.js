@@ -5,7 +5,8 @@
  *             no console errors, no page errors, no failed or 4xx/5xx requests,
  *             nothing wider than the screen, every button has a name, every
  *             image has alt text, no text under 3:1 contrast (text under the
- *             4.5:1 guideline is listed for the report), and keyboard Tab
+ *             4.5:1 guideline, and text dimmed on purpose with opacity, such
+ *             as folded players, is listed for the report), and keyboard Tab
  *             reaches controls with a visible focus ring.
  *   AU-03     Friends, two browsers' worth of tabs (?net=local): every message
  *             the guest's tab receives holds only cards the guest may see; the
@@ -84,7 +85,7 @@ async function screenReport(page) {
       if (seen.has(text)) continue;
       seen.add(text);
       const size = parseFloat(st.fontSize);
-      out.texts.push({ text, fg: { ...fg, a: fg.a * op }, size, bold: Number(st.fontWeight) >= 700, x: r.left, y: r.top, w: r.width, h: r.height });
+      out.texts.push({ text, op, fg: { ...fg, a: fg.a * op }, size, bold: Number(st.fontWeight) >= 700, x: r.left, y: r.top, w: r.width, h: r.height });
       if (size < 10) out.tinyText.push(`"${text}" ${size}px`);
       if (out.texts.length >= 150) break;
     }
@@ -126,7 +127,7 @@ async function contrastReport(page, texts) {
       const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
       const large = t.size >= 24 || (t.bold && t.size >= 18.66);
       const need = large ? 3 : 4.5;
-      if (ratio < need) bad.push({ text: t.text, ratio: Math.round(ratio * 100) / 100, size: t.size, need });
+      if (ratio < need) bad.push({ text: t.text, ratio: Math.round(ratio * 100) / 100, size: t.size, need, dimmed: t.op < 0.95 });
     }
     return bad;
   }, { shot, texts });
@@ -160,6 +161,9 @@ async function tab(page, label) {
 }
 
 async function check(page, where, problems, findings) {
+  // Let deals, chip moves and fades finish first: a half-faded label isn't a contrast problem.
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getComputedTiming?.().iterations === Infinity), null, { timeout: 4_000 }).catch(() => {});
+  await page.waitForTimeout(250);
   const r = await screenReport(page);
   const contrast = await contrastReport(page, r.texts);
   const k = await keyboardReport(page);
@@ -167,7 +171,7 @@ async function check(page, where, problems, findings) {
     where,
     console: problems.splice(0),
     overflow: r.overflow,
-    unnamed: r.unnamed, noAlt: r.noAlt, lowContrast: contrast.filter(x => x.ratio < 3), belowAA: contrast.filter(x => x.ratio >= 3), tinyText: r.tinyText, keyboard: k,
+    unnamed: r.unnamed, noAlt: r.noAlt, lowContrast: contrast.filter(x => x.ratio < 3 && !x.dimmed), dimmed: contrast.filter(x => x.dimmed), belowAA: contrast.filter(x => x.ratio >= 3 && !x.dimmed), tinyText: r.tinyText, keyboard: k,
   };
   findings.push(f);
   console.log(`AUDIT ${JSON.stringify(f)}`);

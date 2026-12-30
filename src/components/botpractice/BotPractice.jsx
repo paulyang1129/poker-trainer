@@ -2317,7 +2317,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
             ))}
           </div>
 
-          <p className="text-[10px] text-gray-600 text-center">Every bot has its own mix of habits and moods. Watch how they play.</p>
+          <p className="text-[10px] text-gray-400 text-center">Every bot has its own mix of habits and moods. Watch how they play.</p>
         </div>
 
         {/* Buy-in selector */}
@@ -2448,7 +2448,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
               <span style={{ color: '#888' }}>
                 Bringing to table: <span className="font-bold text-white">{clampedBuyIn.toLocaleString()}</span>
               </span>
-              <span style={{ color: '#555' }}>
+              <span style={{ color: 'var(--lobby-muted)' }}>
                 Reserve: {reserve.toLocaleString()}
               </span>
             </div>

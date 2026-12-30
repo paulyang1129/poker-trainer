@@ -172,8 +172,8 @@ export default function OddsCalculator({ incoming = null, onBack = null }) {
       >
         <div className="p-3 space-y-3">
           <section>
-            <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgba(240,165,0,0.8)' }}>
-              The Board {boardCount === 0 && <span className="normal-case tracking-normal text-gray-300/70">(empty = before the flop)</span>}
+            <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgb(240,165,0)' }}>
+              The Board {boardCount === 0 && <span className="normal-case tracking-normal text-gray-300">(empty = before the flop)</span>}
             </p>
             <div className="flex gap-1.5 justify-center">
               {board.map((card, i) => (

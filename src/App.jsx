@@ -167,7 +167,7 @@ function HandEvaluator() {
         <div className="relative p-4 space-y-4">
           <div className="flex items-end justify-center gap-5 flex-wrap">
             <section>
-              <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgba(240,165,0,0.8)' }}>
+              <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgb(240,165,0)' }}>
                 Your Hand
               </p>
               <div className="flex gap-1.5">
@@ -179,7 +179,7 @@ function HandEvaluator() {
               </div>
             </section>
             <section>
-              <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgba(240,165,0,0.8)' }}>
+              <p className="text-[10px] uppercase tracking-[0.25em] text-center mb-2" style={{ color: 'rgb(240,165,0)' }}>
                 The Board
               </p>
               <div className="flex gap-1.5">
@@ -487,7 +487,7 @@ export default function App() {
 
       {/* Avatar picker */}
       <div style={{ padding: '0 16px 12px' }}>
-        <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
+        <p style={{ fontSize: 10, color: 'var(--lobby-muted)', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
           Choose Avatar
         </p>
         {/* 8 avatars of 32px with 4px gaps fit the menu's 288px inside width (6px gaps overflowed it). */}

@@ -34,7 +34,7 @@ export default function StrengthMeter({ pct, tier }) {
         />
       </div>
 
-      <div className="flex justify-between text-[10px] text-gray-600">
+      <div className="flex justify-between text-[10px] text-gray-400">
         <span>High Card</span>
         <span className="text-gray-400 text-[11px]">{label}</span>
         <span>Royal Flush</span>

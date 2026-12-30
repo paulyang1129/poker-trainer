@@ -41,7 +41,7 @@ export default function SpotTable({ setup, spot, slot, onSlot, money }) {
       }}>
       <div className="p-3 space-y-3">
         <div className="flex items-center justify-between text-[11px]">
-          <span data-testid="spot-street" className="uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.85)' }}>
+          <span data-testid="spot-street" className="uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgb(240,165,0)' }}>
             {spot.done ? 'Hand over' : STREET_WORD[spot.street]}
           </span>
           <span data-testid="spot-pot" className="rounded-full bg-black/35 px-2.5 py-0.5 font-bold text-white tabular-nums">
@@ -50,7 +50,7 @@ export default function SpotTable({ setup, spot, slot, onSlot, money }) {
         </div>
 
         <div className="flex items-center justify-center gap-3">
-          <span className="text-[10px] uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.85)' }}>Your hand</span>
+          <span className="text-[10px] uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgb(240,165,0)' }}>Your hand</span>
           <div className="flex gap-1.5">
             {[0, 1].map(i => (
               <PickSlot key={i} card={setup.heroCards[i]} label={`Your card ${i + 1}`} testId={`spot-hero-${i}`}
