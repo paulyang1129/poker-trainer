@@ -1,0 +1,113 @@
+# Full bug audit — started Dec 30, 2026
+
+Branch `fix/full-audit`, from `main` at da1501c. One push to `main` at the end, only when
+every check below passes. This file is the checklist and the bug log; it is kept up to date
+as the audit runs.
+
+## How the audit runs (assumptions, logged)
+
+| # | Assumption | Why |
+|---|------------|-----|
+| A1 | The real browser is Chromium in GitHub Actions on this branch, against the local dev server (`npm run dev`). | This container has no Playwright browsers, and installing them is an install the project lists. Branches named `fix/**` run CI and make no Vercel deploys (`vercel.json` deploys only `main` and `preview/**`), so pushing the branch uses no deploys. |
+| A2 | Friends tests use `?net=local`: the real server code (`friendServer.js`, the same code bundled into the Supabase function) runs in the tabs against IndexedDB. | Test data only; no production tables are touched. |
+| A3 | Cloud save is tested with the built-in fake (`cloudFake`), not real accounts. | No accounts are made on production. Real sign-in is "Not tested". |
+| A4 | The project has no type checker and no linter set up. They are recorded as "Not set up" and not added. | Adding tooling is a new feature. A syntax check of every source file (`node --check`) stands in. |
+| A5 | Hands shown at showdown are public: every player still in at the showdown has their cards turned up for everyone. | That is how the app's rules already work, and the standard rule; folded hands are never shown. |
+| A6 | Player identity at a friends table is a 96-bit random id kept in the player's own browser. The server never sends one player's id to another (views, chat and presence carry seat numbers only). | This is the existing design. The audit checks the id never leaks. |
+| A7 | Database work is read-only: migrations and policies are read, not changed. | No destructive changes. |
+
+## Map
+
+**Tabs**: Review (Review a hand, Odds, Hand strength), Trainer (Deal Hand, spots, leak finder,
+daily practice, play modes), Bots (Cash table, Sit & Go), Friends (lobby, host, join, table).
+**Profile menu**: cloud save, chip shop, item shop, stats.
+**Dialogs**: LeaveConfirm, RebuyDialog, BuyBackDialog, CloudChoice, TableChat, PlayerCard,
+HandHistoryPanel, HostPanel, ChipShop, ItemShop.
+**Friends server** (`src/engine/friendServer.js` → `supabase/functions/friends-table/core.js`):
+ops `open`, `hello`, `do`, `tick`, `away`, `close`; moves `act`, `sit`, `leave`, `back`,
+`sitOut`, `rebuy`, `look`, `chat`; host only `addBot`, `removeBot`, `adjustChips`,
+`setChips`, `move`, `hostSitOut`, `kick`, `mute`, `settings`, `deal`, `pause`, `handoff`.
+**Data**: Supabase tables `cloud_saves` (row-level security: own row only) and
+`friend_tables` (row-level security, no policies: only the function's service key reads it).
+Realtime channels `ptp-<code>-<hash of code and player id>` (each player's own pushes) and
+`ptt-<code>` (presence: seat number only).
+**URL options**: `net=local`, `player=` (only with `net=local` or in development), `table=`.
+
+## Baseline (main da1501c)
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Build (`npx vite build`) | Pass | exit 0, one chunk-size warning |
+| Type check | Not set up | no TypeScript in the project (A4) |
+| Lint | Not set up | no linter in the project (A4) |
+| Syntax check of every .js/.jsx/.mjs (`node --check`) | Pass | no errors |
+| Edge function bundle current (`build-friend-server.mjs --check`) | Pass | "core.js is current" |
+| Unit tests (60 files) | Pass | "All unit tests passed." exit 0 |
+| CI on main da1501c (e2e, layout, soak, chip probe) | Pass | GitHub Actions success |
+
+## Checklist
+
+Legend: Pass (ran, passed), Fail (ran, failed: see bug log), Not tested (with reason).
+
+### Poker rules
+| Item | Status | Evidence |
+|------|--------|----------|
+| Hand rankings, kickers, ties, wheel, steel wheel | | audit-rules R1, R2 |
+| Three evaluators agree with an independent reference (60,000 pairs) | | audit-rules R1 |
+| Side pots, multiple all-ins, folded money | | audit-rules R3, friend-table, sidepot-logic |
+| Split pots and odd chips (left of the button) | | audit-rules R4 |
+| Uncalled bets returned | | audit-rules R5, friend-rules |
+| Minimum raise, re-raise size | | friend-table "minimum raise" |
+| Short all-in doesn't reopen betting | | friend-rules (3 tests) |
+| Blinds, button movement, heads-up order, turn order | | friend-table, betting-order, hu-postflop-order.spec |
+| Showdown | | friend-table, side-pot-correctness.spec |
+| No duplicate cards | | audit-server-sim S5, shuffle |
+| 10,000+ hands: chips never change, no stuck hand | | audit-server-sim (10,500 hands) |
+
+### Friends server and data
+| Item | Status | Evidence |
+|------|--------|----------|
+| Hole cards only to their owner, in every reply and push (10,500 hands) | | audit-server-sim S3 |
+| Hole cards never reach another browser (real tabs) | | audit-sweep AU-03 |
+| Out-of-turn, other-seat and illegal moves refused (server) | | audit-server-sim S4 |
+| Same, sent from a modified browser | | audit-sweep AU-04 |
+| Host-only buttons refused for guests | | audit-server-sim S4, AU-04 |
+| Simultaneous taps, double taps | | AU-05, rapid-input.spec |
+| Invite link, join, leave, wrong code | | friends.spec FR-01, FR-03 |
+| Refresh mid-hand (host, guest) | | FR-12, AU-06 |
+| Disconnect, reconnect, host leaves | | FR-12, friend-reconnect |
+| Turn timeouts | | friend-server (unit), audit-server-sim |
+| Sync: same chips on every screen | | FR-02, FR-05 |
+| Cloud save (fake account), conflicts | | cloud-save.spec, cloud-save unit |
+| Database row-level security | | read of migrations |
+
+### Trainer and Bots
+| Item | Status | Evidence |
+|------|--------|----------|
+| Trainer deal, act, grade, result | | trainer-mode, trainer-situations, AU-01/02 |
+| Bots cash table, Sit & Go, rebuy, buy back | | full-regression, sit-and-go, buy-back |
+| Bots chip conservation | | chip-conservation, soak, chip probe |
+
+### Interface
+| Item | Status | Evidence |
+|------|--------|----------|
+| Every tab and dialog at 390px and 1440px: no console, page or network errors | | AU-01, AU-02 |
+| Nothing wider than the screen | | AU-01, AU-02, layout step |
+| Every control has a name, images have alt text | | AU-01, AU-02 |
+| Keyboard: Tab reaches controls with a visible focus ring | | AU-01, AU-02 |
+| Text contrast at least 3:1 | | AU-01, AU-02 |
+| Layout across phone, landscape, tablet, computer sizes | | CI layout screenshots |
+
+## Bug log
+
+| # | Severity | Where | What happens | Cause | Fix | Regression test |
+|---|----------|-------|--------------|-------|-----|-----------------|
+
+## Destructive database changes needed
+
+None so far.
+
+## Runs
+
+| When | Commit | What ran | Result |
+|------|--------|----------|--------|
