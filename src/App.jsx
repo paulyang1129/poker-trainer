@@ -503,7 +503,7 @@ export default function App() {
               title={av.name}
             >
               <SeatAvatar avatarId={av.id} size={32} selected={playerAvatar === av.id} />
-              <span style={{ fontSize: 9, color: '#666', fontWeight: 600 }}>{av.name}</span>
+              <span style={{ fontSize: 9, color: 'var(--lobby-muted)', fontWeight: 600 }}>{av.name}</span>
             </button>
           ))}
         </div>

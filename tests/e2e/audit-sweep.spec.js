@@ -78,6 +78,9 @@ async function screenReport(page) {
       const r = el.getBoundingClientRect();
       // Only text wholly on screen: a line cut by the screen's edge can't be read against its background.
       if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
+      // And not covered by something else (a sheet, a bar fixed at the bottom): what's on top is what's read.
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (!hit || !(hit === el || el.contains(hit) || hit.contains(el))) continue;
       const st = getComputedStyle(el);
       const fg = parse(st.color);
       if (!fg) continue;

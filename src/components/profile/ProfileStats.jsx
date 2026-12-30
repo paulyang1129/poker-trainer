@@ -29,7 +29,7 @@ function Tile({ label, value, hint, color = '#fff', testId, big = false }) {
   return (
     <div data-testid={testId} title={hint}
       style={{ background: '#111115', borderRadius: 8, padding: big ? '8px 6px' : '7px 10px', textAlign: big ? 'center' : 'left' }}>
-      <div style={{ fontSize: 10, color: '#666', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{label}</div>
+      <div style={{ fontSize: 10, color: 'var(--lobby-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{label}</div>
       <div data-testid={testId && `${testId}-value`}
         style={{
           fontSize: big ? bigSize(value) : 17, fontWeight: 800, color,

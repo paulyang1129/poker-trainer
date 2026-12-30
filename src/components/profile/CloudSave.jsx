@@ -139,7 +139,7 @@ export default function CloudSave() {
             onClick={() => run(signOutCloud)} style={button(false)}>
             Sign out
           </button>
-          <p style={{ fontSize: 11, color: '#666', margin: 0, lineHeight: 1.4 }}>
+          <p style={{ fontSize: 11, color: 'var(--lobby-muted)', margin: 0, lineHeight: 1.4 }}>
             Signing out keeps this device's copy. Sign in on another device to carry on there.
           </p>
         </div>
