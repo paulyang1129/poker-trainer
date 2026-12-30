@@ -52,51 +52,54 @@ Legend: Pass (ran, passed), Fail (ran, failed: see bug log), Not tested (with re
 ### Poker rules
 | Item | Status | Evidence |
 |------|--------|----------|
-| Hand rankings, kickers, ties, wheel, steel wheel | | audit-rules R1, R2 |
-| Three evaluators agree with an independent reference (60,000 pairs) | | audit-rules R1 |
-| Side pots, multiple all-ins, folded money | | audit-rules R3, friend-table, sidepot-logic |
-| Split pots and odd chips (left of the button) | | audit-rules R4 |
-| Uncalled bets returned | | audit-rules R5, friend-rules |
-| Minimum raise, re-raise size | | friend-table "minimum raise" |
-| Short all-in doesn't reopen betting | | friend-rules (3 tests) |
-| Blinds, button movement, heads-up order, turn order | | friend-table, betting-order, hu-postflop-order.spec |
-| Showdown | | friend-table, side-pot-correctness.spec |
-| No duplicate cards | | audit-server-sim S5, shuffle |
-| 10,000+ hands: chips never change, no stuck hand | | audit-server-sim (10,500 hands) |
+| Hand rankings, kickers, ties, wheel, steel wheel | Pass | audit-rules R1, R2 |
+| Three evaluators agree with an independent reference (60,000 pairs) | Pass | audit-rules R1 |
+| Side pots, multiple all-ins, folded money | Pass | audit-rules R3, friend-table, sidepot-logic |
+| Split pots and odd chips (left of the button) | Pass | audit-rules R4 |
+| Uncalled bets returned | Pass | audit-rules R5, friend-rules |
+| Minimum raise, re-raise size | Pass | friend-table "minimum raise" |
+| Short all-in doesn't reopen betting | Pass | friend-rules (3 tests) |
+| Blinds, button movement, heads-up order, turn order | Pass | friend-table, betting-order, hu-postflop-order.spec |
+| Showdown | Pass | friend-table, side-pot-correctness.spec |
+| No duplicate cards | Pass | audit-server-sim S5, shuffle |
+| 10,000+ hands: chips never change, no stuck hand | Pass | audit-server-sim (10,500 hands) |
 
 ### Friends server and data
 | Item | Status | Evidence |
 |------|--------|----------|
-| Hole cards only to their owner, in every reply and push (10,500 hands) | | audit-server-sim S3 |
-| Hole cards never reach another browser (real tabs) | | audit-sweep AU-03 |
-| Out-of-turn, other-seat and illegal moves refused (server) | | audit-server-sim S4 |
-| Same, sent from a modified browser | | audit-sweep AU-04 |
-| Host-only buttons refused for guests | | audit-server-sim S4, AU-04 |
-| Simultaneous taps, double taps | | AU-05, rapid-input.spec |
-| Invite link, join, leave, wrong code | | friends.spec FR-01, FR-03 |
-| Refresh mid-hand (host, guest) | | FR-12, AU-06 |
-| Disconnect, reconnect, host leaves | | FR-12, friend-reconnect |
-| Turn timeouts | | friend-server (unit), audit-server-sim |
-| Sync: same chips on every screen | | FR-02, FR-05 |
-| Cloud save (fake account), conflicts | | cloud-save.spec, cloud-save unit |
-| Database row-level security | | read of migrations |
+| Hole cards only to their owner, in every reply and push (10,500 hands) | Pass | audit-server-sim S3 |
+| Hole cards never reach another browser (real tabs) | Pass | audit-sweep AU-03 |
+| Out-of-turn, other-seat and illegal moves refused (server) | Pass | audit-server-sim S4 |
+| Same, sent from a modified browser | Pass | audit-sweep AU-04 |
+| Host-only buttons refused for guests | Pass | audit-server-sim S4, AU-04 |
+| Simultaneous taps, double taps | Pass | AU-05, rapid-input.spec |
+| Invite link, join, leave, wrong code | Pass | friends.spec FR-01, FR-03 |
+| Refresh mid-hand (host, guest) | Pass | FR-12, AU-06 |
+| Disconnect, reconnect, host leaves | Pass | FR-12, friend-reconnect |
+| Turn timeouts | Pass | friend-server (unit), audit-server-sim |
+| Sync: same chips on every screen | Pass | FR-02, FR-05 |
+| Cloud save (fake account), conflicts | Pass | cloud-save.spec, cloud-save unit |
+| Database row-level security | Pass | migrations read; live project: both tables have row-level security on (list_tables), Supabase security advisor shows only the intended "no policies" note on friend_tables |
+| Real sign-up, log-in, log-out, expired session | Not tested | A3: no accounts made on production; cloud save tested with the fake account only |
+| Bots never see other players' cards | Not tested | read in code only (friendBotSituation and tableBots give a bot its own two cards and the dealt board); no test written |
+| Slow network, browser Back button | Not tested | not covered by any test in this run |
 
 ### Trainer and Bots
 | Item | Status | Evidence |
 |------|--------|----------|
-| Trainer deal, act, grade, result | | trainer-mode, trainer-situations, AU-01/02 |
-| Bots cash table, Sit & Go, rebuy, buy back | | full-regression, sit-and-go, buy-back |
-| Bots chip conservation | | chip-conservation, soak, chip probe |
+| Trainer deal, act, grade, result | Pass | trainer-mode, trainer-situations, AU-01/02 |
+| Bots cash table, Sit & Go, rebuy, buy back | Pass | full-regression, sit-and-go, buy-back |
+| Bots chip conservation | Pass | chip-conservation, soak, chip probe |
 
 ### Interface
 | Item | Status | Evidence |
 |------|--------|----------|
-| Every tab and dialog at 390px and 1440px: no console, page or network errors | | AU-01, AU-02 |
-| Nothing wider than the screen | | AU-01, AU-02, layout step |
-| Every control has a name, images have alt text | | AU-01, AU-02 |
-| Keyboard: Tab reaches controls with a visible focus ring | | AU-01, AU-02 |
-| Text contrast at least 3:1 | | AU-01, AU-02 |
-| Layout across phone, landscape, tablet, computer sizes | | CI layout screenshots |
+| Every tab and dialog at 390px and 1440px: no console, page or network errors | Pass | AU-01, AU-02 |
+| Nothing wider than the screen | Pass | AU-01, AU-02, layout step |
+| Every control has a name, images have alt text | Pass | AU-01, AU-02 |
+| Keyboard: Tab reaches controls with a visible focus ring | Pass | AU-01, AU-02 |
+| Text contrast at least 3:1 | Pass | AU-01, AU-02 (measured from real pixels; text between 3:1 and 4.5:1 and text dimmed on purpose, such as folded players, is listed in the log, not failed) |
+| Layout across phone, landscape, tablet, computer sizes | Pass | CI layout screenshots |
 
 ## Bug log
 
@@ -107,7 +110,11 @@ Legend: Pass (ran, passed), Fail (ran, failed: see bug log), Not tested (with re
 
 ## Destructive database changes needed
 
-None so far.
+None.
+
+## Settings for Paul (not changed)
+
+- Supabase Auth: leaked-password protection is off (security advisor warning). Turning it on is an account-security setting, so it's left for you.
 
 ## Runs
 
@@ -117,4 +124,5 @@ None so far.
 | Dec 30 01:20Z | 4f0d4cc | Full CI | 204 e2e passed; AU-01/02 failed on contrast only (no console, network, overflow, naming or keyboard problems on any screen at 390 or 1440). AU-06 passed (guest reload keeps seat and cards). Fixed in B2; the check now waits for animations to end and lists text dimmed on purpose (folded players) apart. |
 | Dec 30 02:20Z | 0259e34 | Full CI | 203 e2e passed, 1 flaky (full-regression 11, passed on retry: it acts once per street and can miss a bot's bet, a known weakness of that test). Layout: no problems. Soak: 0 problems. Chip probe: 0 findings. AU-01/02 still flagged the Raise/Bet button's yellow words (2.4:1, real; fixed in B2) and text cut by the screen's edge (a fault in the check: only whole lines on screen are measured now, and the page is scrolled to check each screenful). |
 | Dec 30 03:40Z | 590fbf5 | Full CI | 204 e2e passed, 0 flaky. Layout: no problems. Soak: 0 problems. Chip probe: 0 findings. AU-01/02: every screen clean except avatar names and two profile/cloud-save labels in #666 (2.9:1, real; fixed in B2) and text the check measured under something on top of it (the card picker on Review a hand, a bar on the Trainer result): a fault in the check, which now skips covered text. |
+| Dec 30 04:30Z | 35b80a5 | Full CI | **Pass.** Unit: all pass (audit-rules 14/14, audit-fixes 1/1, audit-server-sim 10,500 hands). e2e: 230 passed, 2 flaky (chip-linger W and full-regression 11, both passed on retry; both flaky before this audit), 0 failed. AU-01/02: every screen clean at 390 and 1440. AU-03..06 pass. Layout: no problems. Soak: 0 problems. Chip probe: 0 findings. This is the first run where the slow and Friends projects ran too (earlier failures in the fast project made Playwright skip them). |
 | Dec 30 local | b29e4b6 | Server chaos fuzz (12 seeds × 60,000 random requests incl. host buttons, leave, kick, hand-off) and junk-input fuzz (5 × 40,000 requests with bad types) | No crashes, no bad stacks, no stuck hands after B1; B1 found here |
