@@ -40,7 +40,8 @@ const BTN = {
       boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12), 0 4px 18px rgba(217,119,6,0.45)',
     },
     hoverCls: 'hover:brightness-125',
-    textColor: '#fcd34d', subColor: '#fbbf24',
+    // Light cream, not yellow: yellow on the amber gradient read at about 2.4:1.
+    textColor: '#fffbeb', subColor: '#fffbeb',
   },
 };
 
@@ -55,7 +56,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
 
   return (
     <div data-testid="main-action-buttons" className="space-y-2">
-      <p className="action-label text-center text-[10px] text-gray-600 uppercase tracking-widest">Your action</p>
+      <p className="action-label text-center text-[10px] text-gray-400 uppercase tracking-widest">Your action</p>
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {
           const btn = BTN[id];

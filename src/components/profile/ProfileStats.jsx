@@ -29,7 +29,7 @@ function Tile({ label, value, hint, color = '#fff', testId, big = false }) {
   return (
     <div data-testid={testId} title={hint}
       style={{ background: '#111115', borderRadius: 8, padding: big ? '8px 6px' : '7px 10px', textAlign: big ? 'center' : 'left' }}>
-      <div style={{ fontSize: 10, color: '#666', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{label}</div>
+      <div style={{ fontSize: 10, color: 'var(--lobby-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>{label}</div>
       <div data-testid={testId && `${testId}-value`}
         style={{
           fontSize: big ? bigSize(value) : 17, fontWeight: 800, color,
@@ -37,7 +37,7 @@ function Tile({ label, value, hint, color = '#fff', testId, big = false }) {
         }}>
         {value}
       </div>
-      {!big && hint && <div style={{ fontSize: 10, color: '#555', marginTop: 3, lineHeight: 1.3 }}>{hint}</div>}
+      {!big && hint && <div style={{ fontSize: 10, color: 'var(--lobby-muted)', marginTop: 3, lineHeight: 1.3 }}>{hint}</div>}
     </div>
   );
 }
@@ -61,7 +61,7 @@ export default function ProfileStats() {
   return (
     <div data-testid="profile-stats" style={{ padding: '12px 16px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <p style={{ fontSize: 10, color: '#555', textTransform: 'uppercase', letterSpacing: '0.2em' }}>Your stats</p>
+        <p style={{ fontSize: 10, color: 'var(--lobby-muted)', textTransform: 'uppercase', letterSpacing: '0.2em' }}>Your stats</p>
         {style && (
           <span data-testid="stat-style" title="Your play style from how many hands you play and how often you bet or raise"
             style={{ fontSize: 11, fontWeight: 700, color: '#f0a500' }}>{style}</span>
@@ -113,7 +113,7 @@ export default function ProfileStats() {
             )}
           </div>
           {!style && (
-            <p style={{ fontSize: 10, color: '#555', marginTop: 8, textAlign: 'center' }}>
+            <p style={{ fontSize: 10, color: 'var(--lobby-muted)', marginTop: 8, textAlign: 'center' }}>
               Your play style shows after {STYLE_MIN_HANDS} hands.
             </p>
           )}

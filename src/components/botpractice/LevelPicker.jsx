@@ -83,7 +83,7 @@ export default function LevelPicker({ levelId, bank, onPick, priceLabel = 'Buy-i
                     <DifficultyBars rank={i + 1} total={BOT_LEVELS.length} color={open ? accent : '#6b7280'} />
                   </span>
                   <span className="block text-[11px] leading-snug text-gray-400">{L.blurb}</span>
-                  {showBlinds && <span className="block text-[10px] text-gray-500 tabular-nums mt-0.5">Blinds {shortChips(L.sb)}/{shortChips(L.bb)}</span>}
+                  {showBlinds && <span className="block text-[10px] text-gray-400 tabular-nums mt-0.5">Blinds {shortChips(L.sb)}/{shortChips(L.bb)}</span>}
                 </span>
                 <span className="text-right shrink-0 tabular-nums">
                   <span className="block text-base font-extrabold" style={{ color: open ? '#f0a500' : '#6b7280' }}>{shortChips(need)}</span>

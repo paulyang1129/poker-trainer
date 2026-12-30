@@ -2683,7 +2683,22 @@ var Table = class {
         console.error("friends table: bot notes", e);
       }
     }
+    this.forgetGone();
     this.schedule();
+  }
+  // The bots' notes on bots that have left, and their reads on people the table
+  // no longer knows, go: otherwise every bot ever added stays in the record, and
+  // a table where the host adds and removes bots grows (and slows) without end.
+  // Only bots in a seat (a leaving one too, until the next deal frees it) keep a
+  // brain; reads stay for anyone seated or still known to the table.
+  forgetGone() {
+    const r = this.rec;
+    const seated = new Set(r.state.seats.filter(Boolean).map((s) => s.playerId));
+    for (const id of Object.keys(r.brains || {})) if (!seated.has(id)) delete r.brains[id];
+    const players = r.reads?.players;
+    if (players) {
+      for (const id of Object.keys(players)) if (!seated.has(id) && !own2(r.people, id)) delete players[id];
+    }
   }
   // The turn clock, a bot's pause, the next run-out street and the next deal,
   // as deadlines (the same rules as the host's browser used to time).

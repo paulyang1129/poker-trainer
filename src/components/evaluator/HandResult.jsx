@@ -7,8 +7,8 @@ const SCORE_EMOJI = ['🎴', '✌️', '👀', '🎯', '📈', '💧', '🏠', '
 export default function HandResult({ result, cardCount }) {
   if (!result) {
     return (
-      <div className="flex flex-col items-center justify-center py-6 gap-2 opacity-50">
-        <span className="text-4xl">🂠</span>
+      <div className="flex flex-col items-center justify-center py-6 gap-2">
+        <span className="text-4xl opacity-50">🂠</span>
         <p className="text-sm text-gray-400">Select cards to evaluate your hand</p>
       </div>
     );
