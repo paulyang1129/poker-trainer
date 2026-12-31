@@ -403,3 +403,28 @@ FINISHING
 - If the Friends server code changed (it shouldn't for these seven), rebuild core.js with node scripts/build-friend-server.mjs and deploy the friends-table function separately; Vercel doesn't deploy it.
 - Report: what was built, assumptions made, anything left (for example the delete-account function deploy or the feedback email address), and links to the merge and the deployment.
 ```
+
+---
+
+## Build assumptions (Dec 31, branch fix/feature-build)
+
+- Coach mode is a Settings switch, on by default for people and off in automated browsers (so the existing Trainer tests play as before). A Try again hand is practice: it records no stats, grades, leak data or queue result.
+- The hand grade can't read better than C when the key decision was a mistake.
+- Review queue boxes are 1, 3, 7 and 21 days; a right answer moves an item up a box, a miss sends it back to the first; at most 200 items.
+- Difficulty: Basics deals preflop spots 70% of the time on Mix and only clear-cut variants (best move at least 2.5 BB ahead); Advanced deals close spots (under 1 BB apart) where it can.
+- Charts are built from the same advisor that grades Review a hand, at 100, 40 and 20 BB, plus push/fold at 10, 7 and 5 BB; Jam shows where the advisor's raise is all in.
+- Amounts in BB apply at the tables (Trainer, Bots, Friends); the bank, the shop and the profile stay in chips.
+- The privacy and terms pages are draft text for Paul to review. They mention Supabase, Vercel and Vercel Web Analytics.
+- Account deletion calls a `delete-account` Edge Function; until it's deployed the app deletes the cloud save row and signs out, and says the sign-in itself wasn't deleted.
+- Feedback goes to a new insert-only `feedback` table (migration in the branch, not applied).
+- Analytics is Vercel Web Analytics (page views only, no cookies), loaded only in production over https.
+- Install as an app: a small service worker (network first for pages, cache first for built assets), only in production over https and never inside the native shells.
+- Pre-actions: "Call any" was added beside the existing Check/Call; the existing Fold already checks when nothing is bet, so "Check/Fold" is that button (its label says "check if free"). Facing a bet the raise sizes stay 2×, 3×, Pot, All In (a unit test pins them); ⅓ and ¾ pot are added into an unbet pot only.
+- Keyboard: F, C (or K), R (or B), 1 to 9 for raise sizes, Enter, Esc, ?. Keys never act while typing or with a dialog open.
+- Sounds are made with Web Audio (no sound files), on by default for people and off in automated browsers.
+- Progress over time keeps weekly counts (26 weeks) so it outlives the last-200 grade list; by-skill rows use the last 200 grades.
+- Friends ledger and hand history are kept by each player's browser tab from the hands it saw (the table server keeps no history), last 30 hands. Review this hand needs your own cards, so a watcher's hands can be copied but not reviewed.
+- Share a hand copies plain text; the Trainer's review copies the spot and your graded decisions (the Trainer already reviews each decision on the spot, so it has no separate Review hand-off).
+- Antes start at Sit & Go level 7 (300/600) at an eighth of the big blind, rounded.
+- Badges: First spot, 100 spots, 7-day streak, Chart sharp (10 quiz hands right in a row), 100 hands vs bots, Sit & Go winner, Game night (a Friends hand).
+- Not built yet: #16 turn time and time bank, #25 emotes, #27 spectator label, count and chat, #29 run it twice. Each changes the Friends table server, whose bundle (`supabase/functions/friends-table/core.js`) has to be rebuilt with the project's esbuild and the Edge Function redeployed.
