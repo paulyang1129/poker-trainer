@@ -41,7 +41,7 @@ export default function Sheet({ label, title, onClose, children, testId, wide = 
   return (
     <div className="shop-overlay fixed inset-0 flex items-end sm:items-center justify-center px-3 pb-3 sm:pb-0"
       style={{ background: 'rgba(0,0,0,0.6)', zIndex: z }} onClick={() => closeRef.current?.()}>
-      <div ref={ref} data-testid={testId} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
+      <div ref={ref} data-testid={testId} role="dialog" aria-modal="true" aria-label={label ?? title} tabIndex={-1}
         className={`shop-sheet w-full ${wide ? 'max-w-lg' : 'max-w-sm'} rounded-2xl border flex flex-col lobby-sheet`}
         style={{ background: 'var(--lobby-panel)', borderColor: 'var(--lobby-line)', outline: 'none' }}
         onClick={e => e.stopPropagation()}>

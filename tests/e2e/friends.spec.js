@@ -569,3 +569,36 @@ test('FR-20 an invite link shows only the invite; the name typed there is the pr
   await ann.getByTestId('friends-join-btn').click();
   await expect(ann.getByTestId('friends-join-error').or(ann.getByTestId('friends-closed'))).toBeVisible();
 });
+
+test('FR-21 hands and ledger: who is up and down, each hand to copy and to open in Review', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await page.getByTestId('friends-deal').click();
+  await checkDown([page, sam]);
+
+  // Paul's screen: the ledger adds up to zero and lists both players.
+  await page.getByTestId('friends-hands').click();
+  const sheet = page.getByTestId('table-hands');
+  await expect(sheet).toBeVisible();
+  const rows = sheet.getByTestId('ledger-row');
+  await expect(rows).toHaveCount(2);
+  await expect(sheet.locator('[data-testid="ledger-row"][data-name="Paul"]')).toContainText('(you)');
+  const nets = await rows.evaluateAll(trs => trs.map(tr => tr.lastElementChild.textContent));
+  const toNum = (t) => (Number(t.replace(/[^\d]/g, '')) || 0) * (/[−-]/.test(t) ? -1 : 1);
+  expect(nets.map(toNum).reduce((a, b) => a + b, 0)).toBe(0);
+
+  // The hand: its text, Copy, and Review this hand opens it in Review.
+  await sheet.getByTestId('table-hands-tab-hands').click();
+  const hand = sheet.getByTestId('table-hand').first();
+  await hand.locator('button').first().click();
+  await expect(hand.getByTestId('table-hand-text')).toContainText('Hand #1 · blinds');
+  await expect(hand.getByTestId('table-hand-text')).toContainText('Shared from Poker Trainer');
+  await hand.getByTestId('table-hand-review').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('spot-builder')).toBeVisible();
+
+  // Sam sees the same ledger from the other side.
+  await sam.getByTestId('friends-hands').click();
+  await expect(sam.getByTestId('table-hands').getByTestId('ledger-row')).toHaveCount(2);
+});

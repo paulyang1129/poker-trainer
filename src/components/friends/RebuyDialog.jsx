@@ -4,10 +4,12 @@
 // until you tap "Add chips"). kind 'sit': you're taking a seat (the buy-in).
 import { useState } from 'react';
 import { fmtChips } from '../../engine/friendTable';
+import useDialogFocus from '../shared/useDialogFocus';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 10);
 
 export default function RebuyDialog({ kind = 'rebuy', startingStack, bigBlind, onAdd, onLater }) {
+  const dialogRef = useDialogFocus();
   const sit = kind === 'sit';
   const id = sit ? 'friends-buyin' : 'friends-rebuy';
   const max = startingStack;
@@ -27,7 +29,7 @@ export default function RebuyDialog({ kind = 'rebuy', startingStack, bigBlind, o
         : `${Math.floor(n / bigBlind)} big blinds.`;
 
   return (
-    <div data-testid={`${id}-dialog`} role="dialog" aria-modal="true" aria-label={sit ? 'Buy in' : 'Add chips'}
+    <div ref={dialogRef} data-testid={`${id}-dialog`} role="dialog" aria-modal="true" aria-label={sit ? 'Buy in' : 'Add chips'}
       className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ background: 'rgba(0,0,0,0.6)' }}
       onClick={onLater}>
       <div className="w-full max-w-xs rounded-2xl border p-5 space-y-4"

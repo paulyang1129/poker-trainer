@@ -23,7 +23,7 @@ export default function PreActionButtons({ toCall = 0, callAllIn = false, chipsI
       className="absolute inset-0 z-10 flex flex-col"
       style={{ background: 'rgba(5,10,15,0.9)', backdropFilter: 'blur(4px)' }}
     >
-      <p className="text-center text-[10px] text-gray-500 uppercase tracking-widest pt-2 pb-1 shrink-0">
+      <p className="text-center text-[10px] text-gray-400 uppercase tracking-widest pt-2 pb-1 shrink-0">
         Queue next action
       </p>
       <div className="grid grid-cols-4 gap-1.5 flex-1 pb-1">
@@ -33,18 +33,19 @@ export default function PreActionButtons({ toCall = 0, callAllIn = false, chipsI
             <button
               key={id}
               onClick={() => onPreAction(isSelected ? null : id)}
+              aria-pressed={isSelected}
               className="rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-95 border"
               style={{
                 background: isSelected ? 'rgba(99,102,241,0.18)' : 'rgba(255,255,255,0.03)',
                 borderColor: isSelected ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.08)',
               }}
             >
-              <span className="font-bold text-[13px] leading-tight text-center" style={{ color: isSelected ? '#a5b4fc' : '#8b8b94' }}>
+              <span className="font-bold text-[13px] leading-tight text-center" style={{ color: isSelected ? '#c7d2fe' : '#c4c4cc' }}>
                 {label}
               </span>
               <span
                 className="uppercase tracking-widest font-semibold"
-                style={{ fontSize: 9, color: isSelected ? '#818cf8' : '#6b6b74' }}
+                style={{ fontSize: 9, color: isSelected ? '#a5b4fc' : '#9a9aa4' }}
               >
                 {isSelected ? 'AUTO ✓' : sub}
               </span>

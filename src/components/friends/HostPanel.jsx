@@ -11,6 +11,7 @@ import { titleOf } from '../../engine/cosmetics';
 import { botLook } from '../../ui/botLook';
 import { botAvatarStyle } from '../../ui/theme';
 import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
+import useDialogFocus from '../shared/useDialogFocus';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
 const input = { background: '#111113', border: '1px solid var(--lobby-line)', color: '#fff' };
@@ -165,6 +166,7 @@ function TableSettings({ view, liveHand, send }) {
 }
 
 export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [] }) {
+  const dialogRef = useDialogFocus();
   const [open, setOpen] = useState(focusSeat ?? null);
   // Opened from a seat: just that player until "All players and table".
   const [only, setOnly] = useState(focusSeat ?? null);
@@ -183,7 +185,7 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
   const shown = single ? seats.filter(x => x.i === only) : seats;
 
   return (
-    <div data-testid="friends-host-panel" role="dialog" aria-modal="true" aria-label="Host controls"
+    <div ref={dialogRef} data-testid="friends-host-panel" role="dialog" aria-modal="true" aria-label="Host controls"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}
       onClick={onClose}>
       <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl border p-4 space-y-4 overflow-y-auto"
