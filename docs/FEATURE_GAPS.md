@@ -427,4 +427,8 @@ FINISHING
 - Share a hand copies plain text; the Trainer's review copies the spot and your graded decisions (the Trainer already reviews each decision on the spot, so it has no separate Review hand-off).
 - Antes start at Sit & Go level 7 (300/600) at an eighth of the big blind, rounded.
 - Badges: First spot, 100 spots, 7-day streak, Chart sharp (10 quiz hands right in a row), 100 hands vs bots, Sit & Go winner, Game night (a Friends hand).
-- Not built yet: #16 turn time and time bank, #25 emotes, #27 spectator label, count and chat, #29 run it twice. Each changes the Friends table server, whose bundle (`supabase/functions/friends-table/core.js`) has to be rebuilt with the project's esbuild and the Edge Function redeployed.
+- Friends turn clock: 15, 30 or 60 seconds (30 stays the default). Time bank: off (default), 30 or 60 seconds, used once its turn clock runs out, not refilled during the table; the host setting it again refills everyone's.
+- Emotes are six short words (Nice!, Wow, Ha!, Ouch, GG, Hmm…), not pictures, from seated players only, not kept in the chat, at most 4 in 10 seconds.
+- Watchers: counted from who's online without a seat; they can chat at the server-run tables, and their lines say "watching".
+- Run it twice is a host switch (off by default) that applies to every all-in before the river; the players aren't asked one by one. Each pot splits in two, the odd chip to the first run.
+- #16, #25, #27 and #29 change the Friends table server: its bundle (`supabase/functions/friends-table/core.js`) was rebuilt, and the `friends-table` Edge Function has to be redeployed when this goes live.

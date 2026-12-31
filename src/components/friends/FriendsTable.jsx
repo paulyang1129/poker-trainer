@@ -15,7 +15,7 @@ import LeaveConfirm from '../shared/LeaveConfirm';
 import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
 import { ChatButton, ChatPanel, ChatBubble, SeatChatBubbles, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
-import { mergeChat } from '../../engine/tableChat';
+import { mergeChat, emoteById, EMOTE_MS } from '../../engine/tableChat';
 import { preActionMove, closeNeedsConfirm } from './friendSession';
 import { queuedCallStale } from './preActionStale';
 import { TableSession } from './tableSession';
@@ -33,6 +33,7 @@ import { setTableBB } from '../../ui/tableMoney';
 import InviteSheet from './InviteSheet';
 import TableHandsSheet from './TableHandsSheet';
 import { friendHandRecord, addFriendHand, normalizeFriendHands } from '../../engine/friendHands';
+import Card from '../shared/Card';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -147,7 +148,10 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const forgetCode = (code) => { if (code) setJoinCode(c => (c === code ? '' : c)); };
   const onClosed = (msg) => { sessionRef.current = null; forgetCode(lastCodeRef.current); setClosedMsg(msg); setPhase('closed'); };
   const onChat = (lines) => { if (sessionRef.current) setChat(c => mergeChat(c, lines)); };
-  const hooks = { onView, onError: showError, onNote: showNote, onClosed, onChat };
+  // A reaction from a seat (emote): shown by that seat for a moment.
+  const [emote, setEmote] = useState(null);
+  const onEmote = (e) => { if (sessionRef.current && e && Number.isInteger(e.seat)) setEmote({ ...e, id: `e-${e.seat}-${e.at}-${e.e}` }); };
+  const hooks = { onView, onError: showError, onNote: showNote, onClosed, onChat, onEmote };
   const newSession = () => new TableSession({ net: pickServerNet(), me: me(), ...hooks });
 
   const host = async () => {
@@ -350,7 +354,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
 
       {phase === 'table' && view && meta && (
         <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat, onOpenShop }} noteUp={!!(toast || note)}
-          onHands={() => setHandsOpen(true)}
+          onHands={() => setHandsOpen(true)} emote={emote} myName={name}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -498,7 +502,7 @@ function TripTimes() {
   );
 }
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null, onHands = null }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null, onHands = null, emote = null, myName = '' }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
@@ -554,7 +558,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const [seenId, setSeenId] = useState(null);   // the last line you've had on screen with the panel open
   const lastLine = chat[chat.length - 1];
   useEffect(() => { if (chatOpen && lastLine) setSeenId(lastLine.id); }, [chatOpen, lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const unread = chatOpen ? 0 : unreadCount(chat, seenId, view.mySeat);
+  const unread = chatOpen ? 0 : unreadCount(chat, seenId, view.mySeat, myName);
   // A new message pops up in a bubble from the sender's avatar at the table
   // (yours too) for a few seconds; the table's own notes, and a message from a
   // seat that isn't on screen, show over the table bar instead while the panel
@@ -579,6 +583,15 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     setTimeout(() => setBubble(b => (b?.id === line.id ? null : b)), CHAT_BUBBLE_MS);
   }, [lastLine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (chatOpen) setBubble(null); }, [chatOpen]);
+  // A reaction pops up by the seat it came from (shown even with chat pop-ups off:
+  // that's all a reaction is), as a bubble like a chat line.
+  useEffect(() => {
+    const em = emote && emoteById(emote.e);
+    if (!em || !document.querySelector(`[data-chat-anchor="${emote.seat}"]`)) return;
+    const line = { id: emote.id, seat: emote.seat, name: view.seats[emote.seat]?.name || '', text: em.text, emote: true };
+    setSeatBubbles(b => ({ ...b, [emote.seat]: line }));
+    setTimeout(() => setSeatBubbles(b => (b[emote.seat]?.id === line.id ? (({ [emote.seat]: _, ...rest }) => rest)(b) : b)), EMOTE_MS);
+  }, [emote?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const iMuted = view.mySeat >= 0 && !!meta.chatMuted?.[view.mySeat];
 
   const onLeaveClick = () => (closeNeedsConfirm(view, meta.isHost) ? setConfirmClose(true) : leave());
@@ -682,9 +695,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   if (h && !h.result && h.runout) {
     status = 'All in · running out the board';
   } else if (h && !h.result) {
+    // The turn clock; once it runs out, the player's time bank (if the host gave one).
+    const clock = turnSecs ? ` · ${meta.inBank ? 'time bank ' : ''}${turnSecs}s` : '';
     status = legal
-      ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call${legal.toCall >= (me?.chips ?? 0) ? ' (all in)' : ''}` : ' · no bet to you'}${turnSecs ? ` · ${turnSecs}s` : ''}`
-      : `Waiting for ${nameAt(h.toAct)}${turnSecs ? ` · ${turnSecs}s` : ''}`;
+      ? `Your turn${legal.toCall > 0 ? ` · ${fmt(legal.toCall)} to call${legal.toCall >= (me?.chips ?? 0) ? ' (all in)' : ''}` : ' · no bet to you'}${clock}`
+      : `Waiting for ${nameAt(h.toAct)}${clock}`;
   } else if (h?.result) {
     status = resultText(h.result, nameAt, view.mySeat) + (nextSecs ? ` · next hand in ${nextSecs}s` : '');
   } else if (seated < 2) {
@@ -694,7 +709,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   } else {
     status = 'Waiting for the host to deal.';
   }
-  if (!h?.result && view.mySeat < 0) status = `Pick an open seat to play. ${status}`;
+  if (!h?.result && view.mySeat < 0) status = `You're watching. Pick an open seat to play. ${status}`;
   else if (me?.sittingOut && !legal && !h?.result) status = `You're sitting out. ${status}`;
 
   const headerBtn = 'header-btn text-xs font-semibold flex items-center gap-1 px-3 rounded-lg border whitespace-nowrap';
@@ -719,6 +734,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           <span data-testid="friends-table-stack" className="block text-[10px] leading-4 text-gray-500 whitespace-nowrap truncate">
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
             {view.nextSettings ? ` → ${fmt(view.nextSettings.smallBlind)}/${fmt(view.nextSettings.bigBlind)} next hand` : ''}
+            {meta.watchers > 0 ? <span data-testid="friends-watchers"> · {meta.watchers} watching</span> : null}
           </span>
           {showTrips && <TripTimes stamp={stamp} />}
         </button>
@@ -749,7 +765,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         <div data-testid="friends-watch-note" role="status" className="flex items-start gap-3 text-xs px-3 py-2 rounded-lg"
           style={{ background: 'var(--lobby-panel)', border: '1px solid var(--lobby-line)', color: '#e5e7eb' }}>
           <p className="flex-1">
-            Blinds {fmtChips(view.settings.smallBlind)}/{fmtChips(view.settings.bigBlind)} · starting stack {fmtChips(view.settings.startingStack)} · {view.settings.turnSecs || 30} seconds a turn.
+            Blinds {fmtChips(view.settings.smallBlind)}/{fmtChips(view.settings.bigBlind)} · starting stack {fmtChips(view.settings.startingStack)} · {meta.turnSecs || 30} seconds a turn{meta.bankSecs ? ` and a ${meta.bankSecs}-second time bank` : ''}.
             {' '}<strong>Tap an open seat to sit down.</strong>
           </p>
           <button type="button" data-testid="friends-watch-note-close" onClick={hideWatchNote} className="underline shrink-0" style={{ color: 'var(--lobby-muted)' }}>Got it</button>
@@ -790,6 +806,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         {h?.result ? (
           <div data-testid="hand-result" role="status" className="rounded-2xl border px-4 py-3" style={{ background: '#121215', borderColor: 'rgba(255,255,255,0.08)' }}>
             <p data-testid="friends-status" className="text-base font-extrabold" style={{ color: won ? '#6ee7b7' : '#e5e7eb' }}>{status}</p>
+            {h.result.runs && <RunsSummary runs={h.result.runs} nameAt={nameAt} mySeat={view.mySeat} />}
           </div>
         ) : (
           <p data-testid="turn-status" className="flex justify-between text-xs px-1" aria-live="polite">
@@ -914,7 +931,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       {hostPanel != null && meta.isHost && (
         <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
           onMove={(seat) => { setHostPanel(null); setMovingSid(view.seats[seat]?.sid ?? null); setMoving(seat); }}
-          chatMuted={meta.chatMuted || []} />
+          chatMuted={meta.chatMuted || []} clock={meta.server ? { turnSecs: meta.turnSecs, bankSecs: meta.bankSecs } : null} />
       )}
       {moving != null && meta.isHost && view.seats[moving] && (
         <div role="status" data-testid="friends-move-banner" className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 pl-3 pr-1.5 py-1.5 rounded-lg text-sm font-semibold"
@@ -925,7 +942,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         </div>
       )}
       {chatOpen && (
-        <ChatPanel lines={chat} mySeat={view.mySeat} canChat={view.mySeat >= 0} muted={iMuted} send={send} onClose={() => setChatOpen(false)} />
+        <ChatPanel lines={chat} mySeat={view.mySeat} myName={myName} canChat={view.mySeat >= 0 || !!meta.server} muted={iMuted} send={send} onClose={() => setChatOpen(false)} />
       )}
       {!chatOpen && <ChatBubble line={bubble} below={noteUp} />}
       <SeatChatBubbles bubbles={seatBubbles} stamp={stamp} />
@@ -959,6 +976,21 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
 }
 
 const STREET_LABEL = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+
+// Run it twice: each run's board and who won it.
+function RunsSummary({ runs, nameAt, mySeat }) {
+  return (
+    <div data-testid="friends-runs" className="mt-2 space-y-1.5">
+      {runs.map((run, r) => (
+        <div key={r} data-testid="friends-run" className="flex items-center gap-2 flex-wrap text-xs" style={{ color: '#d1d5db' }}>
+          <span className="font-bold w-12 shrink-0" style={{ color: 'rgba(240,165,0,0.85)' }}>Run {r + 1}</span>
+          <span className="flex gap-0.5">{run.board.map((c, i) => <Card key={i} card={c} size="sm" />)}</span>
+          <span className="min-w-0">{run.winners.filter(w => w.amount > 0).map(w => `${w.seat === mySeat ? 'You' : nameAt(w.seat)} ${fmtChips(w.amount)}${w.handName ? ` (${w.handName})` : ''}`).join(', ')}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function resultText(result, nameAt, mySeat) {
   const won = result.winners.filter(w => w.amount > 0);

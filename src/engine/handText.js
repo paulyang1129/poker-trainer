@@ -91,6 +91,13 @@ export function handText(record, { appName = 'Poker Trainer' } = {}) {
 
   const shown = Object.entries(record.botHoleCards || {}).filter(([, c]) => Array.isArray(c) && c.length === 2);
   if (shown.length) lines.push(`Shown: ${shown.map(([id, c]) => `${shortWho(id)} ${c.map(cardText).join(' ')}`).join(', ')}`);
+  // Run it twice: each run's board and who won it.
+  if (Array.isArray(record.runs)) {
+    record.runs.forEach((run, i) => {
+      const won = (run.winners || []).filter(w => w.amount > 0).map(w => `${w.name || 'Player'} ${money(w.amount)}${w.handName ? ` with ${w.handName}` : ''}`).join(', ');
+      lines.push(`Run ${i + 1}: ${(run.board || []).map(cardText).join(' ')}${won ? ` · ${won}` : ''}`);
+    });
+  }
   const r = record.result;
   if (r) {
     if (Array.isArray(r.winners) && r.winners.length) {

@@ -441,6 +441,13 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                 ))}
               </div>
             )}
+            {/* Run it twice: the second run's board just under the first (small). */}
+            {h && Array.isArray(h.board2) && h.board2.length > 0 && (
+              <div data-testid="friends-board-2" aria-label="Second run" className="absolute left-1/2 -translate-x-1/2 flex gap-1 items-center" style={{ top: spots.boardTop + (BOARD_CARD_H[boardSize] || 60) + 4, zIndex: 2 }}>
+                <span className="text-[9px] font-bold uppercase tracking-wider mr-0.5" style={{ color: 'rgba(240,165,0,0.85)' }}>Run 2</span>
+                {h.board2.map((c, i) => <Card key={`${h.num}-r${i}`} card={c} size="sm" />)}
+              </div>
+            )}
 
             <WinBanner win={banner} />
           </PokerTable>

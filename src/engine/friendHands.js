@@ -43,6 +43,11 @@ export function friendHandRecord(view, mySeat = -1, ts = Date.now()) {
     showdown: !!h.result.showdown,
     seats,
     winners: (h.result.winners || []).map(w => ({ seat: w.seat, name: nameOf(w.seat), amount: num(w.amount), handName: w.handName || null })),
+    // Run it twice: each run's board and winners.
+    ...(Array.isArray(h.result.runs) ? { runs: h.result.runs.map(r => ({
+      board: (r.board || []).map(c => ({ rank: c.rank, suit: c.suit })),
+      winners: (r.winners || []).map(w => ({ seat: w.seat, name: nameOf(w.seat), amount: num(w.amount), handName: w.handName || null })),
+    })) } : {}),
     log: (h.log || []).map(e => ({ seat: e.seat, street: e.street, action: e.action, amount: num(e.amount), total: num(e.total) })),
   };
 }
@@ -118,5 +123,6 @@ export function friendToRecord(rec) {
     botHoleCards, board: rec.board, actions, showdown: rec.showdown,
     players: rec.seats.map(s => ({ id: id(s.seat), name: s.me ? 'You' : s.name, position: pos[s.seat] || null, start: s.start, end: s.end, net: s.net })),
     result: { winners: rec.winners.map(w => ({ ...w, name: w.seat === rec.mySeat ? 'You' : w.name })) },
+    ...(rec.runs ? { runs: rec.runs.map(r => ({ board: r.board, winners: r.winners.map(w => ({ ...w, name: w.seat === rec.mySeat ? 'You' : w.name })) })) } : {}),
   };
 }
