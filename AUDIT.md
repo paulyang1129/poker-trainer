@@ -126,3 +126,38 @@ None.
 | Dec 30 03:40Z | 590fbf5 | Full CI | 204 e2e passed, 0 flaky. Layout: no problems. Soak: 0 problems. Chip probe: 0 findings. AU-01/02: every screen clean except avatar names and two profile/cloud-save labels in #666 (2.9:1, real; fixed in B2) and text the check measured under something on top of it (the card picker on Review a hand, a bar on the Trainer result): a fault in the check, which now skips covered text. |
 | Dec 30 04:30Z | 35b80a5 | Full CI | **Pass.** Unit: all pass (audit-rules 14/14, audit-fixes 1/1, audit-server-sim 10,500 hands). e2e: 230 passed, 2 flaky (chip-linger W and full-regression 11, both passed on retry; both flaky before this audit), 0 failed. AU-01/02: every screen clean at 390 and 1440. AU-03..06 pass. Layout: no problems. Soak: 0 problems. Chip probe: 0 findings. This is the first run where the slow and Friends projects ran too (earlier failures in the fast project made Playwright skip them). |
 | Dec 30 local | b29e4b6 | Server chaos fuzz (12 seeds × 60,000 random requests incl. host buttons, leave, kick, hand-off) and junk-input fuzz (5 × 40,000 requests with bad types) | No crashes, no bad stacks, no stuck hands after B1; B1 found here |
+
+---
+
+# Second audit — Dec 31, 2026 (main be4a623)
+
+An independent pass that didn't read this file until its own testing was done. Branch
+`fix/second-audit`. Aimed at the 28 features added Dec 31, unusual stacks, 3+ way all-ins,
+players leaving mid-hand, reloads, and whether the tests would notice broken code.
+
+## What ran
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Unit tests on be4a623 | Pass | all files |
+| Friends rules fuzz: 24,000 hands, 2–9 seats, stacks from 1 big blind to 400, run it twice on 60% of tables, 3+ way all-ins, players leaving mid-hand, rebuys | Pass | chips conserved every hand, no stuck hand, both run-it-twice boards have 5 distinct cards, the best hand on each board wins on that run |
+| Time bank on the server (15 s turn, 30 s bank) | Pass | bank starts when the clock runs out, used time comes off, empty bank checks/folds and sits out |
+| Live site, phone (500 px) and desktop: Trainer coach and Try again, keys K and 3, River filter; Friends table with an odd stack (12,345 → blinds 60/120), 15 s clock with the time bank, reload mid-hand, all-ins, invite sheet and QR, closed-table invite link, 404, privacy | Pass except the bugs below | browser session |
+| Live database: feedback insert as an anonymous visitor (in a transaction that was rolled back), row-level security on all three tables, delete-account function deployed with JWT check, cloud_saves rows cascade on account delete | Pass | SQL and function source |
+| Mutation check: do the tests notice broken run-it-twice code? | **Fail** (T1) | see below |
+| First audit "Not tested": bots never see other players' cards | Pass (new test) | `tests/unit/bot-cards-private.test.mjs` |
+| First audit "Not tested": browser Back button | Fail (gap) | Back with Help open leaves the page instead of closing Help; tabs aren't in history |
+| First audit "Not tested": real sign-up, slow network | Not tested | no production accounts made; this browser can't throttle the network |
+
+## Bug log
+| # | Severity | Where | What happens | Fix | Test |
+|---|----------|-------|--------------|-----|------|
+| T1 | Medium (tests) | Run it twice tests | With run 2 replacing the cards already seen (`twiceFrom = 0`) or both halves judged on board 1, every Friends test passed once the Edge Function bundle was rebuilt. | New test checks run 2 keeps the cards seen before the all-in, each run goes to the best hand on its own board, odd chip to run 1 (400 hands, odd stacks, 2–6 players). Catches all three planted bugs. | friends-extras |
+| S1 | Medium | Trainer review after Try again | The review graded only the practice moves (e.g. "Mistake, D, 0/1") while the records counted the first try (which was right). The first try wasn't shown anywhere. | The review now says "Your first try counted: Bet, Best play" and that the grades are for the practice moves. | e2e SA-01 |
+| S2 | Low | Trainer lobby | "Your next spot" always said "Any street" whatever street was picked (since Dec 28). | Passes the picked street. | e2e SA-02 |
+| S3 | Low | Welcome sheet | Players with saved hands saw the first-visit welcome after the Dec 31 update. | Not shown once any hand has been played. | e2e SA-04 |
+| S4 | Low | Privacy, Terms, 404 | The tab bar still marked the last tab as open. | No tab is marked off the lobby. | e2e SA-03 |
+
+Found, not changed (listed as gaps in the Dec 31 feature gap review): Back button; sheets over a running turn clock
+(the invite sheet ran a turn into the time bank); the host can't mute or remove a watcher, who can now chat;
+the host sees Hands only between hands; feedback inserts have no rate limit; a 54 MB Playwright wheel and a
+greenlet wheel sit in the repo root since b5e671f.

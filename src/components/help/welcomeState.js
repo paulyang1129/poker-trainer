@@ -3,7 +3,7 @@
 // unless a test asks (the `welcome` override). Any screen can open Help at a
 // section with openHelp('rankings'): App listens for HELP_EVENT. A URL ending
 // in #help or #help/<section> opens it too.
-import { loadPref } from '../../platform/storage';
+import { loadPref, loadPlayerStats } from '../../platform/storage';
 import { isAutomatedBrowser } from '../../ui/automation';
 import { testOverrides } from '../../engine/testOverrides';
 
@@ -15,8 +15,15 @@ export function openHelp(section = '') {
   try { window.dispatchEvent(new CustomEvent(HELP_EVENT, { detail: { section } })); } catch {}
 }
 
+// Someone who has already played a hand anywhere isn't new: the welcome (added
+// after the app had players) asks "where would you like to start?".
+function hasPlayed() {
+  try { return Object.values(loadPlayerStats().modes || {}).some(m => (m?.hands || 0) > 0); } catch { return false; }
+}
+
 export function welcomeDue({ invited }) {
   if (loadPref(WELCOME_PREF)) return false;
+  if (hasPlayed()) return false;
   if (invited) return false;
   if (isAutomatedBrowser()) return !!testOverrides().welcome;
   return true;

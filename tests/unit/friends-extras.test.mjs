@@ -10,7 +10,8 @@
  *       too many in a row are dropped; watchers and unknown ones are refused.
  *   N27 Watcher chat: someone without a seat can chat, marked as watching.
  *   N29 Run it twice: an all-in before the river deals two boards, each run wins
- *       half of every pot, and no chip is lost.
+ *       half of every pot, and no chip is lost. Run 2 keeps the cards already
+ *       seen; each run goes to the best hand on its own board (second audit).
  *
  * Run: node tests/unit/friends-extras.test.mjs
  */
@@ -20,6 +21,8 @@ import { createFriendTable, sitDown, startHand, act, viewFor, totalChips, setRun
 import { EMOTES, cleanChatLine, chatEntry, SEAT_TO_CHAT_MSG } from '../../src/engine/tableChat.js';
 import { friendHandRecord, friendToRecord } from '../../src/engine/friendHands.js';
 import { handText } from '../../src/engine/handText.js';
+import { buildSidePots } from '../../src/engine/sidePots.js';
+import { compareHands } from '../../src/engine/gtoLogic.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -192,6 +195,78 @@ await test('an all-in before the river: two boards, half of every pot each, no c
     assert.equal(v.hand.board2.length, 5, 'everyone sees the second board at the end');
   }
   assert.ok(twice > 100, `runs twice seen: ${twice}`);
+});
+
+// Second audit (Dec 31): the test above passed with the second board replacing
+// cards everyone had already seen, and with both halves judged on the first
+// board. These check what each run actually is and who wins it.
+await test('run twice: run 2 keeps the cards seen before the all-in, each run goes to the best hand on its own board, odd chip to run 1 (odd stacks, 2-6 players, 400 hands)', async () => {
+  const rng = seeded(31);
+  const SHOWN = { preflop: 0, flop: 3, turn: 4 };
+  let checked = 0, fromFlop = 0, threeWay = 0;
+  for (let trial = 0; trial < 400; trial++) {
+    let t = createFriendTable({ bigBlind: 100, startingStack: 10_000 });
+    const n = 2 + (trial % 5);
+    for (let i = 0; i < n; i++) t = sitDown(t, i, { playerId: `p${i}`, name: `P${i}`, buyIn: 101 + Math.floor(rng() * 9899) });
+    t = setRunTwice(t, true);
+    const total = totalChips(t);
+    t = startHand(t, rng);
+    for (let g = 0; t.hand && !t.hand.result && g < 300; g++) {
+      if (t.hand.runout) { t = dealRunout(t); continue; }
+      const seat = t.hand.toAct;
+      const l = legalActions(t, seat);
+      const r = rng();
+      // Check or call most of the time early, so all-ins also come on the flop and turn.
+      const a = r < 0.1 && !l.canCheck ? { type: 'fold' }
+        : r < 0.35 && l.canRaise ? { type: 'raise', amount: l.maxTarget }
+        : { type: l.canCheck ? 'check' : 'call' };
+      t = act(t, t.seats[seat].playerId, a);
+    }
+    assert.equal(totalChips(t), total, 'no chip lost');
+    const h = t.hand, res = h.result;
+    if (!res?.runs) continue;
+    checked++;
+    // The street the betting closed on: the last action in the log.
+    const lastStreet = h.log.filter(e => e.action !== 'post').at(-1)?.street ?? 'preflop';
+    assert.equal(h.twiceFrom, SHOWN[lastStreet], `twiceFrom matches the cards out when the betting closed (${lastStreet})`);
+    if (h.twiceFrom > 0) fromFlop++;
+    const b2 = res.runs[1].board;
+    assert.deepEqual(b2.slice(0, h.twiceFrom), h.board.slice(0, h.twiceFrom), 'run 2 shares the cards already seen');
+    assert.equal(new Set([...h.board, ...b2.slice(h.twiceFrom)].map(c => JSON.stringify(c))).size, 5 + (5 - h.twiceFrom), 'run 2 cards are new cards');
+    // Expected chips per run, worked out here pot by pot.
+    const parts = Object.keys(h.players).map(Number).map(seat => ({ id: seat, investment: h.players[seat].invested, folded: h.players[seat].folded, holeCards: h.players[seat].hole }));
+    const live = parts.filter(p => !p.folded);
+    if (live.length >= 3) threeWay++;
+    const want = [{}, {}];
+    let odd = 0;
+    for (const pot of buildSidePots(parts)) {
+      if (pot.eligible.length === 1) continue;
+      if (pot.amount % 2) odd++;
+      [h.board, b2].forEach((board, r) => {
+        let best = [];
+        for (const p of pot.eligible) {
+          if (!best.length) { best = [p]; continue; }
+          const c = compareHands([...p.holeCards, ...board], [...best[0].holeCards, ...board]);
+          if (c === 'win') best = [p]; else if (c === 'split') best.push(p);
+        }
+        best.forEach(p => { want[r][p.id] = true; });
+      });
+    }
+    [0, 1].forEach(r => {
+      const got = res.runs[r].winners.filter(w => w.amount > 0).map(w => w.seat);
+      Object.keys(want[r]).map(Number).forEach(seat => assert.ok(got.includes(seat), `run ${r + 1}: seat ${seat} has a best hand on its board and gets chips`));
+    });
+    if (!res.returned.length) {
+      const sum = r => res.runs[r].winners.reduce((a, w) => a + w.amount, 0);
+      const contested = buildSidePots(parts).filter(p => p.eligible.length > 1).reduce((a, p) => a + p.amount, 0);
+      const uncontested = buildSidePots(parts).filter(p => p.eligible.length === 1).reduce((a, p) => a + p.amount, 0);
+      assert.equal(sum(0) - uncontested - sum(1), odd, 'each contested pot split in half, the odd chip to run 1');
+      assert.equal(sum(0) + sum(1), contested + uncontested);
+    }
+  }
+  assert.ok(checked > 100, `hands run twice: ${checked}`);
+  assert.ok(fromFlop > 10, `run twice from the flop or turn: ${fromFlop}`);
+  assert.ok(threeWay > 10, `three or more players at the showdown: ${threeWay}`);
 });
 
 await test('a hand run twice keeps both runs in the table history and the copied text', async () => {

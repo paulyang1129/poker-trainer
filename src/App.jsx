@@ -233,6 +233,8 @@ export default function App() {
   const [tab, setTab] = useState(startTab);
   // The page: the lobby (the tabs) or /privacy, /terms, or not found.
   const [page, setPage] = useState(currentPage);
+  // The tab bar marks the open tab only on the lobby (not on Privacy, Terms or a 404).
+  const onTab = (id) => page === 'lobby' && tab === id;
   useEffect(() => {
     const on = () => setPage(currentPage());
     window.addEventListener(ROUTE_EVENT, on);
@@ -662,8 +664,8 @@ export default function App() {
                 <button
                   key={id}
                   onClick={() => handleTabChange(id)}
-                  aria-current={tab === id ? 'page' : undefined}
-                  className={`header-tab relative flex items-center transition-colors duration-150 ${tab === id ? 'is-on' : ''}`}
+                  aria-current={onTab(id) ? 'page' : undefined}
+                  className={`header-tab relative flex items-center transition-colors duration-150 ${onTab(id) ? 'is-on' : ''}`}
                 >
                   {label}
                   {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
@@ -844,11 +846,11 @@ export default function App() {
           <button
             key={id}
             onClick={() => handleTabChange(id)}
-            aria-current={tab === id ? 'page' : undefined}
+            aria-current={onTab(id) ? 'page' : undefined}
             className="relative flex flex-col items-center justify-center gap-0.5 font-semibold active:scale-95 transition-transform"
-            style={{ minHeight: 56, fontSize: 11, color: tab === id ? '#fff' : '#9a9aa3' }}
+            style={{ minHeight: 56, fontSize: 11, color: onTab(id) ? '#fff' : '#9a9aa3' }}
           >
-            <TabIcon id={id} active={tab === id} />
+            <TabIcon id={id} active={onTab(id)} />
             {label}
             {tab !== id && ((id === 'bots' && liveBots) || (id === 'trainer' && liveTrainer) || (id === 'friends' && liveFriends)) && (
               <span aria-label="hand in progress" className="absolute rounded-full"
