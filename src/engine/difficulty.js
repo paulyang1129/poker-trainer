@@ -7,7 +7,7 @@
 // Hand-written spots (no costs) are clear-cut lessons. Basics deals clear
 // variants (and, on Mix, mostly preflop spots); Advanced deals close ones;
 // Standard deals everything. Pure JS.
-import { STACK_FILTERS } from './situations.js';
+import { STACK_FILTERS, textureFits } from './situations.js';
 
 export function variantLevel(v) {
   if (!v) return 'mid';
@@ -29,13 +29,13 @@ const stackFits = (d, stack) => {
 const kindFits = (d, kind) => !kind || kind === 'any' || d?.kind === kind;
 
 // Indices of the variants of a spot that suit the difficulty and the filters.
-export function variantsFor(sit, difficulty, { stack = 'any', kind = 'any' } = {}) {
+export function variantsFor(sit, difficulty, { stack = 'any', kind = 'any', texture = 'any' } = {}) {
   const want = WANT[difficulty];
   if (!want || !sit?.variants) return [];
   return sit.variants.map((v, i) => i).filter(i => {
     const v = sit.variants[i];
     const d = sit.depths?.[v.depth ?? 0];
-    return want.includes(variantLevel(v)) && stackFits(d, stack) && kindFits(d, kind);
+    return want.includes(variantLevel(v)) && stackFits(d, stack) && kindFits(d, kind) && textureFits(v, texture);
   });
 }
 

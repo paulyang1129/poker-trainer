@@ -2387,6 +2387,7 @@ var CHAT_LOG_MAX = 50;
 var CHAT_BURST = 5;
 var CHAT_WINDOW_MS = 1e4;
 var MUTED_MSG = "The host muted you, so your messages don\u2019t go to the table.";
+var WATCHER_CHAT_OFF_MSG = "The host turned off chat for watchers. Take a seat to chat.";
 var SEAT_TO_CHAT_MSG = "Take a seat to chat.";
 var SLOW_DOWN_MSG = "Slow down a little: too many messages at once.";
 var QUICK_MESSAGES = [
@@ -2473,6 +2474,16 @@ async function playerTopic(code, playerId) {
 var tableTopic = (code) => `ptt-${code}`;
 var clean = (v, n, dflt) => String(v || dflt).slice(0, n);
 var PLAYER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+function watcherKey(code, playerId) {
+  const str = `${code}:${playerId}`;
+  let a = 2166136261, b = 16777619 ^ 1540483477;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a = Math.imul(a ^ c, 16777619) >>> 0;
+    b = Math.imul(b ^ c, 1540483477) >>> 0;
+  }
+  return `w${a.toString(36)}${b.toString(36)}`;
+}
 function cleanPlayerId(raw) {
   let id = typeof raw === "string" ? raw : "";
   if (!PLAYER_ID_RE.test(id) || id in Object.prototype) return "";
@@ -2595,7 +2606,7 @@ function handleRequest(record, req, ctx = {}) {
   }
   return done();
 }
-var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "settings", "deal", "pause", "handoff"]);
+var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "muteWatcher", "removeWatcher", "settings", "deal", "pause", "handoff"]);
 function structuredCloneSafe(o) {
   return JSON.parse(JSON.stringify(o));
 }
@@ -2615,7 +2626,7 @@ var Table = class {
   }
   fingerprint() {
     const r = this.rec;
-    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId, r.turnSecs, r.bankSecs, r.inBank]);
+    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId, r.turnSecs, r.bankSecs, r.inBank, r.watcherChat, this.watcherList()]);
   }
   // Remember who this is (their name, look) and that they were just here.
   // create: add them if the table doesn't know them yet (a hello does).
@@ -2669,6 +2680,8 @@ var Table = class {
     else if (m.t === "settings") this.settings(m);
     else if (m.t === "kick") this.kick(Number(m.seat));
     else if (m.t === "mute") this.mute(Number(m.seat), m.on !== false);
+    else if (m.t === "muteWatcher") this.muteWatcher(m.watcherKey, m.on !== false);
+    else if (m.t === "removeWatcher") this.removeWatcher(m.watcherKey);
     else if (m.t === "deal") this.deal();
     else if (m.t === "pause") this.pause();
     else if (m.t === "handoff") this.handOff(playerId);
@@ -2735,6 +2748,13 @@ var Table = class {
       r.banks = {};
     }
     if (m.runTwice != null) this.update(setRunTwice(r.state, !!m.runTwice));
+    if (m.watcherChat != null) {
+      const on = !!m.watcherChat;
+      if (r.watcherChat !== false !== on) {
+        r.watcherChat = on;
+        this.postChat({ note: true, text: on ? "The host let watchers chat again." : "The host turned off chat for watchers." });
+      }
+    }
   }
   // Each player's time bank left (ms): full until they use some.
   bankLeft(playerId) {
@@ -2766,6 +2786,7 @@ var Table = class {
     const seat = seatOf(s, playerId);
     const st = seat >= 0 ? s.seats[seat] : null;
     const watcher = seat < 0 ? own2(this.rec.people, playerId) : null;
+    if (watcher && this.rec.watcherChat === false && playerId !== this.rec.hostId) throw new ChatError(WATCHER_CHAT_OFF_MSG);
     const line = chatEntry(m, { seat: st && !st.bot ? seat : -1, name: st?.name ?? watcher?.name, watching: !!watcher, muted: this.rec.muted.includes(playerId) });
     const gate = chatAllowed(this.rec.chatTimes[playerId], this.now);
     this.rec.chatTimes[playerId] = gate.times;
@@ -2787,6 +2808,41 @@ var Table = class {
     else muted.delete(s.playerId);
     this.rec.muted = [...muted];
     this.postChat({ note: true, text: `The host ${on ? "muted" : "unmuted"} ${s.name}.` });
+  }
+  // ── Watchers (people who came by the link and have no seat) ──
+  // The host sees them by name with an opaque key per table (watcherKey), so no
+  // player id ever goes out; the host can mute one or remove them for good.
+  watchers() {
+    const r = this.rec;
+    const seated = new Set(r.state.seats.filter((x) => x && !x.bot).map((x) => x.playerId));
+    return Object.entries(r.people).filter(([id, p]) => !seated.has(id) && id !== r.hostId && this.now - (p.seen || 0) < LISTENER_MS).sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0)).slice(0, MAX_WATCHERS);
+  }
+  watcherList() {
+    const muted = new Set(this.rec.muted);
+    return this.watchers().map(([id, p]) => ({ key: watcherKey(this.rec.code, id), name: p.name, muted: muted.has(id) })).sort((x, y) => x.name === y.name ? x.key < y.key ? -1 : 1 : x.name < y.name ? -1 : 1);
+  }
+  watcherId(key) {
+    const hit = this.watchers().find(([id]) => watcherKey(this.rec.code, id) === key);
+    if (!hit) throw new TableError("That watcher has gone.");
+    return hit;
+  }
+  muteWatcher(key, on) {
+    const [id, p] = this.watcherId(String(key || ""));
+    const muted = new Set(this.rec.muted);
+    if (muted.has(id) === !!on) return;
+    if (on) muted.add(id);
+    else muted.delete(id);
+    this.rec.muted = [...muted];
+    this.postChat({ note: true, text: `The host ${on ? "muted" : "unmuted"} ${p.name} (watching).` });
+  }
+  removeWatcher(key) {
+    const [id, p] = this.watcherId(String(key || ""));
+    const s = this.rec.state;
+    this.update({ ...s, banned: { ...s.banned || {}, [id]: true } });
+    this.rec.muted = this.rec.muted.filter((x) => x !== id);
+    this.out.push({ to: id, msg: { t: "closed", msg: REMOVED_MSG } });
+    delete this.rec.people[id];
+    this.postChat({ note: true, text: `The host removed ${p.name} (watching).` });
   }
   kick(seat) {
     const s = this.rec.state.seats[seat];
@@ -3014,6 +3070,12 @@ var Table = class {
       chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
       chatMuted: r.state.seats.map((s) => !!s && r.muted.includes(s.playerId)),
+      // Watcher chat on or off (the host's table setting), and whether this
+      // person may not send to the chat (muted, or watching with it off).
+      watcherChat: r.watcherChat !== false,
+      meMuted: r.muted.includes(forId) || seatOf(r.state, forId) < 0 && forId !== r.hostId && r.watcherChat === false,
+      // Only the host gets the watchers, by name and key.
+      ...forId === r.hostId ? { watcherList: this.watcherList() } : {},
       server: true
     };
   }
@@ -3080,5 +3142,6 @@ export {
   newRecord,
   newTableCode,
   playerTopic,
-  tableTopic
+  tableTopic,
+  watcherKey
 };

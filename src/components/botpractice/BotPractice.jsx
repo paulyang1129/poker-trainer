@@ -21,7 +21,7 @@ import { createDeck, getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { HERO_AVATAR } from '../../ui/theme';
 import { setReserveReader } from '../../platform/tableChips';
-import { loadBotChips, addBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, loadSngResults, recordSngResult, loadResume, saveResume, clearBotsResume, BOT_CHIPS_KEY } from '../../platform/storage';
+import { loadBotChips, addBotChips, saveHandToHistory, loadPref, savePref, recordPlayerHand, recordResultHand, loadSngResults, recordSngResult, loadResume, saveResume, clearBotsResume, BOT_CHIPS_KEY } from '../../platform/storage';
 import { claimSeat, releaseSeat, writeSeatShare, clearStaleSeat, seatModeElsewhere, parseSeat, SEAT_KEY, BANK_EPOCH_KEY } from '../../platform/botsSeat.js';
 import { noteShare, overNoteShare } from '../../platform/botTableNote.js';
 import { resumeOn } from '../../ui/automation';
@@ -1205,7 +1205,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
         if (hRec) {
           finishRecord(hRec);
           saveHandToHistory(hRec);
-          recordPlayerHand('bots', botsHandSummary(hRec));
+          recordPlayerHand('bots', botsHandSummary(hRec)); recordResultHand('bots', hRec);
           handRecordRef.current = null;
         }
       } catch {}
@@ -1604,7 +1604,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       writeHandNote(null);
       if (sngRef.current) settleSngHand(e.heroChips, e.startChips, e.bots);
       else commitShare(e.heroChips);
-      if (e.record) { try { saveHandToHistory(e.record); recordPlayerHand('bots', botsHandSummary(e.record)); } catch {} }
+      if (e.record) { try { saveHandToHistory(e.record); recordPlayerHand('bots', botsHandSummary(e.record)); recordResultHand('bots', e.record); } catch {} }
       setBots(e.bots.map(b => ({ ...b, streetBet: 0 })));
       setPlayerChips(e.heroChips);
       setPlayerHoleCards(e.playerHoleCards);
@@ -1742,7 +1742,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       // seats whose part of the hand is settled.
       hRec.players = (hRec.players || []).filter(p => p.id === 'player' || p.foldedOn);
       saveHandToHistory(hRec);
-      recordPlayerHand('bots', botsHandSummary(hRec));
+      recordPlayerHand('bots', botsHandSummary(hRec)); recordResultHand('bots', hRec);
       handRecordRef.current = null;
       countHand(net);
     } catch {}

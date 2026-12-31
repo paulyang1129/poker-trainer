@@ -70,8 +70,8 @@ const foldedInScript = spot => new Set((spot.script ?? []).filter(a => a[2] === 
  *   (the bet to match), stackBB, oppStackBB, effBB,
  * }
  */
-export function dealMultiway(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any' } = {}) {
-  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack, kind });
+export function dealMultiway(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any', texture = 'any' } = {}) {
+  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack, kind, texture });
   const v = sit.variants[vi];
   const spot = spotOf(sit, v);
   const players = seatOrder(spot.players);

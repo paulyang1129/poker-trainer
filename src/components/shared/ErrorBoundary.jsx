@@ -3,6 +3,7 @@
 // blank page.
 import { Component } from 'react';
 import FeedbackForm from '../help/FeedbackForm';
+import { reportError } from '../../platform/errorReports';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -17,6 +18,8 @@ export default class ErrorBoundary extends Component {
   componentDidCatch(error, info) {
     // Keep the details in the console for debugging.
     console.error('App crashed:', error, info?.componentStack);
+    // A short report with nothing personal in it (platform/errorReports.js).
+    reportError(error, 'render');
   }
 
   render() {

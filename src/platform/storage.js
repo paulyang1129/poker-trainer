@@ -10,6 +10,7 @@ import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
 import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
 import { addToWeeks, normalizeWeeks, weeksFromGrades } from '../engine/progress.js';
 import { normalizeAchievements, updateAchievements } from '../engine/achievements.js';
+import { RESULTS_KEY, normalizeResults, addResult, resultPoint } from '../engine/results.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -418,6 +419,23 @@ export function recordPlayerHand(mode, summary, graded = null) {
   } catch {}
   checkAchievements();
   return next;
+}
+
+// ── Results over time (profile graph, engine/results.js) ─────────────────────
+export function loadResults() {
+  try { return normalizeResults(localStorage.getItem(RESULTS_KEY) || '[]'); } catch { return []; }
+}
+// One finished Bots or Friends hand (a hand-history record; Friends through
+// friendHands.friendToRecord). Never throws: a graph point isn't worth a crash.
+export function recordResultHand(mode, record) {
+  try {
+    const me = (record?.players || []).find(p => p.id === 'player');
+    const net = record?.result?.playerNet ?? me?.net;
+    const point = resultPoint(record, mode, Number(net));
+    if (!point) return;
+    setSaved(RESULTS_KEY, JSON.stringify(addResult(loadResults(), point)));
+    window.dispatchEvent(new CustomEvent('poker-results-changed'));
+  } catch {}
 }
 
 // ── Sit & Go results ─────────────────────────────────────────────────────────

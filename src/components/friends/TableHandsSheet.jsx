@@ -10,6 +10,8 @@ import { friendLedger, friendToRecord } from '../../engine/friendHands';
 import { handText } from '../../engine/handText';
 import { handToSpot } from '../../engine/handToSpot';
 import { sendToReview } from '../../ui/reviewHandoff';
+import HandReplayer from '../botpractice/HandReplayer';
+import useBackClose from '../shared/useBackClose';
 
 function Net({ n }) {
   const fmt = useMoney();
@@ -17,7 +19,7 @@ function Net({ n }) {
   return <span className="tabular-nums font-semibold" style={{ color }}>{n > 0 ? '+' : ''}{fmt(n)}</span>;
 }
 
-function HandRow({ rec, onReview }) {
+function HandRow({ rec, onReview, onReplay }) {
   const [open, setOpen] = useState(false);
   const record = friendToRecord(rec);
   const setup = rec.myHole ? handToSpot(record) : null;
@@ -42,6 +44,9 @@ function HandRow({ rec, onReview }) {
             </div>
           )}
           <pre data-testid="table-hand-text" className="whitespace-pre-wrap text-[12px] text-gray-300 font-sans">{handText(record)}</pre>
+          <button type="button" data-testid="table-hand-replay" onClick={() => onReplay(record)} className="lobby-btn-outline w-full text-sm" style={{ minHeight: 40 }}>
+            Replay this hand
+          </button>
           <div className="grid grid-cols-2 gap-2">
             <CopyHandButton getText={() => handText(record)} testId="table-hand-copy" label="Copy as text" />
             {setup ? (
@@ -62,10 +67,18 @@ function HandRow({ rec, onReview }) {
 
 export default function TableHandsSheet({ hands, onClose }) {
   const [tab, setTab] = useState('ledger');
+  // The hand being replayed (a hand-history record, friendToRecord), step by step like Bots history.
+  const [replay, setReplay] = useState(null);
+  useBackClose(() => setReplay(null), !!replay);
   const rows = friendLedger(hands);
   const review = (setup) => { onClose(); sendToReview(setup); };
   return (
-    <Sheet title="Table hands" testId="table-hands" onClose={onClose}>
+    <Sheet title="Table hands" testId="table-hands" onClose={onClose} wide>
+      {replay ? (
+        <div data-testid="table-hand-replayer">
+          <HandReplayer record={replay} onExit={() => setReplay(null)} />
+        </div>
+      ) : (<>
       <div role="tablist" aria-label="Table hands" className="flex gap-2 mb-3">
         {[['ledger', 'Ledger'], ['hands', `Hands (${hands.length})`]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} data-testid={`table-hands-tab-${id}`} onClick={() => setTab(id)}
@@ -94,9 +107,10 @@ export default function TableHandsSheet({ hands, onClose }) {
       )}
       {tab === 'hands' && hands.length > 0 && (
         <ul data-testid="table-hands-list">
-          {[...hands].reverse().map(rec => <HandRow key={rec.num} rec={rec} onReview={review} />)}
+          {[...hands].reverse().map(rec => <HandRow key={rec.num} rec={rec} onReview={review} onReplay={setReplay} />)}
         </ul>
       )}
+      </>)}
     </Sheet>
   );
 }

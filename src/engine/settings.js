@@ -27,6 +27,7 @@ export function defaultSettings({ automated = false } = {}) {
     volume: 0.6,           // 0..1
     haptics: true,         // a short buzz on phones at your turn
     difficulty: 'standard',
+    reminders: false,      // a once-a-day notice when review spots are due (off until turned on)
   };
 }
 
@@ -47,6 +48,7 @@ export function normalizeSettings(raw, opts) {
     volume: Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : d.volume,
     haptics: bool(raw.haptics, d.haptics),
     difficulty: DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : d.difficulty,
+    reminders: bool(raw.reminders, d.reminders),
   };
 }
 

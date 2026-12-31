@@ -238,7 +238,7 @@ function TimingSettings({ view, clock, send }) {
   );
 }
 
-export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null, watchers = null, watcherChat = true, focusWatchers = false }) {
+export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null, watchers = null, watcherChat = true, focusWatchers = false, onHands = null }) {
   const dialogRef = useDialogFocus();
   useBackClose(onClose);
   const [open, setOpen] = useState(focusSeat ?? null);
@@ -270,6 +270,14 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
           <p className="min-w-0 truncate text-sm font-bold text-white">{single ? `Host controls · ${view.seats[only].name}${only === view.mySeat ? ' (you)' : ''}` : 'Host controls'}</p>
           <button data-testid="friends-host-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Done</button>
         </div>
+
+        {/* Hands and ledger, any time (on the table it waits for the hand to end). */}
+        {onHands && !single && (
+          <button type="button" data-testid="friends-host-hands" onClick={() => { onClose(); onHands(); }}
+            className="w-full rounded-lg py-2 text-xs font-bold border" style={quiet}>
+            Hands and ledger
+          </button>
+        )}
 
         <section className="space-y-1">
           {!single && <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Players</h3>}

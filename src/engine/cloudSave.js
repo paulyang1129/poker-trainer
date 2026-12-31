@@ -39,6 +39,10 @@ export const SYNCED_KEYS = [
   'poker-trainer-settings',            // Settings sheet: four-color suits, amounts in BB, speed, coach, sound
   'poker-trainer-progress',            // Trainer progress: spots and right answers per week (engine/progress.js)
   'poker-trainer-review-queue',        // Trainer review queue: mistakes due again (engine/reviewQueue.js)
+  'poker-trainer-situation-texture',   // Trainer filter: flop texture (engine/situations.js TEXTURE_FILTERS)
+  'poker-trainer-custom-drills',       // Trainer: filters saved as named drills (engine/customDrills.js)
+  'poker-trainer-challenges',          // Trainer: this week's challenges and the ones done (engine/challenges.js)
+  'poker-trainer-results',             // Profile: results over time, Bots and Friends hands (engine/results.js)
 ];
 
 // The free chip bank a brand-new player starts with (storage.loadBotChips).

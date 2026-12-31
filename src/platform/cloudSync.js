@@ -475,12 +475,26 @@ export async function deleteCloudAccount() {
 
 // Help → Send feedback: one row in the feedback table (insert only, nobody can
 // read it from the app). Returns true when it was sent.
-export async function sendFeedback({ text, kind = 'idea', contact = '', page = '' }) {
+// true when sent, 'limited' when the database's rate limit refused it (too many
+// from this visitor lately), false otherwise.
+export async function sendFeedback({ text, kind = 'idea', contact = '', page = '', visitor = '' }) {
   const c = await getClient();
   if (!c) return false;
   const row = { message: String(text).slice(0, 2000), kind, contact: String(contact).slice(0, 200), page: String(page).slice(0, 100), user_agent: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 300) };
+  if (visitor) row.visitor = String(visitor).slice(0, 40);
   try {
     const { error } = await c.from('feedback').insert(row);
+    if (error && /rate_limited/.test(String(error.message || ''))) return 'limited';
+    return !error;
+  } catch { return false; }
+}
+
+// One client error report (platform/errorReports.js); best effort, never throws.
+export async function sendClientError(report) {
+  try {
+    const c = await getClient();
+    if (!c) return false;
+    const { error } = await c.from('client_errors').insert(report);
     return !error;
   } catch { return false; }
 }

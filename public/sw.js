@@ -12,7 +12,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== 'poker-trainer-meta').map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -37,4 +37,38 @@ self.addEventListener('fetch', (e) => {
       return res;
     })));
   }
+});
+
+// Due-spot reminders (src/platform/reminders.js): an installed app with periodic
+// background sync gets one notice a day when review spots are due. The app
+// leaves the next due day in the cache 'poker-trainer-meta'.
+const META = 'poker-trainer-meta';
+self.addEventListener('periodicsync', (e) => {
+  if (e.tag !== 'due-spots') return;
+  e.waitUntil((async () => {
+    const c = await caches.open(META);
+    const hit = await c.match('/__due-spots');
+    if (!hit) return;
+    const m = await hit.json().catch(() => null);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (!m || !m.on || !m.nextDue || Date.now() < m.nextDue || m.lastDay === today) return;
+    if (now.getHours() < 9 || now.getHours() >= 22) return;
+    await self.registration.showNotification('Review spots are due', {
+      body: 'Your review queue has spots you missed before. A few minutes keeps them fresh.',
+      icon: '/icon-192.png', badge: '/icon-192.png', tag: 'due-spots', data: { url: '/' },
+    });
+    await c.put('/__due-spots', new Response(JSON.stringify({ ...m, lastDay: today }), { headers: { 'content-type': 'application/json' } }));
+  })());
+});
+
+// A tap on a reminder opens the app (or brings an open one forward).
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = all.find(w => new URL(w.url).origin === self.location.origin);
+    if (open) return open.focus();
+    return self.clients.openWindow(e.notification.data?.url || '/');
+  })());
 });

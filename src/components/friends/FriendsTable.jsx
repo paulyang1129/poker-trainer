@@ -26,7 +26,7 @@ import {
   friendCallCost,
 } from '../../engine/friendTable';
 import { BIG_BLIND, fmt } from '../../engine/constants';
-import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, loadResume, saveResume } from '../../platform/storage';
+import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, recordResultHand, loadResume, saveResume } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
 import { setTableBB } from '../../ui/tableMoney';
@@ -34,7 +34,7 @@ import InviteSheet from './InviteSheet';
 import TableHandsSheet from './TableHandsSheet';
 import { setYourTurn, crossedWarning } from '../../ui/yourTurn';
 import { yourTurnCue } from '../../ui/sound';
-import { friendHandRecord, addFriendHand, normalizeFriendHands } from '../../engine/friendHands';
+import { friendHandRecord, addFriendHand, normalizeFriendHands, friendToRecord } from '../../engine/friendHands';
 import Card from '../shared/Card';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
@@ -625,6 +625,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     if (!doneKey || loadTabPref('poker-friends-stats-hand') === doneKey) return;
     saveTabPref('poker-friends-stats-hand', doneKey);
     try { recordPlayerHand('friends', friendsHandSummary(h, view.mySeat, view.settings?.bigBlind || 0)); } catch {}
+    try { recordResultHand('friends', friendToRecord(friendHandRecord(view, view.mySeat))); } catch {}
   }, [doneKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The raise sheet closes when the turn moves on.
@@ -957,7 +958,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
       )}
       {hostPanel != null && meta.isHost && (
         <HostPanel view={view} focusSeat={typeof hostPanel === 'number' && hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
-          watchers={meta.server ? (meta.watcherList || []) : null} watcherChat={meta.watcherChat !== false} focusWatchers={hostPanel === 'watchers'}
+          watchers={meta.server ? (meta.watcherList || []) : null} watcherChat={meta.watcherChat !== false} focusWatchers={hostPanel === 'watchers'} onHands={onHands}
           onMove={(seat) => { setHostPanel(null); setMovingSid(view.seats[seat]?.sid ?? null); setMoving(seat); }}
           chatMuted={meta.chatMuted || []} clock={meta.server ? { turnSecs: meta.turnSecs, bankSecs: meta.bankSecs } : null} />
       )}

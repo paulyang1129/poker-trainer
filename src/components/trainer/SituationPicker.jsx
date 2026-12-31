@@ -2,9 +2,11 @@
 // the streets with your record beside each, then what you face, the stacks,
 // the table and your seat, and how many spots the choice deals from.
 import {
-  SITUATION_GROUPS, STACK_FILTERS, PLAYER_FILTERS, KIND_FILTERS, POSITION_FILTERS,
+  SITUATION_GROUPS, STACK_FILTERS, PLAYER_FILTERS, KIND_FILTERS, POSITION_FILTERS, TEXTURE_FILTERS,
   situationsInGroup, resolveFilters, handsIn, depthsShown,
 } from '../../engine/situations.js';
+import { useState } from 'react';
+import { DRILL_NAME_MAX } from '../../engine/customDrills.js';
 
 // Your record on one street (or Mix): spots played and right.
 export function record(stats, group) {
@@ -24,9 +26,10 @@ const KIND_WORDS   = { first: 'first in', bet: 'facing a bet', raise: 'facing a 
 const STACK_WORDS  = { short: 'short stacks', deep: 'deep stacks' };
 const TABLE_WORDS  = { hu: 'heads-up', multi: 'multiway' };
 const SEAT_WORDS   = { early: 'early seats', late: 'late seats', blinds: 'from the blinds' };
+const TEXTURE_WORDS = { dry: 'dry flops', wet: 'wet flops', paired: 'paired flops', monotone: 'one-suit flops' };
 
-export function spotLine({ group, kind, stack, players, pos }) {
-  const parts = [STREET_WORDS[group] ?? STREET_WORDS.mix, KIND_WORDS[kind] ?? 'any spot', STACK_WORDS[stack], TABLE_WORDS[players], SEAT_WORDS[pos]];
+export function spotLine({ group, kind, stack, players, pos, texture }) {
+  const parts = [STREET_WORDS[group] ?? STREET_WORDS.mix, KIND_WORDS[kind] ?? 'any spot', STACK_WORDS[stack], TABLE_WORDS[players], SEAT_WORDS[pos], TEXTURE_WORDS[texture]];
   return parts.filter(Boolean).join(', ');
 }
 
@@ -77,13 +80,23 @@ function PillRow({ label, testid, options, value, onChange }) {
 // pos: your seat ('any' | 'early' | 'late' | 'blinds'), onPos.
 export default function SituationPicker({
   group, onGroup, stack = 'any', onStack, players = 'any', onPlayers,
-  kind = 'any', onKind, pos = 'any', onPos, stats = {},
+  kind = 'any', onKind, pos = 'any', onPos, texture = 'any', onTexture, onSaveDrill, stats = {},
 }) {
   // A choice with no spot here falls back the way the deal does (resolveFilters):
   // no multiway river spots deal every table size, and so on.
-  const used = resolveFilters(group, { stack, players, kind, pos });
+  const used = resolveFilters(group, { stack, players, kind, pos, texture });
   const spots = used.spots;
-  const hands = handsIn(spots, used.stack, used.kind);
+  const hands = handsIn(spots, used.stack, used.kind, used.texture);
+  // Save these filters as a drill (Quick spots shows it first).
+  const [naming, setNaming] = useState(false);
+  const [drillName, setDrillName] = useState('');
+  const [saved, setSaved] = useState('');
+  const save = () => {
+    const name = drillName.trim();
+    if (!name) return;
+    onSaveDrill?.(name, { group, stack, players, kind, pos, texture });
+    setSaved(name); setDrillName(''); setNaming(false);
+  };
   const note = (on, text, id) => on && (
     <p data-testid={id} className="text-[12px] px-3" style={{ color: 'var(--lobby-gold)' }}>{text}</p>
   );
@@ -118,10 +131,31 @@ export default function SituationPicker({
       {onStack && <PillRow label="Stacks" testid="situation-stack" options={STACK_FILTERS} value={stack} onChange={onStack} />}
       {onPlayers && <PillRow label="Table" testid="situation-players" options={PLAYER_FILTERS} value={players} onChange={onPlayers} />}
       {onPos && <PillRow label="Your seat" testid="situation-position" options={POSITION_FILTERS} value={pos} onChange={onPos} />}
+      {onTexture && group !== 'preflop' && <PillRow label="Flop" testid="situation-texture" options={TEXTURE_FILTERS} value={texture} onChange={onTexture} />}
       {note(used.players !== players, `No ${players === 'multi' ? 'multiway' : 'heads-up'} spots on this street yet, so these deal at every table size.`, 'situation-players-note')}
       {note(used.pos !== pos, 'No spots for that seat with these choices, so these deal from every seat.', 'situation-position-note')}
       {note(used.kind !== kind, 'No spots of that kind with these choices, so these deal every kind.', 'situation-kind-note')}
       {note(used.stack !== stack, `No ${stack === 'short' ? 'short-stack' : 'deep-stack'} spots with these choices, so these deal at their usual depth.`, 'situation-stack-note')}
+      {note(group !== 'preflop' && used.texture !== texture, 'No spots on that kind of flop with these choices, so these deal every flop.', 'situation-texture-note')}
+      {onSaveDrill && (
+        <div className="px-3 pt-3 space-y-2" style={{ borderTop: '1px solid var(--lobby-line)' }}>
+          {naming ? (
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
+              <label className="sr-only" htmlFor="drill-name">Name for this drill</label>
+              <input id="drill-name" data-testid="drill-name" value={drillName} maxLength={DRILL_NAME_MAX} autoFocus
+                onChange={e => setDrillName(e.target.value)} placeholder="Name it, like My river calls"
+                className="flex-1 min-w-0 rounded-lg px-3 text-sm text-white" style={{ minHeight: 36, background: '#111113', border: '1px solid var(--lobby-line)' }} />
+              <button type="submit" data-testid="drill-save" disabled={!drillName.trim()} className="lobby-btn text-xs px-3" style={{ minHeight: 36, opacity: drillName.trim() ? 1 : 0.5 }}>Save</button>
+            </form>
+          ) : (
+            <button type="button" data-testid="drill-save-open" onClick={() => { setNaming(true); setSaved(''); }}
+              className="lobby-btn-outline w-full text-[13px]" style={{ minHeight: 36 }}>
+              Save these filters as a drill
+            </button>
+          )}
+          {saved && !naming && <p data-testid="drill-saved" className="text-[12px]" style={{ color: 'var(--lobby-green)' }}>Saved “{saved}”. It’s first in Quick spots.</p>}
+        </div>
+      )}
       {/* The spots this choice deals, folded away; tap to see them. */}
       <details className="group px-3 pt-2" style={{ borderTop: '1px solid var(--lobby-line)' }}>
         <summary data-testid="situation-list-toggle" className="cursor-pointer select-none list-none text-[12px] hover:text-white" style={{ color: 'var(--lobby-muted)' }}>
