@@ -133,10 +133,10 @@ test('FS-02 watcher moderation: the host mutes, turns watcher chat off and remov
   await row.getByTestId('friends-host-watcher-remove-confirm').click();
   await expect(wes.getByText('The host removed you from this table.')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('friends-host-watcher')).toHaveCount(0);
+  // The invite link asks first, so the card says so and offers no Join.
   await wes.goto(`/?net=local&table=${code}`);
-  await wes.getByTestId('friends-name').fill('Wes');
-  await wes.getByTestId('friends-join-btn').click();
-  await expect(wes.getByText('The host removed you from this table.')).toBeVisible({ timeout: 15_000 });
+  await expect(wes.getByTestId('friends-invite-gone')).toContainText('The host removed you from this table.', { timeout: 15_000 });
+  await expect(wes.getByTestId('friends-join-btn')).toHaveCount(0);
 });
 
 test('FS-03 the host opens Hands and ledger from Host controls during a hand', async ({ page }) => {
