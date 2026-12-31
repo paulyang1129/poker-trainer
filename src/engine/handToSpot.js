@@ -45,6 +45,7 @@ export function handToSpot(record) {
   let streetBet = {};
   let tableBet = 0;
   let lastStreet = 'preflop';
+  let anteChips = 0; // a Sit & Go's late-level ante (each seat's, before the blinds)
   for (const a of record.actions) {
     const pos = posOf[String(a.actor)];
     if (!pos) continue;
@@ -54,6 +55,7 @@ export function handToSpot(record) {
     const before = streetBet[pos] || 0;
     const after = before + amt;
     streetBet[pos] = after;
+    if (a.action === 'ante') { streetBet[pos] = before; anteChips = Math.max(anteChips, amt); continue; }
     if (a.action === 'blind') { tableBet = Math.max(tableBet, after); continue; }
     if (a.action === 'fold') { actions.push({ pos, act: 'fold' }); continue; }
     if (a.action === 'check' || (amt === 0 && after >= tableBet)) { actions.push({ pos, act: 'check' }); continue; }
@@ -73,7 +75,7 @@ export function handToSpot(record) {
 
   const setup = {
     ...defaultSetup(n),
-    players: n, hero, stackBB: allSame ? stacks[hero] : common, stacks: allSame ? {} : stacks, ante: 0,
+    players: n, hero, stackBB: allSame ? stacks[hero] : common, stacks: allSame ? {} : stacks, ante: anteChips ? toBB(anteChips) : 0,
     units: 'chips', blinds: { sb, bb },
     heroCards: heroCards.map(c => ({ rank: c.rank, suit: c.suit })),
     board, oppCards, actions,

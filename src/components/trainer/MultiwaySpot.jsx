@@ -18,11 +18,13 @@ import { applyAction, dealRunout, totalChips } from '../../engine/friendTable.js
 import { friendBotAction } from '../../engine/botBrain/friendBots.js';
 import { createBrain, createReads } from '../../engine/botBrain/index.js';
 import {
-  heroView, heroLegal, decisionPoint, gradeMultiwayDecision, posName, heroActsLast, reseatAdvice,
+  heroView, heroLegal, heroGradeCtx, decisionPoint, gradeMultiwayDecision, posName, heroActsLast, reseatAdvice,
 } from '../../engine/multiwaySpots.js';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { adviseMove, setupFromTable } from '../../engine/handAdvice.js';
 import { BIG_BLIND, fmt } from '../../engine/constants';
 import { testOverrides } from '../../engine/testOverrides.js';
+import CoachPanel from './CoachPanel';
 
 // How long a bot takes, how fast an all-in board comes out, and how long the
 // finished hand (every card face up) stays before the review. Faster once you've
@@ -35,7 +37,9 @@ const HOLD_MS = 2600;
 // deal.resume: the table, your decisions and the bots' brains as they were
 // before a reload, so the hand carries on from there. onSnapshot gets the same
 // after every change (the Trainer keeps it for a reload).
-export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playerLook = null, onFinished, onSnapshot }) {
+// coachOn: coach mode (the verdict after your key decision, before it plays);
+// onCoachRetry(decision): Try again was pressed, the first try is to be counted.
+export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playerLook = null, onFinished, onSnapshot, coachOn = false, onCoachRetry }) {
   const heroSeat = deal.heroSeat;
   const resume = deal.resume?.table?.hand ? deal.resume : null;
   const [table, setTable] = useState(() => {
@@ -46,6 +50,10 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
   });
   const [stamp, setStamp] = useState(0);
   const [raising, setRaising] = useState(false);
+  // Coach mode: { move: { type, amount }, result, toCall, street, retry }.
+  const [coach, setCoach] = useState(() => (resume?.coach?.move ? resume.coach : null));
+  const coachPassRef = useRef(false);
+  const [retried, setRetried] = useState(!!deal.retry);
   const decisionsRef = useRef(Array.isArray(resume?.decisions) ? resume.decisions : []);
   const doneRef = useRef(false);
   const tableRef = useRef(table);
@@ -65,8 +73,8 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
     return { brains, reads };
   }, [deal]);
   useEffect(() => {
-    onSnapshot?.({ table, decisions: decisionsRef.current, brains: bots.brains, reads: bots.reads });
-  }, [table]); // eslint-disable-line react-hooks/exhaustive-deps
+    onSnapshot?.({ table, decisions: decisionsRef.current, brains: bots.brains, reads: bots.reads, coach });
+  }, [table, coach]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (t) => { setTable(t); setStamp(x => x + 1); };
 
@@ -133,16 +141,29 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
     const board = t.hand.board.slice(0, t.hand.shown);
     const point = decisionPoint(t, heroSeat, deal.seats);
     let result;
+    if (decisionsRef.current.length === 0 && coachOn && !coachPassRef.current) {
+      // Coach mode: show the verdict first; the move waits for Continue.
+      if (coach) return;
+      setRaising(false);
+      setCoach({ move: { type, amount }, result: gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo), toCall, street: t.hand.street, retry: retried,
+        decision: { street: t.hand.street, action: graded, board, holeCards: [...p.hole], position: deal.seats[heroSeat].pos, facingBet: toCall > 0 } });
+      return;
+    }
+    coachPassRef.current = false;
     if (decisionsRef.current.length === 0) {
       result = gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo);
     } else {
-      // Later decisions: the usual grading, in position when you act last after
-      // the flop. The grading only knows the heads-up seats (the button in
-      // position, the big blind out of it), so its words are fitted to your
-      // real seat (reseatAdvice): the cutoff isn't told "from the big blind".
+      // Later decisions. The fallback grading only knows the heads-up seats (the
+      // button in position, the big blind out of it), so its words are fitted to
+      // your real seat (reseatAdvice): the cutoff isn't told "from the big blind".
+      // Graded by the spot advisor (the same one the key decision and the
+      // Review tab use) from the hand as it stands; the rules of thumb only if
+      // the advisor can't read the table.
       const inPos = heroActsLast(t, heroSeat);
-      result = reseatAdvice(evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
+      result = adviseMove(setupFromTable(t, heroSeat, deal.seats), graded, { raiseToChips: raiseTo, bigBlind: BIG_BLIND })
+        ?? reseatAdvice(evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
         pot: point.winPot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
+        ...heroGradeCtx(t, heroSeat),
       }), deal.seats[heroSeat].pos, inPos);
     }
     decisionsRef.current = [...decisionsRef.current, {
@@ -153,6 +174,20 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
     const action = type === 'raise' ? { type: 'raise', amount: raiseTo }
       : type === 'call' && toCall === 0 ? { type: 'check' } : { type };
     try { update(applyAction(t, heroSeat, action)); } catch { /* not your turn any more */ }
+  };
+
+  const coachContinue = () => {
+    const c = coach;
+    if (!c) return;
+    setCoach(null);
+    coachPassRef.current = true;
+    act(c.move.type, c.move.amount);
+  };
+  const coachRetry = () => {
+    const c = coach;
+    if (!c) return;
+    setCoach(null);
+    if (!retried) { onCoachRetry?.({ ...c.decision, ...c.result }); setRetried(true); }
   };
 
   // What the line above the buttons says.
@@ -179,7 +214,8 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
         <span data-testid="multiway-status" style={{ color: legal ? '#f5c518' : '#9ca3af', fontWeight: 700 }}>{status}</span>
         <span data-testid="multiway-pot" style={{ color: '#d1d5db', fontVariantNumeric: 'tabular-nums' }}>Pot {fmt(h.potTotal)}</span>
       </p>
-      {!h.result && !mine.folded && (
+      {coach && <CoachPanel coach={{ ...coach, pot: null }} bigBlind={BIG_BLIND} onContinue={coachContinue} onRetry={coachRetry} />}
+      {!coach && !h.result && !mine.folded && (
         <div className="relative">
           {legal && raising && legal.canRaise && (
             <RaiseMenu

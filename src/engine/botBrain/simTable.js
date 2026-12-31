@@ -24,7 +24,7 @@ function shuffled(rng) {
 /**
  * players: [{ style, level?, chips?, scripted? }] (level: a botLevels.js id, for a blended bot at that level). scripted(sit) → action overrides the
  * brain (used for "the human" in adaptation tests).
- * blindsFor(h) → { sb, bb } sets each hand's blinds (rising blinds for a Sit & Go); 500/1,000 by default.
+ * blindsFor(h) → { sb, bb, ante? } sets each hand's blinds and ante (rising blinds for a Sit & Go); 500/1,000 by default.
  * Returns { problems, perPlayer, reads, handsPlayed }.
  */
 export function simulate({ players, hands = 500, seed = 1, iterations = 90, startChips = 100 * BB, rebuy = true, onHand, blindsFor = null } = {}) {
@@ -41,7 +41,7 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
   let bank = bots.reduce((s, b) => s + b.chips, 0);
 
   for (let h = 0; h < hands; h++) {
-    const { sb: SBh, bb: BBh } = blindsFor ? blindsFor(h) : { sb: SB, bb: BB };
+    const { sb: SBh, bb: BBh, ante: ANTEh = 0 } = blindsFor ? blindsFor(h) : { sb: SB, bb: BB };
     // Re-buy busted players so the table stays full.
     for (const b of bots) if (b.chips <= 0 && rebuy) { b.chips = startChips; b.rebuys++; bank += startChips; }
     const live = bots.map((b, i) => i).filter(i => bots[i].chips > 0);
@@ -73,8 +73,14 @@ export function simulate({ players, hands = 500, seed = 1, iterations = 90, star
       bots[i].chips -= a; bots[i].streetBet += a; bots[i].invested += a;
       history.push({ street: 'preflop', id: bots[i].id, action: 'post', total: bots[i].streetBet });
     };
+    // Antes (a Sit & Go's late levels) go straight into the pot, before the blinds.
+    let antes = 0;
+    if (ANTEh > 0) for (const i of live) {
+      const a = Math.min(ANTEh, bots[i].chips);
+      bots[i].chips -= a; bots[i].invested += a; antes += a;
+    }
     post(sbIdx, SBh); post(bbIdx, BBh);
-    let pot = bots.reduce((s, b) => s + b.streetBet, 0);
+    let pot = antes + bots.reduce((s, b) => s + b.streetBet, 0);
 
     // Seats for runBotTurns: seat 0 = an absent hero, seat k = bots[k-1].
     const numSeats = bots.length + 1;

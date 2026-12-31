@@ -2,11 +2,12 @@
 // damaged saved data), show a short panel with a Reload button instead of a
 // blank page.
 import { Component } from 'react';
+import FeedbackForm from '../help/FeedbackForm';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { error: null };
+    this.state = { error: null, report: false };
   }
 
   static getDerivedStateFromError(error) {
@@ -33,14 +34,25 @@ export default class ErrorBoundary extends Component {
         >
           <p className="text-lg font-bold">Something went wrong</p>
           <p className="text-sm text-gray-400">The app hit an error. Reloading usually fixes it.</p>
-          <button
-            data-testid="app-error-reload"
-            onClick={() => window.location.reload()}
-            className="rounded-lg px-4 py-2 text-sm font-bold"
-            style={{ color: '#fff', background: '#e03030' }}
-          >
-            Reload
-          </button>
+          <div className="flex gap-2 justify-center">
+            <button
+              data-testid="app-error-reload"
+              onClick={() => window.location.reload()}
+              className="lobby-btn px-4 py-2 text-sm font-bold"
+            >
+              Reload
+            </button>
+            {!this.state.report && (
+              <button data-testid="app-error-report" onClick={() => this.setState({ report: true })} className="lobby-btn-outline px-4 py-2 text-sm">
+                Tell us what happened
+              </button>
+            )}
+          </div>
+          {this.state.report && (
+            <div className="text-left pt-2">
+              <FeedbackForm page={`error: ${String(this.state.error?.message || '').slice(0, 80)}`} startKind="problem" />
+            </div>
+          )}
         </div>
       </div>
     );

@@ -41,8 +41,8 @@ const visible = () => typeof document === 'undefined' || document.visibilityStat
 const chatNum = (line) => { const m = /^s-(\d+)$/.exec(String(line?.id || '')); return m ? Number(m[1]) : 0; };
 
 export class TableSession {
-  constructor({ net, me, onView, onError, onClosed, onChat, onNote }) {
-    Object.assign(this, { net, me, onView, onError, onClosed, onChat, onNote });
+  constructor({ net, me, onView, onError, onClosed, onChat, onNote, onEmote }) {
+    Object.assign(this, { net, me, onView, onError, onClosed, onChat, onNote, onEmote });
     this.rev = -1;
     this.view = null; this.meta = null;
     this.missing = new Map();    // seat → when presence last lost it
@@ -102,6 +102,8 @@ export class TableSession {
     this.note(`in ${m.t}${m.rev != null ? ` r${m.rev}` : ''}${m.view?.hand ? ` h${m.view.hand.num} ${m.view.hand.street} act${m.view.hand.toAct}${m.view.hand.result ? ' result' : ''}` : ''}${m.meta ? ` due${m.meta.dueMs}` : ''}${m.msg ? ` ${m.msg}` : ''}`);
     if (m.chatLog && Array.isArray(m.chatLog)) this.gotChat(m.chatLog);
     if (Array.isArray(m.chat)) this.gotChat(m.chat);
+    // Reactions (yours come back on the reply, everyone else's are pushed).
+    if (Array.isArray(m.emotes)) m.emotes.forEach(e => this.onEmote?.(e));
     if (m.t === 'state') {
       // Pushes can overtake each other: an older table than we have is ignored.
       if (typeof m.rev === 'number' && m.rev < this.rev) return;
@@ -116,6 +118,7 @@ export class TableSession {
       this.scheduleTick();
       this.checkChat();
     } else if (m.t === 'chat' && m.line) this.gotChat([m.line]);
+    else if (m.t === 'emote') this.onEmote?.(m);
     else if (m.t === 'error') { if (m.state) this.take(m.state); this.onError?.(m.msg); }
     else if (m.t === 'closed') { this.finish(); this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
   }
@@ -134,7 +137,7 @@ export class TableSession {
     const online = this.onlineSeats();
     if (this.view.mySeat >= 0) online.add(this.view.mySeat);
     const connected = this.view.seats.map((s, i) => !!s && (!!s.bot || online.has(i)));
-    const key = connected.join();
+    const key = `${connected.join()}|${(this.pres?.list() || []).length}`;
     if (onlyIfOnlineChanged && key === this.connectedKey) return;
     this.connectedKey = key;
     const gone = Date.now() - (this.metaAt || Date.now());
@@ -142,8 +145,10 @@ export class TableSession {
     // A move sent and not yet answered: meta.moving greys your buttons straight
     // away, so a second tap can't go in on the old turn (legal stays, so the
     // pre-action row doesn't flash up meanwhile).
+    // People here without a seat (presence says seat -1), you included if you're watching.
+    const watchers = (this.pres?.list() || []).filter(p => !(Number.isInteger(p?.seat) && p.seat >= 0)).length;
     this.onView(this.view, {
-      ...this.meta, connected, moving: !!this.moving, offline: !!this.offline,
+      ...this.meta, connected, watchers, moving: !!this.moving, offline: !!this.offline,
       turnMsLeft: left(this.meta?.turnMsLeft), nextHandMsLeft: left(this.meta?.nextHandMsLeft),
     });
   }

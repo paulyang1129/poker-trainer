@@ -91,8 +91,39 @@ export function fakeCloudClient({ server = null, persist = false, google = false
   };
 
   function from(table) {
+    // Feedback (Help → Send feedback): kept in the fake server's list.
+    if (table === 'feedback') {
+      return {
+        async insert(row) {
+          await tick();
+          const s = loadSrv();
+          if (s.offline) return { error: offlineError() };
+          s.feedback = [...(s.feedback || []), clone(row)];
+          saveSrv(s);
+          return { error: null };
+        },
+      };
+    }
     if (table !== 'cloud_saves') throw new Error(`fake cloud has no table ${table}`);
     return {
+      // Delete account: the signed-in user's own row only (cloud_saves_delete_own).
+      delete() {
+        const filters = {};
+        const b = {
+          eq(k, v) { filters[k] = v; return b; },
+          then(resolve, reject) {
+            return (async () => {
+              await tick();
+              const s = loadSrv();
+              if (s.offline) return { error: offlineError() };
+              const row = mine(s, filters);
+              if (row) { delete s.rows[session.user.id]; saveSrv(s); }
+              return { error: null };
+            })().then(resolve, reject);
+          },
+        };
+        return b;
+      },
       select(cols) {
         const filters = {};
         const b = {
@@ -137,5 +168,20 @@ export function fakeCloudClient({ server = null, persist = false, google = false
     };
   }
 
-  return { auth, from, google, _server: loadSrv };
+  // Edge functions: delete-account removes the signed-in user (and marks it,
+  // so a test can see the sign-in itself was deleted).
+  const functions = {
+    async invoke(name) {
+      await tick();
+      const s = loadSrv();
+      if (s.offline) return { data: null, error: offlineError() };
+      if (name !== 'delete-account' || !session?.user) return { data: null, error: { message: 'not found' } };
+      s.deletedUsers = [...(s.deletedUsers || []), session.user.id];
+      delete s.rows[session.user.id];
+      saveSrv(s);
+      return { data: { deleted: true }, error: null };
+    },
+  };
+
+  return { auth, from, functions, google, _server: loadSrv };
 }

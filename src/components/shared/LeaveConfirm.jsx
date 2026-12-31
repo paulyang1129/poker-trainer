@@ -1,9 +1,13 @@
 // Asks before leaving a hand that's still being played (Stand Up, or switching
 // tabs). Leaving folds the hand, so the player should choose that knowingly.
 // altLabel/onAlt: an optional third choice, shown full width above the other two.
+import useDialogFocus from './useDialogFocus';
+
 export default function LeaveConfirm({ title = 'Leave this hand?', body, confirmLabel = 'Fold and leave', onConfirm, onCancel, altLabel, onAlt }) {
+  const dialogRef = useDialogFocus();
   return (
     <div
+      ref={dialogRef}
       data-testid="leave-confirm"
       role="dialog"
       aria-modal="true"
@@ -34,6 +38,7 @@ export default function LeaveConfirm({ title = 'Leave this hand?', body, confirm
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={onCancel}
+            data-autofocus
             className="rounded-xl py-2.5 text-xs font-bold border"
             style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}
           >

@@ -16,6 +16,7 @@ export function recordToHistory(actions = []) {
   let street = null;
   const out = [];
   for (const a of actions) {
+    if (a.action === 'ante') continue; // an ante goes into the pot, not toward a bet
     if (a.street !== street) { street = a.street; for (const k in totals) delete totals[k]; }
     const id = String(a.actor);
     totals[id] = (totals[id] || 0) + (a.amount || 0);

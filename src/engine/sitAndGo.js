@@ -29,6 +29,13 @@ export const SNG_BLINDS = [
   [1000, 2000], [1500, 3000], [2000, 4000], [3000, 6000], [5000, 10000],
 ];
 
+// Antes from this level on (300/600): every player puts one eighth of a big
+// blind into the pot before the cards, as in most tournaments' late levels. The
+// ante goes straight into the pot (not toward a call), and a stack too short for
+// it goes all in.
+export const ANTE_FROM_LEVEL = 7;
+export const anteFor = (level, bb) => (level >= ANTE_FROM_LEVEL ? Math.round(bb / 8) : 0);
+
 // How many hands each blind level lasts.
 export const SNG_SPEEDS = [
   { id: 'regular', name: 'Regular', handsPerLevel: 8, blurb: 'Blinds go up every 8 hands' },
@@ -52,7 +59,7 @@ export function blindsAt(handsPlayed, speedId) {
     const doubled = 2 ** (idx - SNG_BLINDS.length + 1);
     sb = lsb * doubled; bb = lbb * doubled;
   }
-  return { level: idx + 1, sb, bb, handsLeft: per - (Math.max(0, handsPlayed) % per) };
+  return { level: idx + 1, sb, bb, ante: anteFor(idx + 1, bb), handsLeft: per - (Math.max(0, handsPlayed) % per) };
 }
 
 // The entry for a table level: its minimum cash buy-in (100 big blinds).

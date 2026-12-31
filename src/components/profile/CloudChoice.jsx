@@ -3,6 +3,7 @@
 // keeps one; chips can't be added together without making chips out of nothing.
 import { useEffect, useState } from 'react';
 import { onCloudState, resolveChoice } from '../../platform/cloudSync';
+import useDialogFocus from '../shared/useDialogFocus';
 
 function Side({ title, s, testId }) {
   return (
@@ -22,13 +23,15 @@ export default function CloudChoice() {
   const [cloud, setCloud] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => onCloudState(setCloud), []);
-  if (!cloud || !cloud.choice || !['choose', 'newer'].includes(cloud.status)) return null;
+  const shown = !!(cloud && cloud.choice && ['choose', 'newer'].includes(cloud.status));
+  const dialogRef = useDialogFocus(shown);
+  if (!shown) return null;
 
   const newer = cloud.status === 'newer';
   const pick = async (which) => { setBusy(true); await resolveChoice(which); setBusy(false); };
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="cloud-choice-title" data-testid="cloud-choice"
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="cloud-choice-title" data-testid="cloud-choice"
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div style={{ width: '100%', maxWidth: 360, background: '#1a1a1f', border: '1px solid #2a2a32', borderRadius: 14, padding: 18 }}>
         <h2 id="cloud-choice-title" style={{ fontSize: 17, fontWeight: 800, color: '#fff', margin: '0 0 6px' }}>

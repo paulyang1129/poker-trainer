@@ -33,9 +33,10 @@
  *   (a state message each when the table changed, chat lines, a removed player's 'closed').
  *
  * Moves (m.t): sit {seat, buyIn?} · look {look} · act {action} · leave · back · sitOut · rebuy {amount?} ·
- *   chat {text|quick}. Host only: addBot {seat} · removeBot {seat} · adjustChips {seat, delta} ·
+ *   chat {text|quick} (a watcher without a seat may chat too) · emote {e} (seated; pushed as
+ *   { t: 'emote', seat, e, at }, not kept). Host only: addBot {seat} · removeBot {seat} · adjustChips {seat, delta} ·
  *   setChips {seat, chips} · move {seat, to} · hostSitOut {seat} · kick {seat} · mute {seat, on} ·
- *   settings {bigBlind?, startingStack?} · deal · pause · handoff (the host leaves; the next person clockwise
+ *   settings {bigBlind?, startingStack?, turnSecs?, bankSecs?, runTwice?} · deal · pause · handoff (the host leaves; the next person clockwise
  *   who's there becomes the host). act may carry turn (actTurnKey of the hand it was picked on): a move
  *   whose turn has moved on is refused.
  *
@@ -48,17 +49,23 @@ import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout, callOffHand, actTurnKey,
-  adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook,
+  adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook, setRunTwice,
   cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK,
 } from './friendTable.js';
 import { cleanLook } from './cosmetics.js';
 import { createBrain, createReads } from './botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from './botBrain/friendBots.js';
-import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG } from './tableChat.js';
+import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG, emoteById, EMOTE_BURST, EMOTE_WINDOW_MS } from './tableChat.js';
 
 export const SERVER_RECORD_VERSION = 1;
 // Same clocks the host's browser used to run.
 export const TURN_MS = 30_000;
+// The host's choices for the turn clock and the time bank (seconds). A time bank
+// is extra time each player can use once their turn clock runs out; what they
+// use is gone for the rest of the table (the host setting it again fills every
+// bank back up).
+export const TURN_SECS = [15, 30, 60];
+export const BANK_SECS = [0, 30, 60];
 // Host buttons aimed at the player in a seat (they may carry that seat's sid).
 const SEAT_CMDS = new Set(['removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute']);
 export const NEXT_HAND_MS = 5_000;
@@ -116,7 +123,9 @@ function defaultTiming(rng) {
 }
 
 function timingFor(record, req, ctx, rng) {
-  const t = { ...defaultTiming(rng), ...(ctx.timing || {}) };
+  const t = { ...defaultTiming(rng) };
+  if (TURN_SECS.includes(record?.turnSecs)) t.turnMs = record.turnSecs * 1000;
+  Object.assign(t, ctx.timing || {});
   const test = ctx.allowTestTiming ? (record?.testTiming || (req.op === 'open' ? req.testTiming : null)) : null;
   if (test) {
     if (Number.isFinite(test.botDelay)) t.botDelay = () => test.botDelay;
@@ -135,6 +144,7 @@ export function newRecord(code, host, settings = {}, now = Date.now()) {
     chat: [], chatSeq: 0, chatTimes: {}, muted: [],
     people: {},                    // playerId → { name, avatar, look, seen }
     turnKey: '', turnDeadline: 0, event: null, nextDeadline: 0,
+    turnSecs: TURN_MS / 1000, bankSecs: 0, banks: {}, inBank: null,
     closed: false,
   };
 }
@@ -173,7 +183,7 @@ export function handleRequest(record, req, ctx = {}) {
   const startPeople = t.peopleFingerprint();
   // changed: what everyone sees moved on (state goes out to all); saved: the record needs writing.
   const done = (reply) => {
-    const res = t.finish(playerId, t.fingerprint() !== startJson, t.peopleFingerprint() !== startPeople);
+    const res = t.finish(playerId, t.fingerprint() !== startJson, t.peopleFingerprint() !== startPeople || t.saveOnly);
     return reply ? { ...res, reply } : res;
   };
   try {
@@ -241,7 +251,7 @@ class Table {
 
   fingerprint() {
     const r = this.rec;
-    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId]);
+    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId, r.turnSecs, r.bankSecs, r.inBank]);
   }
 
   // Remember who this is (their name, look) and that they were just here.
@@ -284,6 +294,7 @@ class Table {
     else if (m.t === 'sitOut') this.update(sitOut(s, playerId));
     else if (m.t === 'rebuy') this.update(rebuy(s, playerId, m.amount));
     else if (m.t === 'chat') this.chatFrom(playerId, m);
+    else if (m.t === 'emote') this.emoteFrom(playerId, m);
     else throw new TableError('Something went wrong.');
   }
 
@@ -300,7 +311,7 @@ class Table {
     else if (m.t === 'setChips') this.update(setChips(s, Number(m.seat), Number(m.chips)));
     else if (m.t === 'move') this.update(moveSeat(s, Number(m.seat), Number(m.to)));
     else if (m.t === 'hostSitOut') this.update(hostSitOut(s, Number(m.seat)));
-    else if (m.t === 'settings') this.update(changeSettings(s, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
+    else if (m.t === 'settings') this.settings(m);
     else if (m.t === 'kick') this.kick(Number(m.seat));
     else if (m.t === 'mute') this.mute(Number(m.seat), m.on !== false);
     else if (m.t === 'deal') this.deal();
@@ -359,11 +370,55 @@ class Table {
     if (to) this.moveHost(to);
   }
 
+  // The host's table settings: blinds and stack (changeSettings), the turn
+  // clock, the time bank and run it twice. Each part is optional.
+  settings(m) {
+    const r = this.rec;
+    if (m.bigBlind != null || m.startingStack != null) this.update(changeSettings(r.state, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
+    if (m.turnSecs != null) {
+      const v = Number(m.turnSecs);
+      if (!TURN_SECS.includes(v)) throw new TableError('Pick 15, 30 or 60 seconds.');
+      r.turnSecs = v;
+    }
+    if (m.bankSecs != null) {
+      const v = Number(m.bankSecs);
+      if (!BANK_SECS.includes(v)) throw new TableError('Pick no time bank, 30 or 60 seconds.');
+      // Everyone's bank starts full again at the new size.
+      r.bankSecs = v; r.banks = {};
+    }
+    if (m.runTwice != null) this.update(setRunTwice(r.state, !!m.runTwice));
+  }
+
+  // Each player's time bank left (ms): full until they use some.
+  bankLeft(playerId) {
+    const r = this.rec;
+    const full = (BANK_SECS.includes(r.bankSecs) ? r.bankSecs : 0) * 1000;
+    const kept = own(r.banks || {}, playerId);
+    return Number.isFinite(kept) ? Math.max(0, Math.min(full, kept)) : full;
+  }
+
+  emoteFrom(playerId, m) {
+    const s = this.rec.state;
+    const seat = seatOf(s, playerId);
+    if (seat < 0 || s.seats[seat].bot) throw new TableError('Take a seat to send a reaction.');
+    const e = emoteById(m.e);
+    if (!e) throw new TableError('Something went wrong.');
+    const times = (this.rec.emoteTimes ||= {});
+    const recent = (times[playerId] || []).filter(t => this.now - t < EMOTE_WINDOW_MS);
+    if (recent.length >= EMOTE_BURST) { times[playerId] = recent; this.saveOnly = true; return; }
+    times[playerId] = [...recent, this.now];
+    this.saveOnly = true;
+    this.out.push({ to: '*', msg: { t: 'emote', seat, e: e.id, at: this.now } });
+    this.emotes = [...(this.emotes || []), { seat, e: e.id, at: this.now }];
+  }
+
   chatFrom(playerId, m) {
     const s = this.rec.state;
     const seat = seatOf(s, playerId);
     const st = seat >= 0 ? s.seats[seat] : null;
-    const line = chatEntry(m, { seat: st && !st.bot ? seat : -1, name: st?.name, muted: this.rec.muted.includes(playerId) });
+    // Someone watching (known to the table, no seat) may chat as a watcher.
+    const watcher = seat < 0 ? own(this.rec.people, playerId) : null;
+    const line = chatEntry(m, { seat: st && !st.bot ? seat : -1, name: st?.name ?? watcher?.name, watching: !!watcher, muted: this.rec.muted.includes(playerId) });
     const gate = chatAllowed(this.rec.chatTimes[playerId], this.now);
     this.rec.chatTimes[playerId] = gate.times;
     if (!gate.ok) throw new ChatError(SLOW_DOWN_MSG);
@@ -466,6 +521,12 @@ class Table {
       ? `${h.num}:${h.street}:${h.toAct}:${h.log.filter(e => e.seat === h.toAct && e.street === h.street).length}`
       : '';
     if (key !== r.turnKey) {
+      // A turn that ran into its time bank: the time used comes off the bank.
+      if (r.inBank && r.inBank.key === r.turnKey) {
+        const used = Math.max(0, this.now - r.inBank.at);
+        r.banks = { ...(r.banks || {}), [r.inBank.playerId]: Math.max(0, this.bankLeft(r.inBank.playerId) - used) };
+      }
+      r.inBank = null;
       r.turnKey = key; r.turnDeadline = 0; r.event = null;
       if (live && h.runout) r.event = { kind: 'runout', key, at: this.now + Math.max(0, this.timing.runoutMs) };
       else if (live && h.toAct >= 0 && isBot(r.state.seats[h.toAct])) r.event = { kind: 'bot', key, at: this.now + Math.max(0, this.timing.botDelay()) };
@@ -558,6 +619,19 @@ class Table {
     const seat = r.state.hand?.toAct;
     const legal = legalActions(r.state, seat);
     if (!legal) return;
+    // The turn clock ran out: a player with time in the bank goes on to it.
+    const who = r.state.seats[seat]?.playerId;
+    if (who && !r.inBank) {
+      const bank = this.bankLeft(who);
+      if (bank > 0) {
+        r.inBank = { key: r.turnKey, playerId: who, at: this.now };
+        r.turnDeadline = this.now + bank;
+        r.event = { kind: 'timeout', key: r.turnKey, at: r.turnDeadline };
+        return;
+      }
+    }
+    // Out of time, bank and all.
+    if (r.inBank && r.inBank.playerId === who) { r.banks = { ...(r.banks || {}), [who]: 0 }; r.inBank = null; }
     r.turnKey = '';
     const next = applyAction(r.state, seat, { type: legal.canCheck ? 'check' : 'fold' });
     this.update(sitOut(next, r.state.seats[seat].playerId));
@@ -574,6 +648,11 @@ class Table {
       turnMsLeft: r.turnDeadline ? Math.max(0, r.turnDeadline - this.now) : 0,
       nextHandMsLeft: r.nextDeadline ? Math.max(0, r.nextDeadline - this.now) : 0,
       dueMs: due.length ? Math.max(0, Math.min(...due) - this.now) : -1,
+      // The turn clock and time bank the host set; inBank: the player to act is on their bank.
+      turnSecs: TURN_SECS.includes(r.turnSecs) ? r.turnSecs : TURN_MS / 1000,
+      bankSecs: BANK_SECS.includes(r.bankSecs) ? r.bankSecs : 0,
+      inBank: !!r.inBank,
+      myBankMs: this.bankLeft(forId),
       // The newest chat line's number: a browser that has fewer missed one and asks again.
       chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
@@ -621,6 +700,7 @@ class Table {
     if (this.sendChatLog) reply.chatLog = r.chat;
     const mine = this.out.filter(o => o.to === '*' && o.msg.t === 'chat').map(o => o.msg.line);
     if (mine.length) reply.chat = mine;
+    if (this.emotes?.length) reply.emotes = this.emotes;
     return { record: r, reply, pushes, changed: changed || peopleChanged, pushed: changed };
   }
 }

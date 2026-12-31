@@ -6,6 +6,10 @@ import { SYNCED_KEYS, STARTING_BANK } from '../engine/cloudSave.js';
 import { parseBank, noteAfterBankChange } from './botTableNote.js';
 import { normalizeCollection } from '../engine/cosmetics.js';
 import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
+import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
+import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
+import { addToWeeks, normalizeWeeks, weeksFromGrades } from '../engine/progress.js';
+import { normalizeAchievements, updateAchievements } from '../engine/achievements.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -351,10 +355,35 @@ export function loadSpotGrades() {
 }
 
 export function recordSpotGrade(entry) {
-  const all = [...loadSpotGrades(), { ...entry, ts: Date.now() }].slice(-MAX_SPOT_GRADES);
+  const now = Date.now();
+  const all = [...loadSpotGrades(), { ...entry, ts: now }].slice(-MAX_SPOT_GRADES);
   try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
   recordPracticeSpot();
+  recordProgressWeek(now, !!entry?.correct);
+  checkAchievements(now);
   return all;
+}
+
+// Trainer progress over time (engine/progress.js): spots and right answers per
+// week, kept past the last 200 grades. The first load builds it from the saved
+// grades for players who practised before it was kept.
+export const PROGRESS_KEY = 'poker-trainer-progress';
+
+export function loadProgressWeeks() {
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    if (raw == null) return weeksFromGrades(loadSpotGrades());
+    return normalizeWeeks(JSON.parse(raw));
+  } catch { return {}; }
+}
+
+function recordProgressWeek(ts, correct) {
+  try {
+    const had = localStorage.getItem(PROGRESS_KEY) != null;
+    // Built from the grades (which already hold this spot) the first time.
+    const weeks = had ? addToWeeks(loadProgressWeeks(), ts, correct) : weeksFromGrades(loadSpotGrades());
+    setSaved(PROGRESS_KEY, JSON.stringify(weeks));
+  } catch {}
 }
 
 // Trainer daily goal: spots graded per day (engine/dailyPractice.js), counted
@@ -387,6 +416,7 @@ export function recordPlayerHand(mode, summary, graded = null) {
     setSaved(PLAYER_STATS_KEY, JSON.stringify(next));
     window.dispatchEvent(new CustomEvent('poker-player-stats-changed'));
   } catch {}
+  checkAchievements();
   return next;
 }
 
@@ -407,6 +437,7 @@ export function loadSngResults() {
 export function recordSngResult(r) {
   const list = [...loadSngResults(), { ts: Date.now(), ...r }].slice(-50);
   try { setSaved(SNG_KEY, JSON.stringify(list)); } catch {}
+  checkAchievements();
   return list;
 }
 
@@ -428,4 +459,84 @@ export function saveCloudMeta(meta) {
     if (meta) localStorage.setItem(CLOUD_META_KEY, JSON.stringify(meta));
     else localStorage.removeItem(CLOUD_META_KEY);
   } catch {}
+}
+
+// ── Settings (the Settings sheet; engine/settings.js) ────────────────────────
+// One object; ui/settings.js keeps the live copy and tells the screens.
+export { SETTINGS_KEY };
+
+export function loadSettings(opts) {
+  try { return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY)), opts); } catch { return normalizeSettings(null, opts); }
+}
+
+export function saveSettings(settings, opts) {
+  const clean = normalizeSettings(settings, opts);
+  try { setSaved(SETTINGS_KEY, JSON.stringify(clean)); } catch {}
+  return clean;
+}
+
+// ── Erase this device (Your data → Delete account / Erase this device) ───────
+// Every key the app keeps in this browser: localStorage keys of ours and this
+// tab's resume notes. Cloud save's own sign-in token is Supabase's (sb-*).
+// (The tests' stand-in cloud server, __POKER_FAKE_CLOUD__, plays the server, not this device.)
+const OUR_KEY = k => !k.startsWith('__POKER_FAKE_CLOUD') && (k.startsWith('poker-') || k.startsWith('__POKER') || k === 'playerName' || k === 'playerAvatar');
+export function eraseDeviceData() {
+  for (const store of [() => localStorage, () => sessionStorage]) {
+    try {
+      const s = store();
+      const keys = [];
+      for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && OUR_KEY(k)) keys.push(k); }
+      keys.forEach(k => s.removeItem(k));
+    } catch {}
+  }
+}
+
+// ── Trainer review queue (engine/reviewQueue.js) ─────────────────────────────
+export const REVIEW_QUEUE_KEY = 'poker-trainer-review-queue';
+
+export function loadReviewQueue() {
+  try { return normalizeQueue(JSON.parse(localStorage.getItem(REVIEW_QUEUE_KEY))); } catch { return []; }
+}
+
+// A graded answer for a spot or chart hand (item as recordResult takes it).
+export function recordReviewResult(item, correct, now = Date.now()) {
+  const next = recordResult(loadReviewQueue(), item, correct, now);
+  try {
+    setSaved(REVIEW_QUEUE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('poker-review-queue-changed'));
+  } catch {}
+  return next;
+}
+
+// Badges (engine/achievements.js): worked out from what's saved here, kept once
+// earned. checkAchievements adds any newly met; noteQuizRun saves the best chart
+// quiz streak; markAchievementsSeen clears the New marks once the profile shows them.
+export const ACHIEVEMENTS_KEY = 'poker-trainer-achievements';
+
+export function loadAchievements() {
+  try { return normalizeAchievements(JSON.parse(localStorage.getItem(ACHIEVEMENTS_KEY))); } catch { return normalizeAchievements(null); }
+}
+
+export function checkAchievements(now = Date.now()) {
+  const { saved, newIds } = updateAchievements(loadAchievements(), {
+    practiceDays: loadPracticeDays(), sngResults: loadSngResults(), playerStats: loadPlayerStats(),
+  }, now);
+  if (newIds.length) {
+    try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify(saved)); } catch {}
+    try { window.dispatchEvent(new CustomEvent('poker-achievements-changed', { detail: { newIds } })); } catch {}
+  }
+  return { saved, newIds };
+}
+
+export function noteQuizRun(streak) {
+  const cur = loadAchievements();
+  if (!(streak > cur.quizBest)) return;
+  try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify({ ...cur, quizBest: Math.floor(streak) })); } catch {}
+  checkAchievements();
+}
+
+export function markAchievementsSeen(now = Date.now()) {
+  const cur = loadAchievements();
+  if (!Object.values(cur.earned).some(ts => ts > cur.seen)) return;
+  try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify({ ...cur, seen: now })); } catch {}
 }

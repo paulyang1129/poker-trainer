@@ -13,7 +13,7 @@
 // The bubble sits where the table's other notes do, over the table bar, and
 // lets taps through. Rules and the quick messages: engine/tableChat.js.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { QUICK_MESSAGES, CHAT_MAX_LEN, cleanChatText } from '../../engine/tableChat';
+import { QUICK_MESSAGES, CHAT_MAX_LEN, cleanChatText, EMOTES } from '../../engine/tableChat';
 import { loadPref, savePref } from '../../platform/storage';
 import { useDesktop, useSideLayout } from '../shared/useTableFit';
 import { placeBubble } from '../../ui/chatBubble';
@@ -25,9 +25,9 @@ export const chatPopupsOn = () => loadPref(POPUPS_PREF, 'on') !== 'off';
 const quiet = { color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' };
 
 // How many lines came from other people since you last had the panel open.
-export function unreadCount(lines, seenId, mySeat) {
+export function unreadCount(lines, seenId, mySeat, myName = '') {
   const from = seenId ? lines.findIndex(l => l.id === seenId) + 1 : 0;
-  return lines.slice(from).filter(l => l.note || l.seat !== mySeat).length;
+  return lines.slice(from).filter(l => l.note || !lineIsMine(l, mySeat, myName)).length;
 }
 
 export function ChatButton({ unread, open, onClick, className, style }) {
@@ -48,26 +48,33 @@ export function ChatButton({ unread, open, onClick, className, style }) {
   );
 }
 
-function Line({ line, mySeat }) {
+// A watcher's line (no seat) is yours when you're watching under that name.
+export const lineIsMine = (line, mySeat, myName) => (line.watching
+  ? mySeat < 0 && line.name === String(myName || '').slice(0, 16)
+  : line.seat === mySeat);
+
+function Line({ line, mySeat, myName }) {
   if (line.note) {
     return <p data-testid="friends-chat-note" className="text-[11px] text-center italic" style={{ color: '#9ca3af' }}>{line.text}</p>;
   }
-  const mine = line.seat === mySeat;
+  const mine = lineIsMine(line, mySeat, myName);
   return (
     <div data-testid="friends-chat-line" data-mine={mine ? 'true' : undefined} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
       <p className="rounded-2xl px-3 py-1.5 text-sm max-w-[85%]" style={{
         background: mine ? 'rgba(224,48,48,0.22)' : 'rgba(255,255,255,0.07)',
         border: `1px solid ${line.quick ? 'rgba(240,165,0,0.35)' : 'transparent'}`, color: '#f3f4f6', overflowWrap: 'anywhere',
       }}>
-        <span data-testid="friends-chat-from" className="block text-[10px] font-bold" style={{ color: mine ? '#fca5a5' : 'rgba(240,165,0,0.85)' }}>{mine ? 'You' : line.name}</span>
+        <span data-testid="friends-chat-from" className="block text-[10px] font-bold" style={{ color: mine ? '#fca5a5' : 'rgba(240,165,0,0.85)' }}>{mine ? 'You' : line.name}{line.watching ? <span data-testid="friends-chat-watching" style={{ color: '#9ca3af', fontWeight: 600 }}> · watching</span> : null}</span>
         {line.text}
       </p>
     </div>
   );
 }
 
-// canChat: you're seated. muted: the host muted you.
-export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
+// canChat: you're seated (or watching at a server-run table). muted: the host
+// muted you. myName: your name (a watcher's own lines). Seated, you can also
+// send a reaction (emote) that pops up by your seat.
+export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, send, onClose }) {
   const side = useSideLayout();
   const desk = useDesktop() && !side;
   const [text, setText] = useState('');
@@ -104,7 +111,7 @@ export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
       <div ref={listRef} data-testid="friends-chat-log" className="flex-1 min-h-[72px] overflow-y-auto px-3 space-y-1.5" aria-live="polite">
         {lines.length === 0
           ? <p className="text-xs py-3 text-center" style={{ color: '#6b7280' }}>No messages yet. Say hi to the table.</p>
-          : lines.map(l => <Line key={l.id} line={l} mySeat={mySeat} />)}
+          : lines.map(l => <Line key={l.id} line={l} mySeat={mySeat} myName={myName} />)}
       </div>
 
       <div className="px-3 pt-2 pb-3 space-y-2 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
@@ -114,6 +121,7 @@ export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
           <p data-testid="friends-chat-muted" className="text-xs" style={{ color: '#fca5a5' }}>The host muted you, so you can read the chat but not send messages.</p>
         ) : (
           <>
+            {mySeat < 0 && <p data-testid="friends-chat-as-watcher" className="text-[11px]" style={{ color: '#9ca3af' }}>You’re watching: your messages say so.</p>}
             <div data-testid="friends-chat-quick" className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
               {QUICK_MESSAGES.map(q => (
                 <button key={q.id} data-testid={`friends-chat-quick-${q.id}`} onClick={() => send({ t: 'chat', quick: q.id })}
@@ -122,6 +130,18 @@ export function ChatPanel({ lines, mySeat, canChat, muted, send, onClose }) {
                   {q.text}
                 </button>
               ))}
+              {/* Reactions share the quick messages' row, so the panel is no taller. */}
+              {mySeat >= 0 && (
+                <span data-testid="friends-emotes" role="group" aria-label="React at the table" className="shrink-0 flex items-center gap-1.5 pl-1.5 border-l" style={{ borderColor: 'rgba(255,255,255,0.14)' }}>
+                  {EMOTES.map(e => (
+                    <button key={e.id} type="button" data-testid={`friends-emote-${e.id}`} onClick={() => send({ t: 'emote', e: e.id })}
+                      className="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold border whitespace-nowrap"
+                      style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.05)' }}>
+                      {e.text}
+                    </button>
+                  ))}
+                </span>
+              )}
             </div>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); sendText(); }}>
               <input data-testid="friends-chat-input" aria-label="Message to the table" value={text} maxLength={CHAT_MAX_LEN}

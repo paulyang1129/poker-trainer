@@ -755,3 +755,52 @@ test('PA-11 · no ghost strip and buttons restored after auto-execution (8 itera
   const p = results.every(r => r.preGone && r.stripGone && r.phaseOk);
   console.log(`\nPA-11 · ${p ? 'PASS ✓' : 'FAIL ✗'}  (${results.length} iterations completed)`);
 });
+
+// ── Scenario 12: Call any calls the bet, whatever it is ──────────────────────
+
+test('PA-12 · pre-select Call any: the bots bet and the call goes in without asking (6 iterations)', async ({ page }) => {
+  test.setTimeout(240_000);
+  // ALWAYS_BET → a bot bets after the queue; a plain Check / Call would be called
+  // off (PA-03), Call any calls it.
+  await page.addInitScript(() => {
+    window.__POKER_TEST_OVERRIDES__ = { botAlwaysBet: true, botStyle: 'gto', botActionDelay: 400 };
+  });
+  await page.goto('/');
+  await goToBots(page);
+  await startGame(page, { botCount: 2 });
+
+  for (let i = 0; i < 6; i++) {
+    await reachPostflopBotWindow(page);
+    const phaseAtQueue = (await gs(page)).phase;
+    await queuePreAction(page, 'Call any');
+    expect(await getPreAction(page), `iter ${i + 1}: must register`).toBe('callAny');
+
+    await waitFor(page, () => !window.__POKER_STATE__?.botActing, 15_000);
+    await page.waitForTimeout(300);
+    const st = await gs(page);
+    // The call went in: the street moved on (or the hand ended), or your chips
+    // are in this street (a bot behind you raised again).
+    const called = st.result !== null || st.phase !== phaseAtQueue || st.playerStreetBet > 0;
+    console.log(`  iter ${i + 1}: ${phaseAtQueue} → ${st.phase}, your bet ${st.playerStreetBet}, result=${st.result ? 'yes' : 'no'}`);
+    expect(called, `iter ${i + 1}: the call was made`).toBe(true);
+    expect(await getPreAction(page), `iter ${i + 1}: cleared`).toBe(null);
+
+    // End the hand: fold whenever it's your turn until the next hand is dealt.
+    // (Go by the hand number: the result can come and go between two looks.)
+    const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
+    const handNum = st.handNum;
+    const end = Date.now() + 40_000;
+    while (Date.now() < end) {
+      const s = await gs(page);
+      if (s?.handNum !== handNum || s?.result !== null) break;
+      if (!s.botActing && await fold.isEnabled().catch(() => false)) await fold.click({ timeout: 1_000 }).catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    if (i < 5) {
+      await page.waitForFunction((n) => {
+        const s = window.__POKER_STATE__;
+        return s && s.handNum !== n && s.result === null && !['setup','gameover','busted','result'].includes(s.phase);
+      }, handNum, { timeout: 30_000 });
+    }
+  }
+});

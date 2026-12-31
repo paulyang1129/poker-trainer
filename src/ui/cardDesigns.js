@@ -138,3 +138,22 @@ export const CARD_DESIGNS = {
     face: { bg: 'linear-gradient(150deg, #f5fbff 0%, #e3f1fb 100%)', red: '#c81e1e', black: '#0b2545', font: CONDENSED, frame: 'rgba(12,74,110,0.3)' },
   },
 };
+
+// Four-color suits (Settings): spades black, hearts red, diamonds blue, clubs
+// green on any design. Light faces get dark inks, dark faces light ones, each
+// at least 4.5:1 against the face (tests/unit/settings.test.mjs).
+export const FOUR_COLOR_ON_LIGHT = { s: '#111111', h: '#b91c1c', d: '#1d4ed8', c: '#166534' };
+export const FOUR_COLOR_ON_DARK = { s: '#f8fafc', h: '#ff8a9a', d: '#93c5fd', c: '#86efac' };
+
+const lightness = (hex) => {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return 0;
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// design: an entry of CARD_DESIGNS, or null for the standard deck.
+export function fourColorInk(design) {
+  const face = design?.face;
+  const sample = face?.ink?.s || face?.black || '#0f0f0f';
+  return lightness(sample) > 0.5 ? FOUR_COLOR_ON_DARK : FOUR_COLOR_ON_LIGHT;
+}

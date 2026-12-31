@@ -29,8 +29,16 @@ export const SYNCED_KEYS = [
   'poker-trainer-buyInBB',
   'poker-trainer-situation-group',
   'poker-trainer-situation-stack',
+  'poker-trainer-situation-kind',      // Trainer filters: what you face, table size, seat
+  'poker-trainer-situation-players',
+  'poker-trainer-situation-position',
+  'poker-trainer-evaluator-mode',      // Review: the tool last open
+  'poker-trainer-achievements',        // Profile: badges earned (engine/achievements.js)
   'poker-trainer-sngSpeed',
   'poker-trainer-reviewed-hands',      // Review: hands you typed in and reviewed
+  'poker-trainer-settings',            // Settings sheet: four-color suits, amounts in BB, speed, coach, sound
+  'poker-trainer-progress',            // Trainer progress: spots and right answers per week (engine/progress.js)
+  'poker-trainer-review-queue',        // Trainer review queue: mistakes due again (engine/reviewQueue.js)
 ];
 
 // The free chip bank a brand-new player starts with (storage.loadBotChips).

@@ -800,6 +800,69 @@ if (!process.env.LAYOUT_MODES || MODES.includes('shop')) {
   }
 }
 
+// New screens from the feature build: the welcome, Help, Settings, Your data,
+// Review → Charts and the invite arrival screen. Each sheet must fit the
+// screen with its Done button showing, and no page may scroll sideways.
+async function newScreens(vp) {
+  const label = `${vp.name}-screens`;
+  const ctx = await newContext(vp);
+  const page = await ctx.newPage();
+  watchErrors(page, label);
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  const fits = async (testId, name) => {
+    const el = page.getByTestId(testId);
+    await el.waitFor({ state: 'visible', timeout: 10_000 });
+    const box = await el.boundingBox();
+    if (!box || box.y < -1 || box.y + box.height > vp.height + 1 || box.x < -1 || box.x + box.width > vp.width + 1) problems.push(`${label}: ${name} doesn't fit the screen`);
+    const done = await page.getByTestId(`${testId}-close`).boundingBox().catch(() => null);
+    if (done && (done.y < 0 || done.y + done.height > vp.height)) problems.push(`${label}: ${name}'s Done button is off the screen`);
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (${name})`);
+    await shot(page, `${label}-${name}.png`);
+  };
+  try {
+    await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { welcome: true }; });
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    await fits('welcome-sheet', 'welcome');
+    await page.getByTestId('welcome-rules').click();
+    await page.getByTestId('open-help').click();
+    await fits('help-sheet', 'help');
+    await page.getByTestId('help-section-rankings').click();
+    await fits('help-sheet', 'help-rankings');
+    await page.getByTestId('help-sheet-close').click();
+    await page.getByRole('button', { name: 'Profile' }).click();
+    await page.getByTestId('profile-open-settings').click();
+    await fits('settings-sheet', 'settings');
+    await page.getByTestId('settings-sheet-close').click();
+    await page.getByRole('button', { name: 'Profile' }).click();
+    await page.getByTestId('profile-open-data').click();
+    await fits('your-data', 'your-data');
+    await page.getByTestId('your-data-close').click();
+    await openTab(page, 'Review');
+    await page.getByTestId('evaluator-mode-charts').click();
+    await page.getByTestId('chart-grid').waitFor();
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (charts)`);
+    await shot(page, `${label}-charts.png`);
+    await page.goto(`${BASE}/?net=local&table=QWXYZ`, { waitUntil: 'networkidle' });
+    await page.getByTestId('friends-invite-card').waitFor();
+    const join = await page.getByTestId('friends-join-btn').boundingBox();
+    if (!join || join.y + join.height > vp.height) problems.push(`${label}: the invite's Join button is below the fold`);
+    if (await wide()) problems.push(`${label}: the page scrolls sideways (invite)`);
+    await shot(page, `${label}-invite.png`);
+    await page.goto(`${BASE}/privacy`, { waitUntil: 'networkidle' });
+    await shot(page, `${label}-privacy.png`);
+    await page.goto(`${BASE}/nope`, { waitUntil: 'networkidle' });
+    await shot(page, `${label}-404.png`);
+  } catch (e) {
+    problems.push(`${label}: could not capture (${e.message.split('\n')[0]})`);
+  }
+  await ctx.close();
+}
+if (!process.env.LAYOUT_MODES || MODES.includes('screens')) {
+  for (const vp of [{ name: 'phone380', width: 380, height: 740, phone: true }, { name: 'phone-se-bars', width: 375, height: 553, phone: true }, VIEWPORTS.find(v => v.name === 'phone-land'), VIEWPORTS.find(v => v.name === 'desktop')]) {
+    if (!ONLY || ONLY.test(vp.name)) await newScreens(vp);
+  }
+}
+
 await browser.close();
 if (problems.length) {
   console.log(`\n${problems.length} layout problem(s):\n  ` + problems.join('\n  '));

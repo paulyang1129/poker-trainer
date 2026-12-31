@@ -495,6 +495,17 @@ export function changeSettings(state, { bigBlind, startingStack } = {}) {
   return next;
 }
 
+// Run it twice (the host's choice): from the next hand dealt, an all-in before
+// the river deals the rest of the board twice and each run wins half the pot.
+export function setRunTwice(state, on) {
+  const want = !!on;
+  if (!!state.settings.runTwice === want) return state;
+  const next = clone(state);
+  next.settings = { ...next.settings, runTwice: want };
+  if (next.nextSettings) next.nextSettings = { ...next.nextSettings, runTwice: want };
+  return next;
+}
+
 // Dealt into the next hand: seated, has chips, connected, not sitting out and
 // not on the way out. A busted bot counts: it takes a fresh stack when the hand
 // is dealt.
@@ -547,6 +558,9 @@ export function startHand(state, rng = Math.random) {
   });
   for (let r = 0; r < 2; r++) order.forEach(i => players[i].hole.push(deck.pop()));
   const board = [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()];
+  // Cards for a second run, dealt now too (the deck isn't kept), seen only if
+  // an all-in before the river is run twice.
+  const board2 = next.settings.runTwice ? [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()] : null;
 
   next.dealer = dealer;
   next.handNum += 1;
@@ -555,6 +569,7 @@ export function startHand(state, rng = Math.random) {
     pot: 0, tableBet: 0, minRaise: next.settings.bigBlind, toAct: -1, players, result: null,
     log: [],
   };
+  if (board2) next.hand.board2 = board2;
 
   const post = (seat, amt, label) => {
     const pay = Math.min(amt, next.seats[seat].chips);
@@ -747,9 +762,12 @@ function endStreet(state) {
   const canBet = live.filter(s => state.seats[s].chips > 0);
 
   if (h.street === 'river') return showdown(state);
+  const commonCards = SHOWN_AT[h.street];
   h.street = STREET_ORDER[STREET_ORDER.indexOf(h.street) + 1];
   h.shown = SHOWN_AT[h.street];
   if (canBet.length < 2) {
+    // Run it twice: the cards still to come are dealt on two boards.
+    if (h.board2 && live.length >= 2) { h.twice = true; h.twiceFrom = commonCards; }
     // Everyone (but at most one) is all-in: nobody acts any more, and the rest
     // of the board comes out one street at a time (dealRunout), like a dealer
     // would, instead of all at once. "All-in" stays on the seats meanwhile.
@@ -820,9 +838,17 @@ function awardUncontested(state, winner) {
   return applyPendingChips(state);
 }
 
+// The second run's board: the cards everyone saw before the all-in, then the
+// second run's own cards.
+export function secondBoard(h) {
+  if (!h?.twice || !Array.isArray(h.board2)) return null;
+  return [...h.board.slice(0, h.twiceFrom), ...h.board2.slice(h.twiceFrom)];
+}
+
 function showdown(state) {
   const h = state.hand;
   collectAll(h);
+  if (h.twice) return showdownTwice(state);
   const board = h.board;
   const participants = Object.keys(h.players).map(Number).map(seat => ({
     id: seat, investment: h.players[seat].invested, folded: h.players[seat].folded, holeCards: h.players[seat].hole,
@@ -866,6 +892,73 @@ function showdown(state) {
   });
   h.toAct = -1;
   h.result = { winners, returned, shown, showdown: true };
+  return applyPendingChips(state);
+}
+
+// A showdown run twice: each pot is split in two (the odd chip goes to the
+// first run), and each half goes to the best hand on its own board.
+function showdownTwice(state) {
+  const h = state.hand;
+  const boards = [h.board, secondBoard(h)];
+  const participants = Object.keys(h.players).map(Number).map(seat => ({
+    id: seat, investment: h.players[seat].invested, folded: h.players[seat].folded, holeCards: h.players[seat].hole,
+  }));
+  const pots = buildSidePots(participants);
+  const n = state.seats.length;
+  const runWon = [{}, {}];
+  const won = {};
+  pots.forEach(pot => {
+    if (pot.eligible.length === 1) {
+      const only = pot.eligible[0].id;
+      won[only] = (won[only] || 0) + pot.amount;
+      runWon[0][only] = (runWon[0][only] || 0) + pot.amount;
+      return;
+    }
+    const halves = [Math.ceil(pot.amount / 2), Math.floor(pot.amount / 2)];
+    boards.forEach((board, r) => {
+      const winners = findPotWinners(pot.eligible, board);
+      splitPot(halves[r], winners, w => (w.id - h.dealer - 1 + n) % n).forEach((amt, k) => {
+        won[winners[k].id] = (won[winners[k].id] || 0) + amt;
+        runWon[r][winners[k].id] = (runWon[r][winners[k].id] || 0) + amt;
+      });
+    });
+  });
+  // The top live player's chips nobody else matched come back (as in showdown).
+  const back = {};
+  const top = participants.filter(p => !p.folded).reduce((a, b) => (b.investment > a.investment ? b : a));
+  const unmatched = Math.min(won[top.id] || 0,
+    top.investment - Math.max(0, ...participants.filter(p => p.id !== top.id).map(p => p.investment)));
+  if (unmatched > 0) {
+    won[top.id] -= unmatched;
+    back[top.id] = unmatched;
+    // Taken off the first run's share (where an uncontested side pot was counted).
+    let left = unmatched;
+    for (const r of [0, 1]) {
+      const take = Math.min(left, runWon[r][top.id] || 0);
+      runWon[r][top.id] = (runWon[r][top.id] || 0) - take;
+      if (!runWon[r][top.id]) delete runWon[r][top.id];
+      left -= take;
+    }
+    if (!won[top.id]) delete won[top.id];
+  }
+  const shown = {};
+  Object.keys(h.players).map(Number).forEach(seat => {
+    if (!h.players[seat].folded) shown[seat] = h.players[seat].hole;
+  });
+  Object.entries(back).forEach(([seat, amount]) => { state.seats[seat].chips += amount; });
+  const returned = Object.entries(back).map(([seat, amount]) => ({ seat: Number(seat), amount }));
+  const nameOn = (seat, board) => evaluateBestHand([...h.players[seat].hole, ...board])?.name ?? null;
+  const runs = boards.map((board, r) => ({
+    board,
+    winners: Object.entries(runWon[r]).map(([seat, amount]) => ({ seat: Number(seat), amount, handName: nameOn(Number(seat), board) })),
+  }));
+  const winners = Object.entries(won).map(([seat, amount]) => {
+    state.seats[seat].chips += amount;
+    const firstRun = runs.find(run => run.winners.some(w => w.seat === Number(seat)));
+    return { seat: Number(seat), amount, handName: firstRun ? nameOn(Number(seat), firstRun.board) : null };
+  });
+  h.toAct = -1;
+  h.result = { winners, returned, shown, showdown: true, runs };
   return applyPendingChips(state);
 }
 
@@ -1013,6 +1106,8 @@ export function viewFor(state, playerId) {
     num: h.num, dealer: h.dealer, sb: h.sb, bb: h.bb, street: h.street,
     board: h.board.slice(0, h.shown), pot: h.pot, tableBet: h.tableBet, minRaise: h.minRaise,
     toAct: h.toAct, runout: !!h.runout, players, result: h.result,
+    // Run twice: the second board, turned up street by street with the first.
+    board2: h.twice ? secondBoard(h).slice(0, h.shown) : null,
     // players[mySeat] is this viewer's own record only when this is true.
     dealtIn,
     // Everyone's actions this hand (no cards): the same list every player watched play out.

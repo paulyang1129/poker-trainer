@@ -11,10 +11,12 @@ import { fmtWait } from '../../engine/chipShop';
 import { buyBackRange, MIN_BUY_IN_BB } from '../../engine/botLevels.js';
 import { fmt } from '../../engine/constants';
 import { BUY_IN_PICKS } from './buyIn';
+import useDialogFocus from '../shared/useDialogFocus';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 15);
 
 export default function BuyBackDialog({ reserve, bigBlind, tableMax, want, onBuy, onLeave, freeChips, onClaimFreeChips }) {
+  const dialogRef = useDialogFocus();
   const range = buyBackRange(reserve, bigBlind, tableMax, want);
   // While the free package is waiting, tick so its countdown stays current.
   const [now, setNow] = useState(() => Date.now());
@@ -37,7 +39,7 @@ export default function BuyBackDialog({ reserve, bigBlind, tableMax, want, onBuy
         : `${Math.floor(n / bigBlind)} big blinds · ${fmt(Math.max(0, reserve - n))} stays in your bank.`;
 
   return (
-    <div data-testid="buyback-dialog" role="dialog" aria-modal="true" aria-label="Buy back in"
+    <div ref={dialogRef} data-testid="buyback-dialog" role="dialog" aria-modal="true" aria-label="Buy back in"
       className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ background: 'rgba(0,0,0,0.6)' }}>
       <div className="w-full max-w-xs rounded-2xl border p-5 space-y-4"
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)' }}>

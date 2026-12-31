@@ -443,6 +443,48 @@ export async function signOutCloud() {
   onSignedOut();
 }
 
+// Is someone signed in to cloud save on this device?
+export function cloudSignedIn() { return !!user; }
+
+// Delete account (Profile → Your data): the sign-in itself first, through the
+// delete-account Edge Function (it needs the service role), then the save row
+// (own row only, cloud_saves_delete_own), then sign out. The caller then
+// erases this device's data. Returns { deletedSignIn, deletedSave }: when the
+// function isn't deployed yet the save is still deleted and deletedSignIn is
+// false, so the screen can say the email sign-in itself is still there.
+export async function deleteCloudAccount() {
+  const c = await getClient();
+  if (!c || !user) return { deletedSignIn: false, deletedSave: false };
+  clearTimeout(pushTimer);
+  let deletedSignIn = false;
+  try {
+    const { error } = await c.functions.invoke('delete-account', { method: 'POST' });
+    deletedSignIn = !error;
+  } catch { deletedSignIn = false; }
+  let deletedSave = deletedSignIn;
+  if (!deletedSave) {
+    const { error } = await c.from(TABLE).delete().eq('user_id', user.id);
+    if (error) throw error;
+    deletedSave = true;
+  }
+  saveCloudMeta(null);
+  try { await c.auth.signOut(); } catch {}
+  onSignedOut();
+  return { deletedSignIn, deletedSave };
+}
+
+// Help → Send feedback: one row in the feedback table (insert only, nobody can
+// read it from the app). Returns true when it was sent.
+export async function sendFeedback({ text, kind = 'idea', contact = '', page = '' }) {
+  const c = await getClient();
+  if (!c) return false;
+  const row = { message: String(text).slice(0, 2000), kind, contact: String(contact).slice(0, 200), page: String(page).slice(0, 100), user_agent: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 300) };
+  try {
+    const { error } = await c.from('feedback').insert(row);
+    return !error;
+  } catch { return false; }
+}
+
 // Unit tests start each case fresh.
 export function resetCloudForTests() {
   clearTimeout(pushTimer);

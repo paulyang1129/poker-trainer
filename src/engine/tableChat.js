@@ -40,6 +40,22 @@ const QUICK_BY_ID = new Map(QUICK_MESSAGES.map(q => [q.id, q]));
 
 export const quickMessage = (id) => QUICK_BY_ID.get(String(id)) || null;
 
+// Emotes: a quick reaction that pops up by your seat for a moment and isn't
+// kept in the chat. Words, not pictures, so every screen shows them the same.
+export const EMOTES = [
+  { id: 'nice', text: 'Nice!' },
+  { id: 'wow', text: 'Wow' },
+  { id: 'ha', text: 'Ha!' },
+  { id: 'ouch', text: 'Ouch' },
+  { id: 'gg', text: 'GG' },
+  { id: 'hmm', text: 'Hmm…' },
+];
+const EMOTE_BY_ID = new Map(EMOTES.map(e => [e.id, e]));
+export const emoteById = (id) => EMOTE_BY_ID.get(String(id)) || null;
+export const EMOTE_MS = 2_500;     // how long an emote shows
+export const EMOTE_BURST = 4;      // emotes in EMOTE_WINDOW_MS before the rest are dropped
+export const EMOTE_WINDOW_MS = 10_000;
+
 /**
  * A typed message made safe to show: control characters and line breaks become
  * spaces, runs of spaces shrink to one, and it's cut to CHAT_MAX_LEN characters
@@ -70,18 +86,22 @@ export function chatAllowed(times = [], now) {
  * Returns { seat, name, text, quick? } (quick: the quick message's id).
  */
 export class ChatError extends Error {}
+// from.watching: someone at the table without a seat (the server-run tables
+// let watchers chat; their lines carry seat -1 and watching).
 export function chatEntry(m, from) {
-  if (!from || !(from.seat >= 0)) throw new ChatError(SEAT_TO_CHAT_MSG);
+  const watching = !!from?.watching && !(from.seat >= 0);
+  if (!from || (!(from.seat >= 0) && !watching)) throw new ChatError(SEAT_TO_CHAT_MSG);
   if (from.muted) throw new ChatError(MUTED_MSG);
   const name = String(from.name || 'Player').slice(0, 16);
+  const who = watching ? { seat: -1, name, watching: true } : { seat: from.seat, name };
   if (m && m.quick != null) {
     const q = quickMessage(m.quick);
     if (!q) throw new ChatError('That message isn’t one of the quick ones.');
-    return { seat: from.seat, name, text: q.text, quick: q.id };
+    return { ...who, text: q.text, quick: q.id };
   }
   const text = cleanChatText(m?.text);
   if (!text) throw new ChatError('Type a message first.');
-  return { seat: from.seat, name, text };
+  return { ...who, text };
 }
 
 /** The log with one more line, keeping the newest CHAT_LOG_MAX. */
@@ -103,8 +123,9 @@ export function cleanChatLine(raw) {
   const line = { id, text, at: Number.isFinite(raw.at) ? raw.at : 0 };
   if (raw.note) return { ...line, note: true };
   const seat = Number(raw.seat);
-  if (!Number.isInteger(seat) || seat < 0 || seat > 8) return null;
-  return { ...line, seat, name: String(raw.name || 'Player').slice(0, 16), ...(raw.quick != null ? { quick: String(raw.quick) } : {}) };
+  const watching = raw.watching === true && seat === -1;
+  if (!watching && (!Number.isInteger(seat) || seat < 0 || seat > 8)) return null;
+  return { ...line, seat, name: String(raw.name || 'Player').slice(0, 16), ...(watching ? { watching: true } : {}), ...(raw.quick != null ? { quick: String(raw.quick) } : {}) };
 }
 
 /**

@@ -791,3 +791,15 @@ summary::-webkit-details-marker { display: none; }
 }
 .quick-spots-row::-webkit-scrollbar { height: 6px; }
 .quick-spots-row::-webkit-scrollbar-thumb { background: var(--lobby-line); border-radius: 3px; }
+
+/* ── Settings: animation speed (ui/settings.js marks <html>) ─────────────────
+   Off works like the system's reduce-motion setting: nothing animates. Fast
+   only shortens the tables' pauses (BotPractice), so it has no CSS here. */
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after {
+  animation-duration: 0.001ms !important; animation-delay: 0ms !important;
+  transition-duration: 0.001ms !important; transition-delay: 0ms !important;
+}
+
+/* ── Keyboard focus: a visible ring on anything focused from the keyboard ─── */
+:focus-visible { outline: 2px solid var(--lobby-gold); outline-offset: 2px; }
+.lobby-btn:focus-visible, .lobby-btn-outline:focus-visible { outline: 2px solid var(--lobby-gold); outline-offset: 3px; }

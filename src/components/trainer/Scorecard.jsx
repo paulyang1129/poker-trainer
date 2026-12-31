@@ -8,6 +8,9 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
 import { getRating } from '../../engine/decisionAnalyzer';
 import RangeGrid from './RangeGrid';
+import { handLetterGrade } from '../../engine/trainerGrade';
+import CopyHandButton from '../shared/CopyHandButton';
+import { trainerHandText } from '../../engine/handText';
 
 const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise' };
 // Putting chips into an unopened postflop pot is a bet, not a raise.
@@ -21,16 +24,6 @@ const OUTCOME = {
   'opp-folded':  { emoji: '🃏', text: 'Opponent Folds!', bg: 'bg-emerald-950/60', border: 'border-emerald-700/50', color: 'text-emerald-300' },
   'player-folded':{ emoji: '🃏', text: 'You Folded',      bg: 'bg-gray-900/60',    border: 'border-gray-700/50',    color: 'text-gray-300' },
 };
-
-function letterGrade(correct, total, totalEVDelta) {
-  if (total === 0) return { letter: '—', color: 'text-gray-500', bg: 'bg-gray-800/40', desc: 'No decisions made' };
-  const pct = correct / total;
-  const ev  = totalEVDelta;
-  if (pct >= 0.75 && ev >= -1.0) return { letter: 'A', color: 'text-emerald-400', bg: 'bg-emerald-950/60', desc: 'Near-perfect play' };
-  if (pct >= 0.75 || (pct >= 0.5 && ev >= -2.0)) return { letter: 'B', color: 'text-blue-400', bg: 'bg-blue-950/60', desc: 'Good play with a few small leaks' };
-  if (pct >= 0.5 || ev >= -3.5) return { letter: 'C', color: 'text-yellow-400', bg: 'bg-yellow-950/60', desc: 'Some misses to look over below' };
-  return { letter: 'D', color: 'text-red-400', bg: 'bg-red-950/60', desc: 'Several big mistakes. Read the note on each one' };
-}
 
 function fmtEV(evDelta) {
   if (evDelta === 0) return '±0.0bb';
@@ -61,7 +54,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
   const correct     = decisions.filter(d => d.isCorrect).length;
   const total       = decisions.length;
   const totalEV     = decisions.reduce((s, d) => s + (d.evDelta ?? 0), 0);
-  const { letter, color: gradeColor, bg: gradeBg, desc: gradeDesc } = letterGrade(correct, total, totalEV);
+  const { letter, color: gradeColor, bg: gradeBg, desc: gradeDesc, capped: gradeCapped } = handLetterGrade(decisions);
   const pct         = total > 0 ? Math.round((correct / total) * 100) : 0;
   const oc          = handOutcome ? { ...OUTCOME[handOutcome], ...(others ? MULTI_OUTCOME[handOutcome] : null) } : null;
   const key         = spot && decisions[0]?.keySpot ? decisions[0] : null;
@@ -108,6 +101,9 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             <p data-testid="spot-leak" className="text-[11px] text-amber-200/90">
               Working on: {spot.leak.title} · {spot.leak.right} of {spot.leak.played} right so far
             </p>
+          )}
+          {spot.retry && (
+            <p data-testid="spot-retry" className="text-[11px] text-gray-400">This was a Try again hand: practice only. Your first try is the one that counted.</p>
           )}
           <p data-testid="spot-result" className="text-[11px] text-gray-500">
             Hand result <span className="text-gray-300 font-semibold">{spot.result}</span>. The grade is about your decisions, not the cards.
@@ -205,7 +201,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
           <div className="flex items-center justify-center gap-4">
             <div>
               <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">Overall Grade</p>
-              <p className={`text-5xl font-black ${gradeColor}`}>{letter}</p>
+              <p data-testid="overall-grade" className={`text-5xl font-black ${gradeColor}`}>{letter}</p>
             </div>
             <div className="border-l border-white/10 pl-4 text-left">
               <p className="text-[10px] uppercase tracking-widest text-gray-500 mb-0.5">EV vs Optimal</p>
@@ -215,7 +211,7 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
               <p className="text-[10px] text-gray-500 mt-0.5">{correct}/{total} correct decisions</p>
             </div>
           </div>
-          <p className="text-xs text-gray-400">{gradeDesc}</p>
+          <p data-testid={gradeCapped ? 'grade-capped' : undefined} className="text-xs text-gray-400">{gradeDesc}</p>
         </div>
       )}
 
@@ -305,6 +301,14 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             );
           })}
         </div>
+      )}
+
+      {decisions.length > 0 && (
+        <CopyHandButton testId="scorecard-copy"
+          getText={() => trainerHandText({
+            spot, holeCards, board: fullBoard, decisions,
+            result: oc ? `${oc.text}${chipDelta ? ` (${chipDelta > 0 ? '+' : ''}${fmt(chipDelta)})` : ''}` : '',
+          })} />
       )}
 
       {/* Deal again — sticky at the bottom so it's one tap from anywhere in the review */}

@@ -36,11 +36,14 @@ import {
   initHandRecord, recordAction, finalizeHandRecord,
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { adviseMove } from '../../engine/handAdvice.js';
+import { handToSpot } from '../../engine/handToSpot';
 import { callCost, winnablePot } from '../../engine/callCost.js';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns, canAnswerRaise, openingCallOnly, refundBotUncalled } from '../../engine/bettingRound';
 import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { useDesktop, useDeskScale, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import SceneScale from '../shared/SceneScale';
+import { setTableBB } from '../../ui/tableMoney';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
@@ -233,6 +236,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
   const bigBlind   = sngBlinds ? sngBlinds.bb : level.bb;
   const smallBlind = sngBlinds ? sngBlinds.sb : level.sb;
   const bigBlindNow = bigBlind, smallBlindNow = smallBlind; // for dealHand, whose own blinds shadow these
+  // Settings → Amounts in big blinds counts this table's big blind.
+  useEffect(() => { setTableBB('bots', bigBlind); }, [bigBlind]);
   const TABLE_MIN  = tableMin(bigBlind);
   const TABLE_MAX  = tableMax(bigBlind);   // 500 BB (no cap in automated test browsers)
   const levelRef   = useRef(level);
@@ -660,6 +665,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       // Cancel if: was check but someone bet, or was call but amount increased.
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
       if (valid) handleAction('call');
+    } else if (pendingAction === 'callAny') {
+      handleAction('call'); // checks when nothing is bet, else calls whatever it is
     } else if (pendingAction === 'raise') {
       // Open the raise menu to confirm or adjust — unless raising isn't allowed now
       // (raise cap, a short all-in, or a stack that only covers the call).
@@ -824,6 +831,10 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
   const dealHand = (botsForHand, currentPlayerChips, blinds = null) => {
     const smallBlind = blinds?.sb ?? smallBlindNow;
     const bigBlind   = blinds?.bb ?? bigBlindNow;
+    // A Sit & Go's late levels add an ante (engine/sitAndGo.js anteFor): every
+    // seat puts it straight into the pot before the blinds; a stack too short
+    // for it goes all in on it.
+    const ante       = Math.max(0, Math.floor(blinds?.ante ?? 0));
     const deck = createDeck();
     let idx    = 0;
     const pCards = [deck[idx++], deck[idx++]];
@@ -854,7 +865,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     // Seat 0 = player, seats 1..N = bots[i-1].
     // Cap blinds at the actual chip count to handle short-stack all-ins.
     const rawPlayerBlind = sbSeatIdx === 0 ? smallBlind : bbSeatIdx === 0 ? bigBlind : 0;
-    const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
+    const playerAnte     = Math.min(ante, currentPlayerChips);
+    const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips - playerAnte);
 
     // Allow tests to override a specific bot's chip count, e.g. { 0: 500 } to short-stack bot 0.
     const _testChips = testOverrides().botChips ?? {};
@@ -862,7 +874,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       const seatIdx  = i + 1;
       const chips    = _testChips[i] != null ? _testChips[i] : bot.chips;
       const rawBlind = seatIdx === sbSeatIdx ? smallBlind : seatIdx === bbSeatIdx ? bigBlind : 0;
-      const blind    = Math.min(rawBlind, chips); // cap to actual chips
+      const anteIn   = Math.min(ante, chips);
+      const blind    = Math.min(rawBlind, chips - anteIn); // cap to actual chips
       return {
         ...bot,
         handStartChips: chips,
@@ -870,7 +883,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
         holeCards: [deck[idx++], deck[idx++]],
         folded: false, streetBet: blind,
         ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
-        chips: chips - blind,
+        chips: chips - anteIn - blind,
+        anteIn,
       };
     });
     const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
@@ -890,8 +904,9 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       for (let ci = 0; ci < 5 && ci < _testCommunity.length; ci++) community[ci] = _testCommunity[ci];
     }
 
-    const newPlayerChips = currentPlayerChips - playerBlind;
-    const startPot       = playerBlind + freshBots.reduce((s, b) => s + b.streetBet, 0);
+    const newPlayerChips = currentPlayerChips - playerAnte - playerBlind;
+    const antePot        = playerAnte + freshBots.reduce((s, b) => s + (b.anteIn || 0), 0);
+    const startPot       = antePot + playerBlind + freshBots.reduce((s, b) => s + b.streetBet, 0);
 
     handStartChipsRef.current = currentPlayerChips;
 
@@ -914,6 +929,10 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       // A Sit & Go hand is played for tournament chips (the profile's biggest
       // win and chip totals leave it out: engine/playerStats.js).
       handRecordRef.current.mode = sngRef.current ? 'sng' : 'cash';
+      if (playerAnte > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'ante', amount: playerAnte, street: 'preflop' });
+      freshBots.forEach(b => {
+        if ((b.anteIn || 0) > 0) recordAction(handRecordRef.current, { actor: String(b.id), action: 'ante', amount: b.anteIn, street: 'preflop' });
+      });
       if (playerBlind > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'blind', amount: playerBlind, street: 'preflop' });
       freshBots.forEach(b => {
         if ((b.streetBet || 0) > 0) recordAction(handRecordRef.current, { actor: String(b.id), action: 'blind', amount: b.streetBet, street: 'preflop' });
@@ -942,7 +961,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     setPlayerHoleCards(pCards);
     setFullBoard(community);
     setPot(startPot);
-    setStreetPot(0);
+    setStreetPot(antePot); // the antes are in the middle from the deal
     // The blinds are the bet to match while the first bots act, so the queued
     // action reads "Call 1,000" (it read "Check" while tableBet was 0).
     setTableBet(Math.max(playerBlind, ...freshBots.map(b => b.streetBet || 0)));
@@ -982,7 +1001,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     }, {
       over: {
         phase: 'preflop', bots: finalBots, playerChips: newPlayerChips, playerHoleCards: pCards, fullBoard: community,
-        pot: startPot + potAdded, streetPot: 0, tableBet: tBet, playerStreetBet: playerBlind,
+        pot: startPot + potAdded, streetPot: antePot, tableBet: tBet, playerStreetBet: playerBlind,
         playerActedThisStreet: false, raiseLocked: preflopRaiseLocked, lastActions: {},
       },
       then: activePre.length === 0
@@ -1267,7 +1286,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     if (!next.finish) {
       const was = blindsAt(before.handsPlayed, before.speedId);
       const now = blindsAt(next.handsPlayed, next.speedId);
-      if (now.level > was.level) notes.push(`Blinds up to ${now.sb.toLocaleString()}/${now.bb.toLocaleString()}`);
+      if (now.level > was.level) notes.push(`Blinds up to ${now.sb.toLocaleString()}/${now.bb.toLocaleString()}${now.ante ? `, ante ${now.ante.toLocaleString()}` : ''}`);
     }
     setSngNote(notes.length ? notes.join(' · ') : null);
     if (next.finish) payOutSng(next);
@@ -1291,7 +1310,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     const bank = loadBotChips().player;
     const entry = sngEntry(level.id);
     if (bank < entry) { setPlayerChips(bank); return false; }
-    const t = createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 });
+    // startedAt: the end-of-tournament review picks this tournament's hands from the history by it.
+    const t = { ...createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 }), startedAt: Date.now() };
     tableShareRef.current = 0; // tournament chips: none of the bank is at the table
     addBotChips(-entry, 'table');
     handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
@@ -1784,6 +1804,25 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
 
   // ── Action handlers ───────────────────────────────────────────────────────────
 
+  // Your decision graded by the spot advisor (the same one the Trainer and the
+  // Review tab use) from the hand so far: everyone's starting stack and seat,
+  // every move before this one and the board. The rules of thumb (evaluateDecision
+  // with ctx) only if the advisor can't read the hand.
+  const gradeHeroMove = (street, action, board, raiseTo, ctx) => {
+    let adv = null;
+    try {
+      const rec = handRecordRef.current;
+      const st = rec?.startingStacks;
+      if (rec && st) {
+        const players = [{ id: 'player', position: playerPositionRef.current, start: st.player },
+          ...(st.bots || []).map(b => ({ id: String(b.id), position: b.position, start: b.chips }))];
+        const setup = handToSpot({ players, actions: rec.actions, blinds: rec.blinds, playerHoleCards: rec.playerHoleCards, board: [], botHoleCards: {} });
+        if (setup) adv = adviseMove({ ...setup, board: [0, 1, 2, 3, 4].map(i => board[i] ?? null), oppCards: {} }, action, { raiseToChips: raiseTo, bigBlind });
+      }
+    } catch { adv = null; }
+    return adv ?? evaluateDecision(street, action, playerHoleCards, board, playerPositionRef.current, ctx);
+  };
+
   const handleAction = (action) => {
     // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
     if (phase === 'result' || phase === 'busted' || botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
@@ -1801,6 +1840,12 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     const _gradeCtx    = {
       pot: winnablePot(pot, playerStreetBet, playerChips, bots.filter(b => !b.folded).map(b => b.streetBet || 0)),
       toCall, tableBet, stack: playerChips + playerStreetBet, bigBlind,
+      // What the table allows: no raise advice when raising is locked, and no
+      // talk of later streets when the call is your last decision.
+      canRaise: !isRaiseLocked,
+      raiseBlock: !raiseLocked && !allBotsAllIn && !heroCallOnly && playerChips > toCall && streetRaiseCount >= STREET_RAISE_CAP ? 'cap' : undefined,
+      callEndsBetting: toCall > 0 && (playerChips <= toCall || allBotsAllIn),
+      opponents: activeBots.filter(b => b.holeCards?.length).length,
     };
     const _facing      = toCall > 0;
 
@@ -1808,7 +1853,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       try {
         let _grade = null;
         try {
-          const _r = evaluateDecision(phase, 'fold', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          const _r = gradeHeroMove(phase, 'fold', _actionBoard, 0, _gradeCtx);
           _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
@@ -1854,7 +1899,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       try {
         let _grade = null;
         try {
-          const _r = evaluateDecision(phase, 'call', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          const _r = gradeHeroMove(phase, 'call', _actionBoard, 0, _gradeCtx);
           _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
@@ -1870,7 +1915,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       try {
         let _grade = null;
         try {
-          const _r = evaluateDecision(phase, 'check', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          const _r = gradeHeroMove(phase, 'check', _actionBoard, 0, _gradeCtx);
           _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
@@ -1954,7 +1999,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       const playerRaiseAction = finalPlayerChips === 0 ? 'all-in' : (currentToCall === 0 ? 'bet' : 'raise');
       let _grade = null;
       try {
-        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet, bigBlind });
+        const _r = gradeHeroMove(phase, 'raise', board, raiseTotal, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet, bigBlind, canRaise: true });
         _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
       } catch {}
@@ -2548,8 +2593,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
               // Sit & Go: this level's blinds and how many hands until they go up.
               // Short numbers ("1.5K/3K") so the row still fits a 360px phone at
               // the late levels; the title has them in full.
-              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level} · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>
-                Blinds {shortChips(smallBlind)}/{shortChips(bigBlind)} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
+              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level} · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}${sngBlinds.ante ? ` · ante ${sngBlinds.ante.toLocaleString()}` : ''}`}>
+                Blinds {shortChips(smallBlind)}/{shortChips(bigBlind)}{sngBlinds.ante ? ` · ante ${shortChips(sngBlinds.ante)}` : ''} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
               </span>
             ) : (
               <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>

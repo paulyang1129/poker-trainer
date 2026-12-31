@@ -527,3 +527,133 @@ test('FR-12 the host reloads mid-hand: same cards, the hand carries on; closing 
   await expect(sam.getByTestId('friends-host-open')).toBeVisible({ timeout: 45_000 });
   await expect(jo.getByTestId('friends-host-open')).toHaveCount(0);
 });
+
+test('FR-20 an invite link shows only the invite; the name typed there is the profile name; a closed code says so in the card', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 100000);
+  // The host's Invite opens a sheet with the link, a QR code and the share text.
+  await page.getByTestId('friends-invite').click();
+  await expect(page.getByTestId('friends-invite-sheet')).toBeVisible();
+  await expect(page.getByTestId('friends-qr')).toBeVisible();
+  await expect(page.getByTestId('friends-invite-sheet')).toContainText('Blinds 500/1,000, starting stack 100,000');
+  await expect(page.getByTestId('friends-invite-link')).toContainText(`table=${code}`);
+  await page.getByTestId('friends-invite-sheet-close').click();
+
+  const sam = await page.context().newPage();
+  await sam.setViewportSize({ width: 380, height: 760 });
+  await sam.goto(`/?net=local&table=${code}`);
+  const card = sam.getByTestId('friends-invite-card');
+  await expect(card).toContainText(`You're invited to table ${code}`);
+  await expect(sam.getByTestId('friends-host-btn')).toHaveCount(0);
+  await expect(sam.getByTestId('friends-join-btn')).toBeInViewport();
+  await sam.getByTestId('friends-avatar-owl').click();
+  expect(await sam.evaluate(() => localStorage.getItem('playerAvatar'))).toBe('owl');
+  await sam.getByTestId('friends-name').fill('Sam');
+  expect(await sam.evaluate(() => localStorage.getItem('playerName'))).toBe('Sam');
+  // Hosting folds away underneath.
+  await sam.getByTestId('friends-host-toggle').click();
+  await expect(sam.getByTestId('friends-host-btn')).toBeVisible();
+  // Joining as a watcher: a one-time note with the blinds, stack and turn time.
+  await sam.getByTestId('friends-join-btn').click();
+  await expect(sam.getByTestId('friends-watch-note')).toContainText('500/1,000');
+  await expect(sam.getByTestId('friends-watch-note')).toContainText('30 seconds a turn');
+  await sam.getByTestId('friends-sit-3').click();
+  await sam.getByTestId('friends-buyin').click();
+  await expect(sam.getByTestId('friends-watch-note')).toHaveCount(0);
+
+  // A table that has closed says so in the invite card.
+  await page.getByTestId('friends-leave').click();
+  await page.getByTestId('leave-confirm-yes').click();
+  const ann = await page.context().newPage();
+  await ann.goto(`/?net=local&table=${code}`);
+  await ann.getByTestId('friends-name').fill('Ann');
+  await ann.getByTestId('friends-join-btn').click();
+  await expect(ann.getByTestId('friends-join-error').or(ann.getByTestId('friends-closed'))).toBeVisible();
+});
+
+test('FR-21 hands and ledger: who is up and down, each hand to copy and to open in Review', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 2);
+  await page.getByTestId('friends-deal').click();
+  await checkDown([page, sam]);
+
+  // Sam's screen: the ledger lists both players and adds up to zero.
+  await sam.getByTestId('friends-hands').click();
+  const sheet = sam.getByTestId('table-hands');
+  await expect(sheet).toBeVisible();
+  const rows = sheet.getByTestId('ledger-row');
+  await expect(rows).toHaveCount(2);
+  await expect(sheet.locator('[data-testid="ledger-row"][data-name="Sam"]')).toContainText('(you)');
+  const nets = await rows.evaluateAll(trs => trs.map(tr => tr.lastElementChild.textContent));
+  const toNum = (t) => (Number(t.replace(/[^\d]/g, '')) || 0) * (/[−-]/.test(t) ? -1 : 1);
+  expect(nets.map(toNum).reduce((a, b) => a + b, 0)).toBe(0);
+
+  // The hand: its text, and Review this hand opens it in Review.
+  await sheet.getByTestId('table-hands-tab-hands').click();
+  const hand = sheet.getByTestId('table-hand').first();
+  await hand.locator('button').first().click();
+  await expect(hand.getByTestId('table-hand-text')).toContainText('Hand #1 · blinds');
+  await expect(hand.getByTestId('table-hand-text')).toContainText('Shared from Poker Trainer');
+  await hand.getByTestId('table-hand-review').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(sam.getByTestId('spot-builder')).toBeVisible();
+});
+
+test('FR-22 the host sets the turn clock, a time bank and run it twice; a watcher is counted and can chat; reactions pop up', async ({ page }) => {
+  const code = await hostTable(page, 'Paul', 100000);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 3);
+
+  // Host controls: 15 seconds a turn, a 30-second bank, run it twice on.
+  await page.getByTestId('friends-host-open').click();
+  const timing = page.getByTestId('friends-host-timing');
+  await timing.getByTestId('friends-host-turn').locator('[data-value="15"]').click();
+  await expect(timing.getByTestId('friends-host-turn').locator('[data-value="15"]')).toHaveAttribute('aria-checked', 'true');
+  await timing.getByTestId('friends-host-bank').locator('[data-value="30"]').click();
+  await expect(timing.getByTestId('friends-host-bank').locator('[data-value="30"]')).toHaveAttribute('aria-checked', 'true');
+  await timing.getByTestId('friends-host-run-twice').locator('[data-value="true"]').click();
+  await expect(timing.getByTestId('friends-host-run-twice').locator('[data-value="true"]')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('friends-host-close').click();
+
+  // A watcher: in by the link, no seat. Told the clock; counted on the others' screens.
+  const wes = await page.context().newPage();
+  await wes.goto(`/?net=local&table=${code}`);
+  await wes.getByTestId('friends-name').fill('Wes');
+  await wes.getByTestId('friends-join-btn').click();
+  await expect(wes.getByTestId('friends-table-code')).toHaveText(code);
+  await expect(wes.getByTestId('friends-watch-note')).toContainText('15 seconds a turn and a 30-second time bank');
+  await expect(wes.getByTestId('friends-status')).toContainText("You're watching");
+  await expect(page.getByTestId('friends-watchers')).toContainText('1 watching', { timeout: 10_000 });
+
+  // The watcher chats; Sam sees the line marked as a watcher's.
+  await wes.getByTestId('friends-chat-open').click();
+  await expect(wes.getByTestId('friends-chat-as-watcher')).toBeVisible();
+  await expect(wes.getByTestId('friends-emotes')).toHaveCount(0);
+  await wes.getByTestId('friends-chat-input').fill('nice table');
+  await wes.getByTestId('friends-chat-send').click();
+  await sam.getByTestId('friends-chat-open').click();
+  const line = sam.getByTestId('friends-chat-line').filter({ hasText: 'nice table' });
+  await expect(line).toBeVisible();
+  await expect(line.getByTestId('friends-chat-watching')).toBeVisible();
+
+  // Sam reacts: Paul sees it pop up by Sam's seat, and it isn't in the chat.
+  await sam.getByTestId('friends-emote-nice').click();
+  await expect(page.locator('[data-testid="friends-seat-bubble"][data-seat="3"]')).toContainText('Nice!');
+  await sam.getByTestId('friends-chat-close').click();
+  await page.getByTestId('friends-chat-open').click();
+  await expect(page.getByTestId('friends-chat-log')).not.toContainText('Nice!');
+  await page.getByTestId('friends-chat-close').click();
+
+  // All in before the flop with run it twice on: two boards, two runs in the result.
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-status')).toContainText('Your turn');
+  await expect(page.getByTestId('friends-status')).toContainText(/1[0-5]s/);
+  const paul = page.getByTestId('friends-screen');
+  await paul.getByTestId('action-raise').click();
+  await paul.getByRole('button', { name: 'All In' }).click();
+  await sam.getByTestId('friends-screen').getByTestId('action-call').click();
+  await expect(sam.getByTestId('friends-board-2').locator('[data-card]')).toHaveCount(3);
+  await expect(sam.getByTestId('friends-runs').getByTestId('friends-run')).toHaveCount(2, { timeout: 10_000 });
+  await expect(page.getByTestId('friends-runs').getByTestId('friends-run')).toHaveCount(2);
+  await expect(wes.getByTestId('friends-runs').getByTestId('friends-run')).toHaveCount(2);
+});

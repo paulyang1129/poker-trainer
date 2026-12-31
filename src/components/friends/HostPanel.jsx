@@ -11,6 +11,8 @@ import { titleOf } from '../../engine/cosmetics';
 import { botLook } from '../../ui/botLook';
 import { botAvatarStyle } from '../../ui/theme';
 import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
+import useDialogFocus from '../shared/useDialogFocus';
+import { TURN_SECS, BANK_SECS } from '../../engine/friendServer';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
 const input = { background: '#111113', border: '1px solid var(--lobby-line)', color: '#fff' };
@@ -164,7 +166,44 @@ function TableSettings({ view, liveHand, send }) {
   );
 }
 
-export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [] }) {
+// The turn clock, the time bank and run it twice: each tap saves at once.
+// clock: { turnSecs, bankSecs } as the table has them (meta).
+function Pick({ label, options, value, onPick, testid }) {
+  return (
+    <div>
+      <span className="block text-[11px] mb-1" style={{ color: '#9ca3af' }}>{label}</span>
+      <div role="radiogroup" aria-label={label} className="flex gap-1.5" data-testid={testid}>
+        {options.map(([v, text]) => (
+          <button key={String(v)} type="button" role="radio" aria-checked={value === v} data-value={String(v)}
+            onClick={() => value !== v && onPick(v)}
+            className="flex-1 rounded-lg py-1.5 text-xs font-bold border"
+            style={value === v ? { color: '#fff', background: '#e03030', borderColor: '#e03030' } : quiet}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TimingSettings({ view, clock, send }) {
+  if (!clock) return null;
+  return (
+    <section className="space-y-2" data-testid="friends-host-timing">
+      <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Turns</h3>
+      <Pick label="Time for each turn" testid="friends-host-turn" value={clock.turnSecs || 30}
+        options={TURN_SECS.map(v => [v, `${v}s`])} onPick={(v) => send({ t: 'settings', turnSecs: v })} />
+      <Pick label="Time bank (extra time each player can use once, for the whole table)" testid="friends-host-bank" value={clock.bankSecs || 0}
+        options={BANK_SECS.map(v => [v, v ? `${v}s` : 'Off'])} onPick={(v) => send({ t: 'settings', bankSecs: v })} />
+      <Pick label="Run it twice (an all-in before the river deals two boards, each wins half the pot)" testid="friends-host-run-twice"
+        value={!!view.settings.runTwice} options={[[false, 'Off'], [true, 'On']]} onPick={(v) => send({ t: 'settings', runTwice: v })} />
+      <p className="text-[11px]" style={{ color: '#9ca3af' }}>Changes start with the next turn or hand. Setting the time bank fills everyone’s bank again.</p>
+    </section>
+  );
+}
+
+export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null }) {
+  const dialogRef = useDialogFocus();
   const [open, setOpen] = useState(focusSeat ?? null);
   // Opened from a seat: just that player until "All players and table".
   const [only, setOnly] = useState(focusSeat ?? null);
@@ -183,7 +222,7 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
   const shown = single ? seats.filter(x => x.i === only) : seats;
 
   return (
-    <div data-testid="friends-host-panel" role="dialog" aria-modal="true" aria-label="Host controls"
+    <div ref={dialogRef} data-testid="friends-host-panel" role="dialog" aria-modal="true" aria-label="Host controls"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}
       onClick={onClose}>
       <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl border p-4 space-y-4 overflow-y-auto"
@@ -238,7 +277,10 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
             All players and table settings
           </button>
         ) : (
-          <TableSettings view={view} liveHand={liveHand} send={send} />
+          <>
+            <TableSettings view={view} liveHand={liveHand} send={send} />
+            <TimingSettings view={view} clock={clock} send={send} />
+          </>
         )}
       </div>
     </div>

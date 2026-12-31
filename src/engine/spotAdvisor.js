@@ -32,6 +32,7 @@ import { seededRng } from './botBrain/rng.js';
 import { cardId, scoreIds, handClass, HAND_PERCENTILE, RANKS as BRAIN_RANKS } from './botBrain/cards.js';
 import { startingHandName } from './handNames.js';
 import { winnablePot } from './callCost.js';
+import { allInRangeWidth } from './shoveRange.js';
 const handName = (a, b) => startingHandName([a, b]);
 
 // The brain works in chips; 100 chips to the big blind keeps its rounding
@@ -132,6 +133,14 @@ export function adviseSpot(setup, { iterations = 4000 } = {}) {
   const hero = spot.players.find(p => p.pos === setup.hero);
   const traits = effectiveTraits(TRAITS, {}, (sit.stack + sit.streetBet) / BB);
   const ctx = buildContext(sit, traits, null);
+  // A re-raise all in before the flop is as wide as the stack is short: a 12 BB
+  // re-shove is a third of hands, not the few percent of a deep 3-bet.
+  if (spot.street === 'preflop') {
+    for (const o of ctx.opponents) {
+      const p = spot.players.find(q => q.pos === o.id);
+      if (p?.allIn && (o.preLine === '3bet' || o.preLine === '4bet')) o.width = Math.max(o.width, allInRangeWidth(p.invested));
+    }
+  }
   const rng = seededRng(seedOf(setup, spot));
   const toCall = spot.options.toCall;
   const winPot = heroPot(setup, spot);      // the pot a call can win (no unmatched excess)
@@ -267,6 +276,7 @@ function defaultRaise(spot) {
 function preflopChart(sit, ctx, traits, spot, heroPos, iterations, final) {
   const RV = BRAIN_RANKS;
   const cells = {};
+  const jams = {};    // hands whose raise is all in (the Charts tool calls it Jam)
   const counts = { raise: 0, call: 0, check: 0, fold: 0 };
   const rng = seededRng(7);
   for (let i = RV.length - 1; i >= 0; i--) {
@@ -281,13 +291,14 @@ function preflopChart(sit, ctx, traits, spot, heroPos, iterations, final) {
       const d = preflopMove({ ...sit, hole: [c1, c2] }, ctx, traits, rng, iterations, final);
       const m = moveOf(d, spot, heroPos);
       cells[cls] = m.act;
+      if (m.allIn) jams[cls] = true;
       const combos = pair ? 6 : suited ? 4 : 12;
       counts[m.act] += combos / 1326;
     }
   }
   const sorted = Object.keys(cells).sort((a, b) => HAND_PERCENTILE[a] - HAND_PERCENTILE[b]);
   return {
-    cells, counts,
+    cells, counts, jams,
     // Moves played by the hands just above and below this one in strength.
     near(cls) {
       const i = sorted.indexOf(cls);

@@ -1,6 +1,6 @@
 // Clay-style poker chip stack — canonical shared version used by both game modes.
 import { useRef } from 'react';
-import { fmt } from '../../engine/constants';
+import useMoney from './useMoney';
 
 const DENOMS = [
   { value: 500000, rim: '#7f1d1d', ins: '#fda4af' },
@@ -67,6 +67,7 @@ export function PokerChip({ rim, ins, size }) {
 // beside the stack so the pile is only as tall as the chips — used where a tall
 // stack plus label would run into the community cards or the pot pill.
 export default function ChipStack({ amount, size = 'md', hideLabel = false, labelSide = 'bottom' }) {
+  const fmt = useMoney();
   const chipPx = { sm: 13, md: 18, lg: 22 }[size] ?? 18;
   const step   = Math.max(2, Math.floor(chipPx * 0.24));
   const textSz = { sm: 9, md: 10, lg: 11 }[size] ?? 10;

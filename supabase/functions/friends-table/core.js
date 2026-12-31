@@ -639,6 +639,14 @@ function changeSettings(state, { bigBlind, startingStack } = {}) {
   next.lastSettings = { seq: (state.lastSettings?.seq || 0) + 1, ...settings, later };
   return next;
 }
+function setRunTwice(state, on) {
+  const want = !!on;
+  if (!!state.settings.runTwice === want) return state;
+  const next = clone(state);
+  next.settings = { ...next.settings, runTwice: want };
+  if (next.nextSettings) next.nextSettings = { ...next.nextSettings, runTwice: want };
+  return next;
+}
 var dealable = (s) => !!s && (s.chips > 0 || !!s.bot) && !s.leaving && !s.away && !s.sittingOut;
 function canStartHand(state) {
   if (handInProgress(state)) return false;
@@ -680,6 +688,7 @@ function startHand(state, rng = Math.random) {
   });
   for (let r = 0; r < 2; r++) order.forEach((i) => players[i].hole.push(deck.pop()));
   const board = [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()];
+  const board2 = next.settings.runTwice ? [deck.pop(), deck.pop(), deck.pop(), deck.pop(), deck.pop()] : null;
   next.dealer = dealer;
   next.handNum += 1;
   next.hand = {
@@ -698,6 +707,7 @@ function startHand(state, rng = Math.random) {
     result: null,
     log: []
   };
+  if (board2) next.hand.board2 = board2;
   const post = (seat, amt, label) => {
     const pay = Math.min(amt, next.seats[seat].chips);
     next.seats[seat].chips -= pay;
@@ -849,9 +859,14 @@ function endStreet(state) {
   const live = Object.keys(h.players).map(Number).filter((s) => !h.players[s].folded);
   const canBet = live.filter((s) => state.seats[s].chips > 0);
   if (h.street === "river") return showdown(state);
+  const commonCards = SHOWN_AT[h.street];
   h.street = STREET_ORDER[STREET_ORDER.indexOf(h.street) + 1];
   h.shown = SHOWN_AT[h.street];
   if (canBet.length < 2) {
+    if (h.board2 && live.length >= 2) {
+      h.twice = true;
+      h.twiceFrom = commonCards;
+    }
     h.runout = true;
     h.toAct = -1;
     return state;
@@ -899,9 +914,14 @@ function awardUncontested(state, winner) {
   h.result = { winners: [{ seat: winner, amount: h.pot, handName: null }], returned: [], shown: {}, showdown: false };
   return applyPendingChips(state);
 }
+function secondBoard(h) {
+  if (!h?.twice || !Array.isArray(h.board2)) return null;
+  return [...h.board.slice(0, h.twiceFrom), ...h.board2.slice(h.twiceFrom)];
+}
 function showdown(state) {
   const h = state.hand;
   collectAll(h);
+  if (h.twice) return showdownTwice(state);
   const board = h.board;
   const participants = Object.keys(h.players).map(Number).map((seat) => ({
     id: seat,
@@ -948,6 +968,75 @@ function showdown(state) {
   });
   h.toAct = -1;
   h.result = { winners, returned, shown, showdown: true };
+  return applyPendingChips(state);
+}
+function showdownTwice(state) {
+  const h = state.hand;
+  const boards = [h.board, secondBoard(h)];
+  const participants = Object.keys(h.players).map(Number).map((seat) => ({
+    id: seat,
+    investment: h.players[seat].invested,
+    folded: h.players[seat].folded,
+    holeCards: h.players[seat].hole
+  }));
+  const pots = buildSidePots(participants);
+  const n = state.seats.length;
+  const runWon = [{}, {}];
+  const won = {};
+  pots.forEach((pot) => {
+    if (pot.eligible.length === 1) {
+      const only = pot.eligible[0].id;
+      won[only] = (won[only] || 0) + pot.amount;
+      runWon[0][only] = (runWon[0][only] || 0) + pot.amount;
+      return;
+    }
+    const halves = [Math.ceil(pot.amount / 2), Math.floor(pot.amount / 2)];
+    boards.forEach((board, r) => {
+      const winners2 = findPotWinners(pot.eligible, board);
+      splitPot(halves[r], winners2, (w) => (w.id - h.dealer - 1 + n) % n).forEach((amt, k) => {
+        won[winners2[k].id] = (won[winners2[k].id] || 0) + amt;
+        runWon[r][winners2[k].id] = (runWon[r][winners2[k].id] || 0) + amt;
+      });
+    });
+  });
+  const back = {};
+  const top = participants.filter((p) => !p.folded).reduce((a, b) => b.investment > a.investment ? b : a);
+  const unmatched = Math.min(
+    won[top.id] || 0,
+    top.investment - Math.max(0, ...participants.filter((p) => p.id !== top.id).map((p) => p.investment))
+  );
+  if (unmatched > 0) {
+    won[top.id] -= unmatched;
+    back[top.id] = unmatched;
+    let left = unmatched;
+    for (const r of [0, 1]) {
+      const take = Math.min(left, runWon[r][top.id] || 0);
+      runWon[r][top.id] = (runWon[r][top.id] || 0) - take;
+      if (!runWon[r][top.id]) delete runWon[r][top.id];
+      left -= take;
+    }
+    if (!won[top.id]) delete won[top.id];
+  }
+  const shown = {};
+  Object.keys(h.players).map(Number).forEach((seat) => {
+    if (!h.players[seat].folded) shown[seat] = h.players[seat].hole;
+  });
+  Object.entries(back).forEach(([seat, amount]) => {
+    state.seats[seat].chips += amount;
+  });
+  const returned = Object.entries(back).map(([seat, amount]) => ({ seat: Number(seat), amount }));
+  const nameOn = (seat, board) => evaluateBestHand([...h.players[seat].hole, ...board])?.name ?? null;
+  const runs = boards.map((board, r) => ({
+    board,
+    winners: Object.entries(runWon[r]).map(([seat, amount]) => ({ seat: Number(seat), amount, handName: nameOn(Number(seat), board) }))
+  }));
+  const winners = Object.entries(won).map(([seat, amount]) => {
+    state.seats[seat].chips += amount;
+    const firstRun = runs.find((run) => run.winners.some((w) => w.seat === Number(seat)));
+    return { seat: Number(seat), amount, handName: firstRun ? nameOn(Number(seat), firstRun.board) : null };
+  });
+  h.toAct = -1;
+  h.result = { winners, returned, shown, showdown: true, runs };
   return applyPendingChips(state);
 }
 function callOffHand(state) {
@@ -1031,6 +1120,8 @@ function viewFor(state, playerId) {
     runout: !!h.runout,
     players,
     result: h.result,
+    // Run twice: the second board, turned up street by street with the first.
+    board2: h.twice ? secondBoard(h).slice(0, h.shown) : null,
     // players[mySeat] is this viewer's own record only when this is true.
     dealtIn,
     // Everyone's actions this hand (no cards): the same list every player watched play out.
@@ -2311,6 +2402,18 @@ var QUICK_MESSAGES = [
 ];
 var QUICK_BY_ID = new Map(QUICK_MESSAGES.map((q) => [q.id, q]));
 var quickMessage = (id) => QUICK_BY_ID.get(String(id)) || null;
+var EMOTES = [
+  { id: "nice", text: "Nice!" },
+  { id: "wow", text: "Wow" },
+  { id: "ha", text: "Ha!" },
+  { id: "ouch", text: "Ouch" },
+  { id: "gg", text: "GG" },
+  { id: "hmm", text: "Hmm\u2026" }
+];
+var EMOTE_BY_ID = new Map(EMOTES.map((e) => [e.id, e]));
+var emoteById = (id) => EMOTE_BY_ID.get(String(id)) || null;
+var EMOTE_BURST = 4;
+var EMOTE_WINDOW_MS = 1e4;
 function cleanChatText(raw) {
   if (typeof raw !== "string") return "";
   const flat = raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
@@ -2324,17 +2427,19 @@ function chatAllowed(times = [], now) {
 var ChatError = class extends Error {
 };
 function chatEntry(m, from) {
-  if (!from || !(from.seat >= 0)) throw new ChatError(SEAT_TO_CHAT_MSG);
+  const watching = !!from?.watching && !(from.seat >= 0);
+  if (!from || !(from.seat >= 0) && !watching) throw new ChatError(SEAT_TO_CHAT_MSG);
   if (from.muted) throw new ChatError(MUTED_MSG);
   const name = String(from.name || "Player").slice(0, 16);
+  const who = watching ? { seat: -1, name, watching: true } : { seat: from.seat, name };
   if (m && m.quick != null) {
     const q = quickMessage(m.quick);
     if (!q) throw new ChatError("That message isn\u2019t one of the quick ones.");
-    return { seat: from.seat, name, text: q.text, quick: q.id };
+    return { ...who, text: q.text, quick: q.id };
   }
   const text = cleanChatText(m?.text);
   if (!text) throw new ChatError("Type a message first.");
-  return { seat: from.seat, name, text };
+  return { ...who, text };
 }
 function addChatLine(log, line) {
   const next = [...log || [], line];
@@ -2344,6 +2449,8 @@ function addChatLine(log, line) {
 // src/engine/friendServer.js
 var SERVER_RECORD_VERSION = 1;
 var TURN_MS = 3e4;
+var TURN_SECS = [15, 30, 60];
+var BANK_SECS = [0, 30, 60];
 var SEAT_CMDS = /* @__PURE__ */ new Set(["removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute"]);
 var NEXT_HAND_MS = 5e3;
 var BOT_THINK_MS = [700, 1500];
@@ -2383,7 +2490,9 @@ function defaultTiming(rng) {
   };
 }
 function timingFor(record, req, ctx, rng) {
-  const t = { ...defaultTiming(rng), ...ctx.timing || {} };
+  const t = { ...defaultTiming(rng) };
+  if (TURN_SECS.includes(record?.turnSecs)) t.turnMs = record.turnSecs * 1e3;
+  Object.assign(t, ctx.timing || {});
   const test = ctx.allowTestTiming ? record?.testTiming || (req.op === "open" ? req.testTiming : null) : null;
   if (test) {
     if (Number.isFinite(test.botDelay)) t.botDelay = () => test.botDelay;
@@ -2414,6 +2523,10 @@ function newRecord(code, host, settings = {}, now = Date.now()) {
     turnDeadline: 0,
     event: null,
     nextDeadline: 0,
+    turnSecs: TURN_MS / 1e3,
+    bankSecs: 0,
+    banks: {},
+    inBank: null,
     closed: false
   };
 }
@@ -2444,7 +2557,7 @@ function handleRequest(record, req, ctx = {}) {
   const startJson = t.fingerprint();
   const startPeople = t.peopleFingerprint();
   const done = (reply) => {
-    const res = t.finish(playerId, t.fingerprint() !== startJson, t.peopleFingerprint() !== startPeople);
+    const res = t.finish(playerId, t.fingerprint() !== startJson, t.peopleFingerprint() !== startPeople || t.saveOnly);
     return reply ? { ...res, reply } : res;
   };
   try {
@@ -2502,7 +2615,7 @@ var Table = class {
   }
   fingerprint() {
     const r = this.rec;
-    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId]);
+    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId, r.turnSecs, r.bankSecs, r.inBank]);
   }
   // Remember who this is (their name, look) and that they were just here.
   // create: add them if the table doesn't know them yet (a hello does).
@@ -2539,6 +2652,7 @@ var Table = class {
     else if (m.t === "sitOut") this.update(sitOut(s, playerId));
     else if (m.t === "rebuy") this.update(rebuy(s, playerId, m.amount));
     else if (m.t === "chat") this.chatFrom(playerId, m);
+    else if (m.t === "emote") this.emoteFrom(playerId, m);
     else throw new TableError("Something went wrong.");
   }
   hostDo(m, playerId) {
@@ -2552,7 +2666,7 @@ var Table = class {
     else if (m.t === "setChips") this.update(setChips(s, Number(m.seat), Number(m.chips)));
     else if (m.t === "move") this.update(moveSeat(s, Number(m.seat), Number(m.to)));
     else if (m.t === "hostSitOut") this.update(hostSitOut(s, Number(m.seat)));
-    else if (m.t === "settings") this.update(changeSettings(s, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
+    else if (m.t === "settings") this.settings(m);
     else if (m.t === "kick") this.kick(Number(m.seat));
     else if (m.t === "mute") this.mute(Number(m.seat), m.on !== false);
     else if (m.t === "deal") this.deal();
@@ -2604,11 +2718,55 @@ var Table = class {
     const to = this.nextHost(true);
     if (to) this.moveHost(to);
   }
+  // The host's table settings: blinds and stack (changeSettings), the turn
+  // clock, the time bank and run it twice. Each part is optional.
+  settings(m) {
+    const r = this.rec;
+    if (m.bigBlind != null || m.startingStack != null) this.update(changeSettings(r.state, { bigBlind: m.bigBlind, startingStack: m.startingStack }));
+    if (m.turnSecs != null) {
+      const v = Number(m.turnSecs);
+      if (!TURN_SECS.includes(v)) throw new TableError("Pick 15, 30 or 60 seconds.");
+      r.turnSecs = v;
+    }
+    if (m.bankSecs != null) {
+      const v = Number(m.bankSecs);
+      if (!BANK_SECS.includes(v)) throw new TableError("Pick no time bank, 30 or 60 seconds.");
+      r.bankSecs = v;
+      r.banks = {};
+    }
+    if (m.runTwice != null) this.update(setRunTwice(r.state, !!m.runTwice));
+  }
+  // Each player's time bank left (ms): full until they use some.
+  bankLeft(playerId) {
+    const r = this.rec;
+    const full = (BANK_SECS.includes(r.bankSecs) ? r.bankSecs : 0) * 1e3;
+    const kept = own2(r.banks || {}, playerId);
+    return Number.isFinite(kept) ? Math.max(0, Math.min(full, kept)) : full;
+  }
+  emoteFrom(playerId, m) {
+    const s = this.rec.state;
+    const seat = seatOf(s, playerId);
+    if (seat < 0 || s.seats[seat].bot) throw new TableError("Take a seat to send a reaction.");
+    const e = emoteById(m.e);
+    if (!e) throw new TableError("Something went wrong.");
+    const times = this.rec.emoteTimes ||= {};
+    const recent = (times[playerId] || []).filter((t) => this.now - t < EMOTE_WINDOW_MS);
+    if (recent.length >= EMOTE_BURST) {
+      times[playerId] = recent;
+      this.saveOnly = true;
+      return;
+    }
+    times[playerId] = [...recent, this.now];
+    this.saveOnly = true;
+    this.out.push({ to: "*", msg: { t: "emote", seat, e: e.id, at: this.now } });
+    this.emotes = [...this.emotes || [], { seat, e: e.id, at: this.now }];
+  }
   chatFrom(playerId, m) {
     const s = this.rec.state;
     const seat = seatOf(s, playerId);
     const st = seat >= 0 ? s.seats[seat] : null;
-    const line = chatEntry(m, { seat: st && !st.bot ? seat : -1, name: st?.name, muted: this.rec.muted.includes(playerId) });
+    const watcher = seat < 0 ? own2(this.rec.people, playerId) : null;
+    const line = chatEntry(m, { seat: st && !st.bot ? seat : -1, name: st?.name ?? watcher?.name, watching: !!watcher, muted: this.rec.muted.includes(playerId) });
     const gate = chatAllowed(this.rec.chatTimes[playerId], this.now);
     this.rec.chatTimes[playerId] = gate.times;
     if (!gate.ok) throw new ChatError(SLOW_DOWN_MSG);
@@ -2708,6 +2866,11 @@ var Table = class {
     const live = handInProgress(r.state);
     const key = live ? `${h.num}:${h.street}:${h.toAct}:${h.log.filter((e) => e.seat === h.toAct && e.street === h.street).length}` : "";
     if (key !== r.turnKey) {
+      if (r.inBank && r.inBank.key === r.turnKey) {
+        const used = Math.max(0, this.now - r.inBank.at);
+        r.banks = { ...r.banks || {}, [r.inBank.playerId]: Math.max(0, this.bankLeft(r.inBank.playerId) - used) };
+      }
+      r.inBank = null;
       r.turnKey = key;
       r.turnDeadline = 0;
       r.event = null;
@@ -2813,6 +2976,20 @@ var Table = class {
     const seat = r.state.hand?.toAct;
     const legal = legalActions(r.state, seat);
     if (!legal) return;
+    const who = r.state.seats[seat]?.playerId;
+    if (who && !r.inBank) {
+      const bank = this.bankLeft(who);
+      if (bank > 0) {
+        r.inBank = { key: r.turnKey, playerId: who, at: this.now };
+        r.turnDeadline = this.now + bank;
+        r.event = { kind: "timeout", key: r.turnKey, at: r.turnDeadline };
+        return;
+      }
+    }
+    if (r.inBank && r.inBank.playerId === who) {
+      r.banks = { ...r.banks || {}, [who]: 0 };
+      r.inBank = null;
+    }
     r.turnKey = "";
     const next = applyAction(r.state, seat, { type: legal.canCheck ? "check" : "fold" });
     this.update(sitOut(next, r.state.seats[seat].playerId));
@@ -2828,6 +3005,11 @@ var Table = class {
       turnMsLeft: r.turnDeadline ? Math.max(0, r.turnDeadline - this.now) : 0,
       nextHandMsLeft: r.nextDeadline ? Math.max(0, r.nextDeadline - this.now) : 0,
       dueMs: due.length ? Math.max(0, Math.min(...due) - this.now) : -1,
+      // The turn clock and time bank the host set; inBank: the player to act is on their bank.
+      turnSecs: TURN_SECS.includes(r.turnSecs) ? r.turnSecs : TURN_MS / 1e3,
+      bankSecs: BANK_SECS.includes(r.bankSecs) ? r.bankSecs : 0,
+      inBank: !!r.inBank,
+      myBankMs: this.bankLeft(forId),
       // The newest chat line's number: a browser that has fewer missed one and asks again.
       chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
@@ -2876,11 +3058,13 @@ var Table = class {
     if (this.sendChatLog) reply.chatLog = r.chat;
     const mine = this.out.filter((o) => o.to === "*" && o.msg.t === "chat").map((o) => o.msg.line);
     if (mine.length) reply.chat = mine;
+    if (this.emotes?.length) reply.emotes = this.emotes;
     return { record: r, reply, pushes, changed: changed || peopleChanged, pushed: changed };
   }
 };
 export {
   AWAY_MS,
+  BANK_SECS,
   BOT_THINK_MS,
   CLOSED_MSG,
   MAX_WATCHERS,
@@ -2890,6 +3074,7 @@ export {
   SEEN_BUCKET_MS,
   SERVER_RECORD_VERSION,
   TURN_MS,
+  TURN_SECS,
   cleanPlayerId,
   handleRequest,
   newRecord,

@@ -8,6 +8,8 @@ import { fmt } from '../../engine/constants';
 import { bigHandKind, netInBigBlinds, BIG_HAND_BB } from '../../engine/handHistory';
 import { handToSpot } from '../../engine/handToSpot';
 import { sendToReview } from '../../ui/reviewHandoff';
+import CopyHandButton from '../shared/CopyHandButton';
+import { handText } from '../../engine/handText';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -53,6 +55,7 @@ function actionText(entry, record, to) {
   const { action, amount } = entry;
   switch (action) {
     case 'blind':  return `${name} post${isPlayer ? '' : 's'} ${fmt(amount)}`;
+    case 'ante':   return `${name} post${isPlayer ? '' : 's'} an ante of ${fmt(amount)}`;
     case 'fold':   return `${name} fold${isPlayer ? '' : 's'}`;
     case 'check':  return `${name} check${isPlayer ? '' : 's'}`;
     case 'call':   return `${name} call${isPlayer ? '' : 's'} ${fmt(amount)}`;
@@ -137,6 +140,10 @@ function DetailView({ record, onBack, onReplay, onReview }) {
             Review this hand: the right move at each decision
           </button>
         )}
+        <div className="mt-2">
+          <CopyHandButton getText={() => handText(record)} testId="history-copy-btn"
+            className="w-full h-10 rounded-xl text-sm font-semibold text-white bg-white/10 hover:bg-white/15 transition-colors" />
+        </div>
       </div>
 
       {/* Scrollable content */}
@@ -149,7 +156,8 @@ function DetailView({ record, onBack, onReplay, onReview }) {
           // Each seat's running total on this street, for "raises to".
           const streetTotals = {};
           const totalsAfter = acts.map(a => {
-            streetTotals[a.actor] = (streetTotals[a.actor] || 0) + Math.max(0, a.amount || 0);
+            // An ante goes into the pot, not toward a bet.
+            if (a.action !== 'ante') streetTotals[a.actor] = (streetTotals[a.actor] || 0) + Math.max(0, a.amount || 0);
             return streetTotals[a.actor];
           });
           const newCards = streetNewCards(board, street);

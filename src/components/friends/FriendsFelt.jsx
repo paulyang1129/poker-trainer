@@ -21,7 +21,7 @@ import SceneScale from '../shared/SceneScale';
 import { sceneScaleOf } from '../../ui/sceneScale';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
-import { fmt } from '../../engine/constants';
+import useMoney from '../shared/useMoney';
 import { titleOf } from '../../engine/cosmetics';
 import SeatShop from '../shared/SeatShop';
 
@@ -105,6 +105,7 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // screen, `top` goes in a column beside the table instead of above it (the
 // Trainer's practice situation story).
 export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, moveFrom = null, onMoveTo, top = null, bar = null, mode = 'friends', botTags = true, topAside = false, onShop = null }) {
+  const fmt = useMoney();
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;
@@ -438,6 +439,13 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
                 {h.board.map((c, i) => (
                   <Card key={`${h.num}-c${i}`} card={c} size={boardSize} animDelay={i < 3 ? i * 150 : 0} />
                 ))}
+              </div>
+            )}
+            {/* Run it twice: the second run's board just under the first (small). */}
+            {h && Array.isArray(h.board2) && h.board2.length > 0 && (
+              <div data-testid="friends-board-2" aria-label="Second run" className="absolute left-1/2 -translate-x-1/2 flex gap-1 items-center" style={{ top: spots.boardTop + (BOARD_CARD_H[boardSize] || 60) + 4, zIndex: 2 }}>
+                <span className="text-[9px] font-bold uppercase tracking-wider mr-0.5" style={{ color: 'rgba(240,165,0,0.85)' }}>Run 2</span>
+                {h.board2.map((c, i) => <Card key={`${h.num}-r${i}`} card={c} size="sm" />)}
               </div>
             )}
 
