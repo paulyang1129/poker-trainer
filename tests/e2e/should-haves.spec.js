@@ -31,17 +31,17 @@ const main = (page) => page.locator('[data-testid="main-action-buttons"]');
 test('SH-01 · keyboard: C, R, Esc and 1 at the table; ? opens the keys', async ({ page }) => {
   await openTrainer(page, { trainerSituation: 'rv-thin-value#0' });
   await page.getByTestId('deal-situation').click();
-  await expect(main(page)).toBeVisible();
+  await expect(main(page).getByTestId('action-check')).toBeEnabled();
   await expect(main(page).getByTestId('action-fold')).toHaveAttribute('aria-keyshortcuts', 'F');
 
   // R opens the raise menu; while it's open the action keys do nothing; Esc closes it.
   await page.locator('body').press('r');
-  await expect(page.locator('.raise-popup')).toBeVisible();
+  await expect(page.locator('div.raise-popup')).toBeVisible();
   await page.locator('body').press('f');
-  await expect(page.locator('.raise-popup')).toBeVisible();
+  await expect(page.locator('div.raise-popup')).toBeVisible();
   await expect(page.getByTestId('spot-review')).toHaveCount(0);
   await page.locator('body').press('Escape');
-  await expect(page.locator('.raise-popup')).toHaveCount(0);
+  await expect(page.locator('div.raise-popup')).toHaveCount(0);
 
   // ? opens Help at the keys; with Help open, C does nothing.
   await page.locator('body').press('Shift+Slash');
@@ -61,7 +61,8 @@ test('SH-01 · keyboard: C, R, Esc and 1 at the table; ? opens the keys', async 
 test('SH-01b · C checks from the keyboard', async ({ page }) => {
   await openTrainer(page, { trainerSituation: 'rv-thin-value#0' });
   await page.getByTestId('deal-situation').click();
-  await expect(main(page)).toBeVisible();
+  // The opponent acts first here; the keys work once your buttons do.
+  await expect(main(page).getByTestId('action-check')).toBeEnabled();
   await page.locator('body').press('c');
   await expect(page.getByTestId('spot-review')).toBeVisible({ timeout: 20_000 });
 });
@@ -116,7 +117,7 @@ test('SH-04 · copy a Trainer spot as text from its review', async ({ page, cont
   await copy.click();
   // The clipboard where the browser allows it, else the text to copy by hand.
   const box = page.getByTestId('scorecard-copy-text');
-  await expect(copy.or(box)).toBeVisible();
+  await expect.poll(async () => (await copy.textContent()) === 'Copied' || (await box.count()) > 0).toBe(true);
   const copied = await copy.textContent();
   const text = copied === 'Copied'
     ? await page.evaluate(() => navigator.clipboard.readText())
@@ -130,7 +131,7 @@ test('SH-05 · into an unbet pot: ⅓, ½, ⅔, ¾ and pot sizes', async ({ page
   await openTrainer(page, { trainerSituation: 'rv-thin-value#0' });
   await page.getByTestId('deal-situation').click();
   await main(page).locator('button', { hasText: /^Bet/ }).click();
-  const popup = page.locator('.raise-popup');
+  const popup = page.locator('div.raise-popup');
   await expect(popup).toBeVisible();
   const labels = await popup.locator('[data-testid^="raise-preset-"] span:first-child').allTextContents();
   expect(labels.slice(0, 2)).toEqual(['⅓ Pot', '½ Pot']);

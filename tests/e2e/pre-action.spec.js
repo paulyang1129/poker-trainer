@@ -785,9 +785,15 @@ test('PA-12 · pre-select Call any: the bots bet and the call goes in without as
     expect(called, `iter ${i + 1}: the call was made`).toBe(true);
     expect(await getPreAction(page), `iter ${i + 1}: cleared`).toBe(null);
 
-    // End the hand.
+    // End the hand: fold whenever it's your turn until the result shows.
     const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
-    if (st.result === null && await fold.isEnabled({ timeout: 3_000 }).catch(() => false)) await fold.click().catch(() => {});
+    const end = Date.now() + 25_000;
+    while (Date.now() < end) {
+      const s = await gs(page);
+      if (s?.result !== null) break;
+      if (!s.botActing && await fold.isEnabled().catch(() => false)) await fold.click({ timeout: 1_000 }).catch(() => {});
+      await page.waitForTimeout(100);
+    }
     if (i < 5) await waitForNextHand(page, 20_000);
   }
 });

@@ -777,7 +777,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         <p data-testid="friends-street" className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: 'rgba(240,165,0,0.7)', minHeight: 16, lineHeight: '16px' }}>
           {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
         </p>
-        <div className="flex gap-3 ml-auto">
+        <div className="flex flex-wrap justify-end gap-x-3 gap-y-1 ml-auto min-w-0">
           {/* Hands and ledger. While the host's two "after this hand" links show,
               it waits for the hand to end (one row of links, so the action
               buttons stay on a phone held sideways). */}
