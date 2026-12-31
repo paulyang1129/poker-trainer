@@ -663,6 +663,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       // Cancel if: was check but someone bet, or was call but amount increased.
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
       if (valid) handleAction('call');
+    } else if (pendingAction === 'callAny') {
+      handleAction('call'); // checks when nothing is bet, else calls whatever it is
     } else if (pendingAction === 'raise') {
       // Open the raise menu to confirm or adjust — unless raising isn't allowed now
       // (raise cap, a short all-in, or a stack that only covers the call).

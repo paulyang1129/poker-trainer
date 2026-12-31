@@ -8,6 +8,7 @@ import { normalizeCollection } from '../engine/cosmetics.js';
 import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
 import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
 import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
+import { addToWeeks, normalizeWeeks, weeksFromGrades } from '../engine/progress.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -353,10 +354,34 @@ export function loadSpotGrades() {
 }
 
 export function recordSpotGrade(entry) {
-  const all = [...loadSpotGrades(), { ...entry, ts: Date.now() }].slice(-MAX_SPOT_GRADES);
+  const now = Date.now();
+  const all = [...loadSpotGrades(), { ...entry, ts: now }].slice(-MAX_SPOT_GRADES);
   try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
   recordPracticeSpot();
+  recordProgressWeek(now, !!entry?.correct);
   return all;
+}
+
+// Trainer progress over time (engine/progress.js): spots and right answers per
+// week, kept past the last 200 grades. The first load builds it from the saved
+// grades for players who practised before it was kept.
+export const PROGRESS_KEY = 'poker-trainer-progress';
+
+export function loadProgressWeeks() {
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    if (raw == null) return weeksFromGrades(loadSpotGrades());
+    return normalizeWeeks(JSON.parse(raw));
+  } catch { return {}; }
+}
+
+function recordProgressWeek(ts, correct) {
+  try {
+    const had = localStorage.getItem(PROGRESS_KEY) != null;
+    // Built from the grades (which already hold this spot) the first time.
+    const weeks = had ? addToWeeks(loadProgressWeeks(), ts, correct) : weeksFromGrades(loadSpotGrades());
+    setSaved(PROGRESS_KEY, JSON.stringify(weeks));
+  } catch {}
 }
 
 // Trainer daily goal: spots graded per day (engine/dailyPractice.js), counted

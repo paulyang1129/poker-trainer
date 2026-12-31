@@ -1,7 +1,8 @@
 // Shared oval poker table — dark-mahogany rail, deep-green felt.
 // Handles the table shell, chip animations, and optional pot display.
 // Both game modes import this; mode-specific content is passed as children.
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
+import useTableSounds from './useTableSounds';
 import ChipStack from './ChipStack';
 import { TABLE } from '../../ui/theme';
 import { feltStyle, FELT_DESIGNS } from './Cosmetics';
@@ -94,11 +95,14 @@ export default function PokerTable({
   children,
 }) {
   const fmt = useMoney();
+  const boxRef = useRef(null);
+  useTableSounds(boxRef, pot);
   // The felt you wear from the item shop (ui/feltDesign.js), green otherwise.
   const felt = useSyncExternalStore(subscribeFeltDesign, getFeltDesign, getFeltDesign);
   const feltId = felt && FELT_DESIGNS[felt] ? felt : null;
   return (
     <div
+      ref={boxRef}
       data-testid="poker-table"
       data-pot-top={potTop}
       data-felt={feltId || undefined}

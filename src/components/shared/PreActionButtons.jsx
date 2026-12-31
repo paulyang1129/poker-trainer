@@ -8,9 +8,12 @@ import useMoney from './useMoney';
 export default function PreActionButtons({ toCall = 0, callAllIn = false, chipsIn = 0, preAction, onPreAction }) {
   const fmt = useMoney();
   const opening = toCall <= 0 && chipsIn <= 0;
+  // Fold checks instead when nobody bets (check/fold); Call any calls whatever
+  // bet comes (a plain Call is called off if the bet grows).
   const options = [
-    { id: 'fold',      label: 'Fold',    sub: 'give up'                             },
+    { id: 'fold',      label: 'Fold',    sub: toCall > 0 ? 'give up' : 'check if free' },
     { id: 'checkCall', label: toCall > 0 ? `Call ${fmt(toCall)}` : 'Check', sub: toCall > 0 ? (callAllIn ? 'all in' : 'match raise') : 'stay free' },
+    { id: 'callAny',   label: 'Call any', sub: 'any bet' },
     { id: 'raise',     label: opening ? 'Bet' : 'Raise', sub: opening ? 'open bet' : 'bet more' },
   ];
 
@@ -23,7 +26,7 @@ export default function PreActionButtons({ toCall = 0, callAllIn = false, chipsI
       <p className="text-center text-[10px] text-gray-500 uppercase tracking-widest pt-2 pb-1 shrink-0">
         Queue next action
       </p>
-      <div className="grid grid-cols-3 gap-2 flex-1 pb-1">
+      <div className="grid grid-cols-4 gap-1.5 flex-1 pb-1">
         {options.map(({ id, label, sub }) => {
           const isSelected = preAction === id;
           return (
@@ -36,12 +39,12 @@ export default function PreActionButtons({ toCall = 0, callAllIn = false, chipsI
                 borderColor: isSelected ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.08)',
               }}
             >
-              <span className="font-bold text-sm" style={{ color: isSelected ? '#a5b4fc' : '#4b5563' }}>
+              <span className="font-bold text-[13px] leading-tight text-center" style={{ color: isSelected ? '#a5b4fc' : '#8b8b94' }}>
                 {label}
               </span>
               <span
                 className="uppercase tracking-widest font-semibold"
-                style={{ fontSize: 9, color: isSelected ? '#818cf8' : '#374151' }}
+                style={{ fontSize: 9, color: isSelected ? '#818cf8' : '#6b6b74' }}
               >
                 {isSelected ? 'AUTO ✓' : sub}
               </span>

@@ -59,7 +59,8 @@ import { TRAINER_FILTERS_EVENT } from '../help/WelcomeSheet';
 import CoachPanel from './CoachPanel';
 import ReviewQueue, { QueueFocus } from './ReviewQueue';
 import useSettings from '../shared/useSettings';
-import { loadReviewQueue, recordReviewResult } from '../../platform/storage';
+import { loadReviewQueue, recordReviewResult, loadProgressWeeks } from '../../platform/storage';
+import ProgressCard from './ProgressCard';
 import { spotKey, dueItems } from '../../engine/reviewQueue.js';
 import { verdictOf } from '../../engine/trainerGrade';
 import { nowMs } from '../../ui/clock';
@@ -171,6 +172,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // Leak finder: what you did in each graded spot, and the leak being practised
   // (Deal Hand then deals that leak's spots) with its score so far.
   const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
+  // Weeks of progress (engine/progress.js), read again whenever a grade lands.
+  const progressWeeks = useMemo(() => loadProgressWeeks(), [spotGrades]); // eslint-disable-line react-hooks/exhaustive-deps
   // Daily goal: spots per day and the streak; setDone is the summary of a set
   // just finished (shown in that hand's review).
   const [practiceDays, setPracticeDays] = useState(() => loadPracticeDays());
@@ -838,7 +841,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     // The queued move goes back first: if the replayed move closes the betting
     // round, goNextStreet (or the raise being answered) calls it off again.
     const q = move.queued;
-    if (q && ['fold', 'checkCall', 'raise'].includes(q.preAction) && move.action !== 'fold') {
+    if (q && ['fold', 'checkCall', 'callAny', 'raise'].includes(q.preAction) && move.action !== 'fold') {
       setPreAction(q.preAction); setPreActionCallCost(Number(q.callCost) || 0); setPreActionOppSB(Number(q.oppSB) || 0);
     }
     if (move.action === 'raise' && Number.isFinite(move.raiseTo)) handleRaise(move.raiseTo);
@@ -1244,10 +1247,13 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setPreActionOppSB(0);
 
     if (pendingAction === 'fold') {
-      handleAction('fold');
+      // Nobody bet after all: a queued fold checks (as at the Bots table).
+      handleAction(newToCall === 0 ? 'check' : 'fold');
     } else if (pendingAction === 'checkCall') {
       const valid = storedCallCost === 0 ? newToCall === 0 : newToCall <= storedCallCost;
       if (valid) handleAction(newToCall === 0 ? 'check' : 'call');
+    } else if (pendingAction === 'callAny') {
+      handleAction(newToCall === 0 ? 'check' : 'call');
     } else if (pendingAction === 'raise') {
       // Nothing to raise against an all-in opponent, nor when your stack only
       // covers the call (raising is locked then).
@@ -1324,6 +1330,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
             <div className="lg:col-span-3"><StatsPanel stats={stats} onReset={setStats} /></div>
             <div className="lg:col-span-2">{!leakFocus && <LeakFinder result={leakResult} onPractice={practiceLeak} />}</div>
           </section>
+          {!leakFocus && !queueFocus && <ProgressCard weeks={progressWeeks} grades={spotGrades} now={nowMs()} />}
 
           <PlayModes onOpen={onOpenMode} />
         </div>

@@ -3,9 +3,13 @@
 // (top 44), so the winning cards stay in view. The bet piles that sit there have
 // already been collected into the pot by the time it shows.
 import useMoney from './useMoney';
+import { useEffect } from 'react';
+import { playSound } from '../../ui/sound';
 
 export default function WinBanner({ win }) {
   const fmt = useMoney();
+  const on = !!win;
+  useEffect(() => { if (on) playSound('win'); }, [on]);
   if (!win) return null;
   return (
     <div

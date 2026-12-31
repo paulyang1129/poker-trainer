@@ -1,5 +1,8 @@
 // Casino-style action buttons — shared by both game modes.
+import { useEffect, useRef } from 'react';
 import useMoney from './useMoney';
+import { shortcutAllowed, actionKey, onScreen } from '../../ui/shortcuts';
+import { playSound, yourTurnCue } from '../../ui/sound';
 
 const BTN = {
   fold: {
@@ -54,9 +57,38 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
   const fmt = useMoney();
   const facingBet = toCall > 0;
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
+  const boxRef = useRef(null);
+  const live = useRef({});
+  live.current = { onAction, disabled, raiseLocked, facingBet };
+
+  // Keys: F fold, C (or K) check or call, R (or B) raise or bet. They act only
+  // while these buttons are on screen and enabled, with no raise menu or panel open.
+  useEffect(() => {
+    const onKey = (e) => {
+      const want = actionKey(e.key);
+      if (!want || !shortcutAllowed(e)) return;
+      const { onAction: act, disabled: off, raiseLocked: locked, facingBet: facing } = live.current;
+      if (off || !onScreen(boxRef.current)) return;
+      if (document.querySelector('.raise-popup')) return;
+      if (want === 'raise' && locked) return;
+      e.preventDefault();
+      const id = want === 'call' ? (facing ? 'call' : 'check') : want;
+      if (id === 'fold' || id === 'check') playSound(id);
+      act(id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Your turn: a short sound (and a buzz on phones) when the buttons come alive
+  // on the table you're looking at.
+  const ready = !disabled;
+  useEffect(() => {
+    if (ready && onScreen(boxRef.current) && !document.hidden) yourTurnCue();
+  }, [ready]);
 
   return (
-    <div data-testid="main-action-buttons" className="space-y-2">
+    <div ref={boxRef} data-testid="main-action-buttons" className="space-y-2">
       <p className="action-label text-center text-[10px] text-gray-400 uppercase tracking-widest">Your action</p>
       <div className={`grid gap-2 ${actions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {actions.map(id => {
@@ -78,7 +110,12 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
             <button
               key={id}
               data-testid={`action-${id}`}
-              onClick={() => !isDisabled && onAction(id)}
+              aria-keyshortcuts={id === 'fold' ? 'F' : id === 'raise' ? 'R' : 'C'}
+              onClick={() => {
+                if (isDisabled) return;
+                if (id === 'fold' || id === 'check') playSound(id);
+                onAction(id);
+              }}
               disabled={isDisabled}
               className={`action-btn relative rounded-2xl py-5 px-2 flex flex-col items-center gap-1.5
                 transition-all duration-150 active:scale-95 active:brightness-90

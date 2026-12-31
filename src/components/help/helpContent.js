@@ -86,7 +86,7 @@ export const KEY_SHORTCUTS = [
   { keys: 'F', what: 'Fold' },
   { keys: 'C', what: 'Check or call' },
   { keys: 'R', what: 'Raise or bet (opens the raise menu)' },
-  { keys: '1 to 4', what: 'In the raise menu: pick a size' },
+  { keys: '1 to 6', what: 'In the raise menu: pick a size, left to right' },
   { keys: 'Enter', what: 'In the raise menu: confirm' },
   { keys: 'Esc', what: 'Close the raise menu or a panel' },
   { keys: '?', what: 'Show these keys' },

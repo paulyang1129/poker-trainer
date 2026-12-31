@@ -58,10 +58,18 @@ export const SOUNDS = {
   win:   (ac, o) => { [523, 659, 784, 1047].forEach((f, i) => tone(ac, o, { f, len: 0.18, at: i * 0.08, type: 'triangle', gain: 0.3 })); },
 };
 
+// The same sound twice inside this gap plays once (a whole flop is one deal sound,
+// several bets landing together one chip sound).
+const GAP_MS = 140;
+const lastPlayed = {};
+
 // Play a sound by name if sounds are on. Never throws.
 export function playSound(name) {
   const s = getSettings();
   if (!s.sound || !(s.volume > 0) || !SOUNDS[name]) return false;
+  const now = Date.now();
+  if (lastPlayed[name] && now - lastPlayed[name] < GAP_MS) return false;
+  lastPlayed[name] = now;
   const ac = audio();
   if (!ac) return false;
   try {

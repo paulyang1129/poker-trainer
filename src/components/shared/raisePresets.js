@@ -41,8 +41,10 @@ export function raiseSizing({ pot, playerSB, oppSB, playerChips, maxOppTotal = n
         { label: 'Pot', total: potRaise(1) },
       ]
     : [
+        { label: '⅓ Pot', total: potRaise(1 / 3) },
         { label: '½ Pot', total: potRaise(0.5) },
         { label: '⅔ Pot', total: potRaise(2 / 3) },
+        { label: '¾ Pot', total: potRaise(0.75) },
         { label: 'Pot',   total: potRaise(1) },
       ];
   // Drop sizes that reach the All In amount (All In covers them) and repeats.

@@ -5,6 +5,9 @@ import ErrorBoundary from './components/shared/ErrorBoundary'
 import './fonts.css'
 import './index.css'
 import { startCloud } from './platform/cloudSync'
+import { startWebApp } from './platform/webApp'
+
+startWebApp()
 
 // A device signed in to cloud save catches up with its save first (at most a
 // couple of seconds), so every screen starts from the newest progress.

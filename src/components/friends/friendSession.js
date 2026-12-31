@@ -612,6 +612,7 @@ export function preActionMove(queued, legal) {
     const ok = queued.callCost === 0 ? legal.toCall === 0 : legal.toCall <= queued.callCost;
     return ok ? { type: 'call' } : null;
   }
+  if (queued.id === 'callAny') return { type: legal.canCheck ? 'check' : 'call' };
   if (queued.id === 'raise' && legal.canRaise) return { openRaise: true };
   return null;
 }

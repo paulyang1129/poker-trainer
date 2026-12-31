@@ -30,7 +30,8 @@ import WelcomeSheet, { TRAINER_FILTERS_EVENT } from './components/help/WelcomeSh
 import YourData from './components/profile/YourData';
 import LegalPage from './components/legal/LegalPage';
 import NotFound from './components/legal/NotFound';
-import { HELP_EVENT, welcomeDue, helpFromHash } from './components/help/welcomeState';
+import { HELP_EVENT, welcomeDue, helpFromHash, openHelp } from './components/help/welcomeState';
+import { shortcutAllowed } from './ui/shortcuts';
 import { currentPage, navigate, pageLinkProps, ROUTE_EVENT } from './ui/route';
 import { setSetting } from './ui/settings';
 import { setActiveTableTab } from './ui/tableMoney';
@@ -316,6 +317,17 @@ export default function App() {
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onFront);
     return () => { window.removeEventListener('storage', onStorage); document.removeEventListener('visibilitychange', onFront); };
+  }, []);
+
+  // "?" anywhere (outside a text box) opens Help at the keyboard keys.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== '?' || !shortcutAllowed(e)) return;
+      e.preventDefault();
+      openHelp('keys');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   useEffect(() => {

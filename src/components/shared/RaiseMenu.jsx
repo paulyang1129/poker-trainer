@@ -6,10 +6,11 @@
 // button meant different things in the Trainer and Bot Practice, and the
 // no-bet presets ignored chips the player already had in (the BB's option):
 // "½ Pot" could be no raise at all and "Pot" only a min-raise.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BIG_BLIND } from '../../engine/constants';
 import useMoney from './useMoney';
 import { raiseSizing } from './raisePresets';
+import { shortcutAllowed } from '../../ui/shortcuts';
 
 // minRaiseTotal: the smallest legal "raise to", when the game's own rules already
 // know it (Friends tables); otherwise it is worked out here. bigBlind: the table's
@@ -55,6 +56,31 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   const potShare = potAfterCall > 0 ? Math.round(((custom - (facingBet ? oppSB : playerSB)) / potAfterCall) * 100) : null;
   const step = (dir) => applyTotal(custom + dir * bigBlind);
 
+  // Keys: 1 to 9 pick a size, Enter confirms the amount shown, Esc closes. Enter
+  // in the amount box first takes what was typed (the box's own handler).
+  const live = useRef({});
+  live.current = { presets, custom, customExtra, onRaise, onCancel };
+  useEffect(() => {
+    const onKey = (e) => {
+      const { presets: ps, custom: amt, customExtra: more, onRaise: raise, onCancel: cancel } = live.current;
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+        e.preventDefault(); cancel?.(); return;
+      }
+      if (!shortcutAllowed(e)) return;
+      if (/^[1-9]$/.test(e.key)) {
+        const p = ps[Number(e.key) - 1];
+        if (p && p.extra > 0) { e.preventDefault(); raise(p.total); }
+      } else if (e.key === 'Enter') {
+        const t = e.target;
+        if (t && t.tagName && ['BUTTON', 'A'].includes(t.tagName)) return; // the focused button's own click
+        if (more > 0) { e.preventDefault(); raise(amt); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // A sheet that sits directly above the action buttons (it used to float over
   // the table and hid the player's hole cards and the board while sizing).
   return (
@@ -71,10 +97,12 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
         >✕</button>
       </div>
 
-      <div className={`grid gap-2 px-3 pt-3 pb-2 ${presets.length >= 4 ? 'grid-cols-4' : presets.length === 3 ? 'grid-cols-3' : presets.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-        {presets.map(({ label, total, extra }) => (
+      <div className={`grid gap-2 px-3 pt-3 pb-2 ${presets.length >= 5 ? 'grid-cols-3' : presets.length === 4 ? 'grid-cols-4' : presets.length === 3 ? 'grid-cols-3' : presets.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+        {presets.map(({ label, total, extra }, i) => (
           <button
             key={label}
+            data-testid={`raise-preset-${i + 1}`}
+            aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
             onClick={() => onRaise(total)}
             disabled={extra <= 0}
             className="bg-white/5 border border-white/10 hover:bg-amber-900/40 hover:border-amber-600/50 rounded-xl py-2.5 px-1 flex flex-col items-center gap-0.5 transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
