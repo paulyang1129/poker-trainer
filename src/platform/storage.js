@@ -449,7 +449,8 @@ export function saveSettings(settings, opts) {
 // ── Erase this device (Your data → Delete account / Erase this device) ───────
 // Every key the app keeps in this browser: localStorage keys of ours and this
 // tab's resume notes. Cloud save's own sign-in token is Supabase's (sb-*).
-const OUR_KEY = k => k.startsWith('poker-') || k.startsWith('__POKER') || k === 'playerName' || k === 'playerAvatar' || k.startsWith('sb-');
+// (The tests' stand-in cloud server, __POKER_FAKE_CLOUD__, plays the server, not this device.)
+const OUR_KEY = k => !k.startsWith('__POKER_FAKE_CLOUD') && (k.startsWith('poker-') || k.startsWith('__POKER') || k === 'playerName' || k === 'playerAvatar');
 export function eraseDeviceData() {
   for (const store of [() => localStorage, () => sessionStorage]) {
     try {

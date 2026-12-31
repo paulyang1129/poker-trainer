@@ -599,7 +599,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const qf = queueFocusRef.current;
     if (!SITUATION_BY_ID[ovId] && qf) {
       const next = dueItems(loadReviewQueue(), nowMs()).filter(it => it.kind === 'spot' && SITUATION_BY_ID[it.id] && !qf.done.includes(it.key));
-      if (!next.length) { stopQueueRun(qf.played ? `All caught up: ${qf.right} of ${qf.played} right.` : 'Nothing is due right now.'); return; }
+      if (!next.length) {
+        stopQueueRun(qf.played ? `All caught up: ${qf.right} of ${qf.played} right.` : 'Nothing is due right now.');
+        if (phase === 'showdown') finishSituations(); // back to the lobby, where the score shows
+        return;
+      }
       const it = next[0];
       const nf = { ...qf, done: [...qf.done, it.key], left: next.length - 1 };
       queueFocusRef.current = nf; setQueueFocus(nf);
