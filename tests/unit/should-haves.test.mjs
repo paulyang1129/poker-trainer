@@ -259,7 +259,7 @@ test('each badge from what is saved', () => {
   const stats = { modes: { bots: { hands: 100 }, friends: { hands: 1 } } };
   const ids = metAchievements({ practiceDays: { '2026-12-01': 100 }, sngResults: [{ place: 2 }, { place: 1 }], playerStats: stats, quizBest: 10 });
   assert.deepEqual(ids, ['first-spot', 'spots-100', 'quiz-10', 'bots-100', 'sng-win', 'friends-first']);
-  assert.equal(ACHIEVEMENTS.length, 7);
+  assert.equal(ACHIEVEMENTS.length, 8, 'seven, and the weekly challenge badge (second gap review #14)');
 });
 test('a badge once earned stays, with when; New until seen', () => {
   let { saved, newIds } = updateAchievements(null, { practiceDays: { '2026-12-01': 1 } }, 500);
