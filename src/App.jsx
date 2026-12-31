@@ -3,6 +3,7 @@ import CardSlot from './components/evaluator/CardSlot';
 import CardPicker from './components/evaluator/CardPicker';
 import HandResult from './components/evaluator/HandResult';
 import EvaluatorTab, { MODE_PREF } from './components/evaluator/EvaluatorTab';
+import { CHART_EVENT } from './components/evaluator/ChartsTool';
 import DealMeIn from './components/trainer/DealMeIn';
 import { PLAYER_AVATARS, SeatAvatar } from './components/shared/PlayerAvatars';
 import BotPractice from './components/botpractice/BotPractice';
@@ -359,6 +360,13 @@ export default function App() {
   // say which table (cash or Sit & Go) its setup should show.
   const [botsModeRequest, setBotsModeRequest] = useState(null);
   const openMode = (id, mode) => {
+    // A chart hand from the review queue: Review → Charts on that hand.
+    if (id === 'charts') {
+      savePref(MODE_PREF, 'charts');
+      handleTabChange('evaluator');
+      setTimeout(() => window.dispatchEvent(new CustomEvent(CHART_EVENT, { detail: { chart: mode } })), 0);
+      return;
+    }
     if (id === 'bots' && mode) {
       savePref('poker-trainer-botMode', mode);
       setBotsModeRequest({ mode, at: Date.now() });

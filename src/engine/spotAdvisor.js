@@ -267,6 +267,7 @@ function defaultRaise(spot) {
 function preflopChart(sit, ctx, traits, spot, heroPos, iterations, final) {
   const RV = BRAIN_RANKS;
   const cells = {};
+  const jams = {};    // hands whose raise is all in (the Charts tool calls it Jam)
   const counts = { raise: 0, call: 0, check: 0, fold: 0 };
   const rng = seededRng(7);
   for (let i = RV.length - 1; i >= 0; i--) {
@@ -281,13 +282,14 @@ function preflopChart(sit, ctx, traits, spot, heroPos, iterations, final) {
       const d = preflopMove({ ...sit, hole: [c1, c2] }, ctx, traits, rng, iterations, final);
       const m = moveOf(d, spot, heroPos);
       cells[cls] = m.act;
+      if (m.allIn) jams[cls] = true;
       const combos = pair ? 6 : suited ? 4 : 12;
       counts[m.act] += combos / 1326;
     }
   }
   const sorted = Object.keys(cells).sort((a, b) => HAND_PERCENTILE[a] - HAND_PERCENTILE[b]);
   return {
-    cells, counts,
+    cells, counts, jams,
     // Moves played by the hands just above and below this one in strength.
     near(cls) {
       const i = sorted.indexOf(cls);

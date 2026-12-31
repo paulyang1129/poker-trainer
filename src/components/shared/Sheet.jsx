@@ -88,7 +88,7 @@ export function Toggle({ id, checked, onChange, testId, label }) {
 // A row of choices, one on (Normal / Fast / Off).
 export function Segmented({ options, value, onChange, testId, label }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-full p-0.5" style={{ background: '#2a2a30' }} data-testid={testId}>
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap rounded-full p-0.5" style={{ background: '#2a2a30' }} data-testid={testId}>
       {options.map(o => (
         <button key={o.id} type="button" role="radio" aria-checked={value === o.id} data-value={o.id}
           onClick={() => onChange(o.id)}
