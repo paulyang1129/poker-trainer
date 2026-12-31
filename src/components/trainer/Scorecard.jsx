@@ -8,7 +8,7 @@ import { evaluateBestHand } from '../../engine/handEvaluator';
 import { fmt } from '../../engine/constants';
 import { getRating } from '../../engine/decisionAnalyzer';
 import RangeGrid from './RangeGrid';
-import { handLetterGrade } from '../../engine/trainerGrade';
+import { handLetterGrade, verdictOf, VERDICT_LABEL } from '../../engine/trainerGrade';
 import CopyHandButton from '../shared/CopyHandButton';
 import { trainerHandText } from '../../engine/handText';
 
@@ -103,7 +103,11 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             </p>
           )}
           {spot.retry && (
-            <p data-testid="spot-retry" className="text-[11px] text-gray-400">This was a Try again hand: practice only. Your first try is the one that counted.</p>
+            <p data-testid="spot-retry" className="text-[11px] text-gray-400">
+              {spot.firstTry
+                ? <>This was a Try again hand: practice only. Your first try counted: <span data-testid="spot-first-try" className="text-gray-200 font-semibold">{actionLabel(spot.firstTry, spot.firstTry.action)}, {VERDICT_LABEL[verdictOf(spot.firstTry)]}</span>. The grades here are for the practice moves.</>
+                : 'This was a Try again hand: practice only. Your first try is the one that counted.'}
+            </p>
           )}
           <p data-testid="spot-result" className="text-[11px] text-gray-500">
             Hand result <span className="text-gray-300 font-semibold">{spot.result}</span>. The grade is about your decisions, not the cards.

@@ -105,6 +105,12 @@ function toOppAct(a, checkAmount = 0) {
 // so the note kept for this browser tab ({ deal, review }) re-deals the very
 // same cards at your decision. A hand that had finished comes back on its
 // review (nothing is counted again: results are saved only when a hand ends).
+// The first try of a spot answered with Try again: kept (small, so it rides on
+// the reload note) for the review, which otherwise grades only the practice moves.
+const firstTryOf = (dec) => ({
+  street: dec.street, action: dec.action, facingBet: !!dec.facingBet,
+  isCorrect: !!dec.isCorrect, evDelta: Number.isFinite(dec.evDelta) ? dec.evDelta : null,
+});
 const RESUME_KEY = 'trainer';
 const newSeed = () => (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
 function resumedTrainer() {
@@ -971,6 +977,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       recordKeyGrade(d, dec);
       d.retry = true;               // the same deal object the note holds
       d.resumeArgs.retry = true;
+      // The try that counted, so the review can say how it went (the review's
+      // own grades are the practice moves played after it).
+      d.firstTry = firstTryOf(dec);
+      d.resumeArgs.firstTry = d.firstTry;
       setDrill({ ...d });
       drillRef.current = d;
     }
@@ -985,6 +995,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     recordKeyGrade(d, dec);
     d.retry = true;
     d.resumeArgs.retry = true;
+    d.firstTry = firstTryOf(dec);
+    d.resumeArgs.firstTry = d.firstTry;
     writeNote();
   };
 
@@ -1305,7 +1317,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           ) : (
             <div className="min-w-0">
               <p className="text-[14px]" style={{ color: 'var(--lobby-muted)' }}>Your next spot</p>
-              <h2 className="text-[24px] lg:text-[28px] font-bold leading-tight mt-1">{spotLine(nextUsed)}</h2>
+              <h2 className="text-[24px] lg:text-[28px] font-bold leading-tight mt-1">{spotLine({ ...nextUsed, group: drillGroup })}</h2>
               <p className="text-[14px] mt-1" style={{ color: 'var(--lobby-muted)' }}>
                 <span className="font-medium" style={{ color: 'var(--lobby-green)' }}>{nextHands.toLocaleString('en-US')} situations</span>. Play it out, then see each decision graded.
               </p>
@@ -1385,6 +1397,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
             result: bbText(chipDelta),
             leak: drill.leakId && leakFocus?.id === drill.leakId ? { title: drill.leakTitle, ...focusScore } : null,
             retry: !!drill.retry,
+            firstTry: drill.firstTry ?? drill.resumeArgs?.firstTry ?? null,
           } : null}
           onDone={drill ? finishSituations : null}
         />
