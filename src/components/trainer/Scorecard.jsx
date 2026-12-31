@@ -9,6 +9,8 @@ import { fmt } from '../../engine/constants';
 import { getRating } from '../../engine/decisionAnalyzer';
 import RangeGrid from './RangeGrid';
 import { handLetterGrade } from '../../engine/trainerGrade';
+import CopyHandButton from '../shared/CopyHandButton';
+import { trainerHandText } from '../../engine/handText';
 
 const ACTION_LABEL = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise' };
 // Putting chips into an unopened postflop pot is a bet, not a raise.
@@ -299,6 +301,14 @@ export default function Scorecard({ decisions, holeCards, fullBoard, oppHoleCard
             );
           })}
         </div>
+      )}
+
+      {decisions.length > 0 && (
+        <CopyHandButton testId="scorecard-copy"
+          getText={() => trainerHandText({
+            spot, holeCards, board: fullBoard, decisions,
+            result: oc ? `${oc.text}${chipDelta ? ` (${chipDelta > 0 ? '+' : ''}${fmt(chipDelta)})` : ''}` : '',
+          })} />
       )}
 
       {/* Deal again — sticky at the bottom so it's one tap from anywhere in the review */}

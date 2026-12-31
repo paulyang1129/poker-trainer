@@ -829,6 +829,10 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
   const dealHand = (botsForHand, currentPlayerChips, blinds = null) => {
     const smallBlind = blinds?.sb ?? smallBlindNow;
     const bigBlind   = blinds?.bb ?? bigBlindNow;
+    // A Sit & Go's late levels add an ante (engine/sitAndGo.js anteFor): every
+    // seat puts it straight into the pot before the blinds; a stack too short
+    // for it goes all in on it.
+    const ante       = Math.max(0, Math.floor(blinds?.ante ?? 0));
     const deck = createDeck();
     let idx    = 0;
     const pCards = [deck[idx++], deck[idx++]];
@@ -859,7 +863,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     // Seat 0 = player, seats 1..N = bots[i-1].
     // Cap blinds at the actual chip count to handle short-stack all-ins.
     const rawPlayerBlind = sbSeatIdx === 0 ? smallBlind : bbSeatIdx === 0 ? bigBlind : 0;
-    const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips);
+    const playerAnte     = Math.min(ante, currentPlayerChips);
+    const playerBlind    = Math.min(rawPlayerBlind, currentPlayerChips - playerAnte);
 
     // Allow tests to override a specific bot's chip count, e.g. { 0: 500 } to short-stack bot 0.
     const _testChips = testOverrides().botChips ?? {};
@@ -867,7 +872,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       const seatIdx  = i + 1;
       const chips    = _testChips[i] != null ? _testChips[i] : bot.chips;
       const rawBlind = seatIdx === sbSeatIdx ? smallBlind : seatIdx === bbSeatIdx ? bigBlind : 0;
-      const blind    = Math.min(rawBlind, chips); // cap to actual chips
+      const anteIn   = Math.min(ante, chips);
+      const blind    = Math.min(rawBlind, chips - anteIn); // cap to actual chips
       return {
         ...bot,
         handStartChips: chips,
@@ -875,7 +881,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
         holeCards: [deck[idx++], deck[idx++]],
         folded: false, streetBet: blind,
         ctx: { didRaisePreflop: false, flopCbetMade: false, turnHadDraw: false },
-        chips: chips - blind,
+        chips: chips - anteIn - blind,
+        anteIn,
       };
     });
     const community      = [deck[idx++], deck[idx++], deck[idx++], deck[idx++], deck[idx++]];
@@ -895,8 +902,9 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       for (let ci = 0; ci < 5 && ci < _testCommunity.length; ci++) community[ci] = _testCommunity[ci];
     }
 
-    const newPlayerChips = currentPlayerChips - playerBlind;
-    const startPot       = playerBlind + freshBots.reduce((s, b) => s + b.streetBet, 0);
+    const newPlayerChips = currentPlayerChips - playerAnte - playerBlind;
+    const antePot        = playerAnte + freshBots.reduce((s, b) => s + (b.anteIn || 0), 0);
+    const startPot       = antePot + playerBlind + freshBots.reduce((s, b) => s + b.streetBet, 0);
 
     handStartChipsRef.current = currentPlayerChips;
 
@@ -919,6 +927,10 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       // A Sit & Go hand is played for tournament chips (the profile's biggest
       // win and chip totals leave it out: engine/playerStats.js).
       handRecordRef.current.mode = sngRef.current ? 'sng' : 'cash';
+      if (playerAnte > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'ante', amount: playerAnte, street: 'preflop' });
+      freshBots.forEach(b => {
+        if ((b.anteIn || 0) > 0) recordAction(handRecordRef.current, { actor: String(b.id), action: 'ante', amount: b.anteIn, street: 'preflop' });
+      });
       if (playerBlind > 0) recordAction(handRecordRef.current, { actor: 'player', action: 'blind', amount: playerBlind, street: 'preflop' });
       freshBots.forEach(b => {
         if ((b.streetBet || 0) > 0) recordAction(handRecordRef.current, { actor: String(b.id), action: 'blind', amount: b.streetBet, street: 'preflop' });
@@ -947,7 +959,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     setPlayerHoleCards(pCards);
     setFullBoard(community);
     setPot(startPot);
-    setStreetPot(0);
+    setStreetPot(antePot); // the antes are in the middle from the deal
     // The blinds are the bet to match while the first bots act, so the queued
     // action reads "Call 1,000" (it read "Check" while tableBet was 0).
     setTableBet(Math.max(playerBlind, ...freshBots.map(b => b.streetBet || 0)));
@@ -987,7 +999,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     }, {
       over: {
         phase: 'preflop', bots: finalBots, playerChips: newPlayerChips, playerHoleCards: pCards, fullBoard: community,
-        pot: startPot + potAdded, streetPot: 0, tableBet: tBet, playerStreetBet: playerBlind,
+        pot: startPot + potAdded, streetPot: antePot, tableBet: tBet, playerStreetBet: playerBlind,
         playerActedThisStreet: false, raiseLocked: preflopRaiseLocked, lastActions: {},
       },
       then: activePre.length === 0
@@ -1272,7 +1284,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     if (!next.finish) {
       const was = blindsAt(before.handsPlayed, before.speedId);
       const now = blindsAt(next.handsPlayed, next.speedId);
-      if (now.level > was.level) notes.push(`Blinds up to ${now.sb.toLocaleString()}/${now.bb.toLocaleString()}`);
+      if (now.level > was.level) notes.push(`Blinds up to ${now.sb.toLocaleString()}/${now.bb.toLocaleString()}${now.ante ? `, ante ${now.ante.toLocaleString()}` : ''}`);
     }
     setSngNote(notes.length ? notes.join(' · ') : null);
     if (next.finish) payOutSng(next);
@@ -1296,7 +1308,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
     const bank = loadBotChips().player;
     const entry = sngEntry(level.id);
     if (bank < entry) { setPlayerChips(bank); return false; }
-    const t = createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 });
+    // startedAt: the end-of-tournament review picks this tournament's hands from the history by it.
+    const t = { ...createSitAndGo({ levelId: level.id, speedId: sngSpeed, players: botCount + 1 }), startedAt: Date.now() };
     tableShareRef.current = 0; // tournament chips: none of the bank is at the table
     addBotChips(-entry, 'table');
     handNumRef.current = 0; // hand numbers start again at 1: the history groups each sitting by them
@@ -2559,8 +2572,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
               // Sit & Go: this level's blinds and how many hands until they go up.
               // Short numbers ("1.5K/3K") so the row still fits a 360px phone at
               // the late levels; the title has them in full.
-              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level} · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>
-                Blinds {shortChips(smallBlind)}/{shortChips(bigBlind)} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
+              <span data-testid="sng-blinds" title={`Sit & Go · ${level.name} bots · level ${sngBlinds.level} · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}${sngBlinds.ante ? ` · ante ${sngBlinds.ante.toLocaleString()}` : ''}`}>
+                Blinds {shortChips(smallBlind)}/{shortChips(bigBlind)}{sngBlinds.ante ? ` · ante ${shortChips(sngBlinds.ante)}` : ''} · {sng.finish ? `level ${sngBlinds.level}` : `up in ${sngBlinds.handsLeft}`}
               </span>
             ) : (
               <span data-testid="table-level" title={`${level.name} table · blinds ${smallBlind.toLocaleString()}/${bigBlind.toLocaleString()}`}>{level.name}</span>

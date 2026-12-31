@@ -31,6 +31,8 @@ import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
 import { setTableBB } from '../../ui/tableMoney';
 import InviteSheet from './InviteSheet';
+import TableHandsSheet from './TableHandsSheet';
+import { friendHandRecord, addFriendHand, normalizeFriendHands } from '../../engine/friendHands';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -275,6 +277,27 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     }
   };
 
+  // Table hands (engine/friendHands.js): each finished hand this tab sees, kept
+  // for the tab (a reload keeps them) per table code.
+  const handsKey = meta?.code ? `poker-friends-hands-${meta.code}` : null;
+  const [tableHands, setTableHands] = useState([]);
+  const [handsOpen, setHandsOpen] = useState(false);
+  useEffect(() => {
+    if (!handsKey) { setTableHands([]); return; }
+    try { setTableHands(normalizeFriendHands(JSON.parse(loadTabPref(handsKey, '[]')))); } catch { setTableHands([]); }
+  }, [handsKey]);
+  useEffect(() => {
+    if (!handsKey || !view?.hand?.result || view.hand.runout) return;
+    const rec = friendHandRecord(view, view.mySeat ?? -1);
+    if (!rec) return;
+    setTableHands(prev => {
+      if (prev.some(r => r.num === rec.num)) return prev;
+      const next = addFriendHand(prev, rec);
+      saveTabPref(handsKey, JSON.stringify(next));
+      return next;
+    });
+  }, [view, handsKey]);
+
   // Invite: a sheet with the link, a QR code, Copy and Share.
   const [inviteOpen, setInviteOpen] = useState(false);
   const share = () => setInviteOpen(true);
@@ -321,8 +344,13 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
         <InviteSheet code={meta.code} link={inviteLink(meta.code)} settings={view?.settings} onClose={() => setInviteOpen(false)} />
       )}
 
+      {handsOpen && phase === 'table' && (
+        <TableHandsSheet hands={tableHands} onClose={() => setHandsOpen(false)} />
+      )}
+
       {phase === 'table' && view && meta && (
         <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat, onOpenShop }} noteUp={!!(toast || note)}
+          onHands={() => setHandsOpen(true)}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -470,7 +498,7 @@ function TripTimes() {
   );
 }
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null, onHands = null }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
@@ -734,6 +762,11 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
         </p>
         <div className="flex gap-3 ml-auto">
+          {onHands && (
+            <button data-testid="friends-hands" onClick={onHands} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
+              Hands and ledger
+            </button>
+          )}
           {me && !me.sittingOut && me.chips > 0 && (
             <button data-testid="friends-sit-out" onClick={() => send({ t: 'sitOut' })} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
               {h && !h.result && myPlayer ? 'Sit out after this hand' : 'Sit out'}

@@ -58,6 +58,7 @@ export function actionWords(name, isHero, action, amount, to) {
   const s = isHero ? '' : 's';
   switch (action) {
     case 'blind':  return `${name} post${s} ${fmtChips(amount)}`;
+    case 'ante':   return `${name} post${s} an ante of ${fmtChips(amount)}`;
     case 'fold':   return `${name} fold${s}`;
     case 'check':  return `${name} check${s}`;
     case 'call':   return `${name} call${s} ${fmtChips(amount)}`;
@@ -94,7 +95,8 @@ export function buildReplay(record) {
   const apply = (seat, entry) => {
     const amount = Math.max(0, entry.amount || 0);
     seat.stack -= amount;
-    seat.streetBet += amount;
+    // An ante goes into the pot, not toward this street's bet.
+    if (entry.action !== 'ante') seat.streetBet += amount;
     seat.totalIn += amount;
     pot += amount;
     if (entry.action === 'fold') seat.folded = true;
@@ -137,14 +139,18 @@ export function buildReplay(record) {
   // Deal: the blinds that open the hand.
   let i = 0;
   const blinds = [];
-  while (i < actions.length && actions[i]?.action === 'blind') {
+  let antes = 0;
+  let anteEach = 0;
+  while (i < actions.length && (actions[i]?.action === 'blind' || actions[i]?.action === 'ante')) {
     const e = actions[i];
     const seat = seatFor(e.actor);
     apply(seat, e);
-    blinds.push(`${seat.name} ${fmtChips(e.amount)}`);
+    if (e.action === 'ante') { antes += Math.max(0, e.amount || 0); anteEach = Math.max(anteEach, e.amount || 0); }
+    else blinds.push(`${seat.name} ${fmtChips(e.amount)}`);
     i++;
   }
-  push({ kind: 'deal', actor: null, text: blinds.length ? `Cards dealt. Blinds: ${blinds.join(', ')}.` : 'Cards dealt.' });
+  const anteWords = antes ? ` Antes: ${fmtChips(anteEach)} each (${fmtChips(antes)}).` : '';
+  push({ kind: 'deal', actor: null, text: (blinds.length ? `Cards dealt. Blinds: ${blinds.join(', ')}.` : 'Cards dealt.') + anteWords });
 
   // Move to a later street: bets go into the pot (already counted), the new
   // cards come out. Streets skipped with no betting each get their own frame.
@@ -173,7 +179,7 @@ export function buildReplay(record) {
     const potBefore = pot;
     apply(seat, e);
     const text = actionWords(seat.name, seat.isHero, e.action, e.amount, seat.streetBet);
-    const isDecision = seat.isHero && e.action !== 'blind';
+    const isDecision = seat.isHero && e.action !== 'blind' && e.action !== 'ante';
     push({
       kind: 'action', actor: seat.id, action: e.action, text,
       decision: isDecision ? { toCall, potBefore, action: e.action, amount: e.amount || 0, to: seat.streetBet, grade: e.grade || null, entry: e } : null,

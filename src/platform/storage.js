@@ -9,6 +9,7 @@ import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
 import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
 import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
 import { addToWeeks, normalizeWeeks, weeksFromGrades } from '../engine/progress.js';
+import { normalizeAchievements, updateAchievements } from '../engine/achievements.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -359,6 +360,7 @@ export function recordSpotGrade(entry) {
   try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
   recordPracticeSpot();
   recordProgressWeek(now, !!entry?.correct);
+  checkAchievements(now);
   return all;
 }
 
@@ -414,6 +416,7 @@ export function recordPlayerHand(mode, summary, graded = null) {
     setSaved(PLAYER_STATS_KEY, JSON.stringify(next));
     window.dispatchEvent(new CustomEvent('poker-player-stats-changed'));
   } catch {}
+  checkAchievements();
   return next;
 }
 
@@ -434,6 +437,7 @@ export function loadSngResults() {
 export function recordSngResult(r) {
   const list = [...loadSngResults(), { ts: Date.now(), ...r }].slice(-50);
   try { setSaved(SNG_KEY, JSON.stringify(list)); } catch {}
+  checkAchievements();
   return list;
 }
 
@@ -502,4 +506,37 @@ export function recordReviewResult(item, correct, now = Date.now()) {
     window.dispatchEvent(new CustomEvent('poker-review-queue-changed'));
   } catch {}
   return next;
+}
+
+// Badges (engine/achievements.js): worked out from what's saved here, kept once
+// earned. checkAchievements adds any newly met; noteQuizRun saves the best chart
+// quiz streak; markAchievementsSeen clears the New marks once the profile shows them.
+export const ACHIEVEMENTS_KEY = 'poker-trainer-achievements';
+
+export function loadAchievements() {
+  try { return normalizeAchievements(JSON.parse(localStorage.getItem(ACHIEVEMENTS_KEY))); } catch { return normalizeAchievements(null); }
+}
+
+export function checkAchievements(now = Date.now()) {
+  const { saved, newIds } = updateAchievements(loadAchievements(), {
+    practiceDays: loadPracticeDays(), sngResults: loadSngResults(), playerStats: loadPlayerStats(),
+  }, now);
+  if (newIds.length) {
+    try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify(saved)); } catch {}
+    try { window.dispatchEvent(new CustomEvent('poker-achievements-changed', { detail: { newIds } })); } catch {}
+  }
+  return { saved, newIds };
+}
+
+export function noteQuizRun(streak) {
+  const cur = loadAchievements();
+  if (!(streak > cur.quizBest)) return;
+  try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify({ ...cur, quizBest: Math.floor(streak) })); } catch {}
+  checkAchievements();
+}
+
+export function markAchievementsSeen(now = Date.now()) {
+  const cur = loadAchievements();
+  if (!Object.values(cur.earned).some(ts => ts > cur.seen)) return;
+  try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify({ ...cur, seen: now })); } catch {}
 }

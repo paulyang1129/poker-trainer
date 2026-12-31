@@ -1,7 +1,73 @@
 // The end of a Sit & Go: where you finished, what you won against the entry,
 // and who went out when.
+import { useMemo } from 'react';
 import { shortChips } from './buyIn';
 import { ordinal } from '../../engine/sitAndGo.js';
+import { sngSummary, actWord } from '../../engine/sngReview.js';
+import { handToSpot } from '../../engine/handToSpot.js';
+import { loadHandHistory } from '../../platform/storage';
+import { sendToReview } from '../../ui/reviewHandoff';
+
+const STREET = { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' };
+
+// Your tournament at a glance: decisions, the worst mistakes and the biggest pots,
+// each one tap from Review a hand.
+function SngReview({ startedAt }) {
+  const sum = useMemo(() => sngSummary(loadHandHistory(), startedAt), [startedAt]);
+  if (!sum.hands) return null;
+  const review = (record) => { const setup = handToSpot(record); if (setup) sendToReview(setup); };
+  const Row = ({ testId, words, sub, record }) => {
+    const can = !!handToSpot(record);
+    return (
+      <li data-testid={testId} className="flex items-center justify-between gap-3 py-1.5" style={{ borderTop: '1px solid var(--lobby-line)' }}>
+        <span className="min-w-0">
+          <span className="block text-gray-200 truncate">{words}</span>
+          {sub && <span className="block text-[11px]" style={{ color: 'var(--lobby-muted)' }}>{sub}</span>}
+        </span>
+        {can && (
+          <button type="button" data-testid="sng-review-hand" onClick={() => review(record)} className="lobby-btn-outline shrink-0 px-3 text-xs" style={{ minHeight: 32 }}>
+            Review
+          </button>
+        )}
+      </li>
+    );
+  };
+  return (
+    <section data-testid="sng-review" className="mx-auto max-w-sm lobby-panel p-4 text-left text-sm space-y-3" aria-label="Your tournament">
+      <div>
+        <h3 className="lobby-title">Your tournament</h3>
+        <p data-testid="sng-review-line" className="text-[13px] mt-1" style={{ color: 'var(--lobby-muted)' }}>
+          {sum.hands} hand{sum.hands === 1 ? '' : 's'} played.
+          {sum.decisions ? ` ${sum.good} of ${sum.decisions} decisions were good${sum.mistakeCount ? `, ${sum.mistakeCount} ${sum.mistakeCount === 1 ? 'was a mistake' : 'were mistakes'}` : ''}.` : ''}
+        </p>
+      </div>
+      {sum.mistakes.length > 0 && (
+        <div>
+          <p className="text-[12px] font-medium mb-1" style={{ color: 'var(--lobby-red-soft)' }}>Biggest mistakes</p>
+          <ul>
+            {sum.mistakes.map((m, i) => (
+              <Row key={`m${i}`} testId="sng-mistake" record={m.record}
+                words={`Hand ${m.handNum} · ${STREET[m.street] || m.street}: ${actWord(m.action)}`}
+                sub={m.better.length ? `Better: ${m.better.join(' or ')}` : null} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {sum.biggest.length > 0 && (
+        <div>
+          <p className="text-[12px] font-medium mb-1" style={{ color: 'var(--lobby-gold)' }}>Biggest pots</p>
+          <ul>
+            {sum.biggest.map(b => (
+              <Row key={`p${b.handNum}`} testId="sng-big-pot" record={b.record}
+                words={`Hand ${b.handNum} · pot ${b.pot.toLocaleString()}`}
+                sub={b.net > 0 ? `You won ${b.net.toLocaleString()}` : b.net < 0 ? `You lost ${(-b.net).toLocaleString()}` : null} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function SitAndGoResult({ sng, canPlayAgain, onAgain, onDone }) {
   const { finish, entry, players } = sng;
@@ -37,6 +103,7 @@ export default function SitAndGoResult({ sng, canPlayAgain, onAgain, onDone }) {
           ))}
         </div>
       )}
+      {sng.startedAt && <SngReview startedAt={sng.startedAt} />}
       <div className="flex flex-col gap-3 items-center">
         {canPlayAgain && (
           <button

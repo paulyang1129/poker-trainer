@@ -11,6 +11,7 @@ import FriendsTable from './components/friends/FriendsTable';
 import ChipShop from './components/shop/ChipShop';
 import { evaluateBestHand } from './engine/handEvaluator';
 import ProfileStats from './components/profile/ProfileStats';
+import Badges from './components/profile/Badges';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
 import { loadBotChips, saveBotChips, loadPref, savePref, loadTabPref, saveTabPref, loadResume, saveResume, loadShopClaims, saveShopClaims, loadItems, saveItems, BOT_CHIPS_KEY, ITEMS_KEY, SHOP_CLAIMS_KEY } from './platform/storage';
@@ -597,6 +598,10 @@ export default function App() {
 
       {/* Lifetime stats: hands, win rate, play style (every table) */}
       <ProfileStats />
+
+      {/* Badges (engine/achievements.js) */}
+      <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
+      <Badges />
 
       {/* Chip count */}
       <div style={{ textAlign: 'center', padding: '4px 16px 12px' }}>

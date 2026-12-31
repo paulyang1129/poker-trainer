@@ -12,7 +12,7 @@ import {
   normalizeParams, buildChart, chartAnswer, chartTitle, GRID, quizQuestion, handWords,
 } from '../../engine/charts';
 import { chartKey } from '../../engine/reviewQueue';
-import { recordReviewResult } from '../../platform/storage';
+import { recordReviewResult, noteQuizRun } from '../../platform/storage';
 import { nowMs } from '../../ui/clock';
 
 export const CHART_EVENT = 'poker-open-chart';
@@ -140,6 +140,7 @@ function Quiz({ pushFold }) {
     });
     const item = { key: chartKey({ ...q.params, hand: q.hand }), kind: 'chart', id: 'chart', chart: { ...q.params, hand: q.hand }, label: `Chart: ${handWords(q.hand)}, ${chartTitle(q.params)}` };
     try { recordReviewResult(item, right, nowMs()); } catch {}
+    try { noteQuizRun(right ? score.streak + 1 : 0); } catch {}
   };
   const next = () => { setQ(quizQuestion(Math.random, { pushFold })); setPicked(null); };
   const right = picked && picked === answer;
