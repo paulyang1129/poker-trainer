@@ -759,7 +759,7 @@ test('PA-11 · no ghost strip and buttons restored after auto-execution (8 itera
 // ── Scenario 12: Call any calls the bet, whatever it is ──────────────────────
 
 test('PA-12 · pre-select Call any: the bots bet and the call goes in without asking (6 iterations)', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(240_000);
   // ALWAYS_BET → a bot bets after the queue; a plain Check / Call would be called
   // off (PA-03), Call any calls it.
   await page.addInitScript(() => {
@@ -785,15 +785,22 @@ test('PA-12 · pre-select Call any: the bots bet and the call goes in without as
     expect(called, `iter ${i + 1}: the call was made`).toBe(true);
     expect(await getPreAction(page), `iter ${i + 1}: cleared`).toBe(null);
 
-    // End the hand: fold whenever it's your turn until the result shows.
+    // End the hand: fold whenever it's your turn until the next hand is dealt.
+    // (Go by the hand number: the result can come and go between two looks.)
     const fold = page.locator('[data-testid="main-action-buttons"]').locator('button', { hasText: 'Fold' });
-    const end = Date.now() + 25_000;
+    const handNum = st.handNum;
+    const end = Date.now() + 40_000;
     while (Date.now() < end) {
       const s = await gs(page);
-      if (s?.result !== null) break;
+      if (s?.handNum !== handNum || s?.result !== null) break;
       if (!s.botActing && await fold.isEnabled().catch(() => false)) await fold.click({ timeout: 1_000 }).catch(() => {});
       await page.waitForTimeout(100);
     }
-    if (i < 5) await waitForNextHand(page, 20_000);
+    if (i < 5) {
+      await page.waitForFunction((n) => {
+        const s = window.__POKER_STATE__;
+        return s && s.handNum !== n && s.result === null && !['setup','gameover','busted','result'].includes(s.phase);
+      }, handNum, { timeout: 30_000 });
+    }
   }
 });

@@ -97,7 +97,7 @@ export default function HelpSheet({ section = '', onClose, onOpenSettings }) {
                   </svg>
                 </button>
               </h3>
-              {on && <div id={`help-body-${s.id}`} className="px-3 pb-3">{<Body id={s.id} />}</div>}
+              {on && <div id={`help-body-${s.id}`} data-testid={`help-body-${s.id}`} className="px-3 pb-3">{<Body id={s.id} />}</div>}
             </section>
           );
         })}
