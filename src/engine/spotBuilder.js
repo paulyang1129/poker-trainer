@@ -179,7 +179,7 @@ export function buildSpot(setup) {
     if (done || !toAct) { error = { move: mv, index: valid, reason: 'The hand was already over before this move.' }; break; }
     if (mv.pos !== toAct) { error = { move: mv, index: valid, reason: `It was ${toAct}'s turn, not ${mv.pos}'s.` }; break; }
     const p = P[toAct];
-    const opt = optionsFor(p, tableBet, lastRaise);
+    const opt = optionsFor(p, tableBet, lastRaise, P);
     let act = mv.act;
     const before = p.streetBet;
     let label;
@@ -235,19 +235,21 @@ export function buildSpot(setup) {
     n, positions, players, street, pot, tableBet, toAct, done,
     winner: done === 'folded' ? live()[0] : null,
     uncalled, wonPot: r1(pot - uncalled),
-    options: toAct ? optionsFor(P[toAct], tableBet, lastRaise) : null,
+    options: toAct ? optionsFor(P[toAct], tableBet, lastRaise, P) : null,
     log, streets, valid, error, ante, sb: sbSize(setup),
     order: street === 'preflop' ? preflopOrder(n) : postflopOrder(n),
   };
 }
 
 // What a player may do: check or call, and the raise range (to-amounts).
-function optionsFor(p, tableBet, lastRaise) {
+function optionsFor(p, tableBet, lastRaise, P = {}) {
   const toCall = r1(Math.max(0, tableBet - p.streetBet));
   const maxTo = r1(p.streetBet + p.stack);
   // A player who has acted and wasn't re-opened by a full raise can only call.
   const reopened = !p.acted;
-  const canRaise = reopened && maxTo > tableBet;
+  // Nobody could answer a raise when everyone else still in is all in.
+  const someoneCanCall = Object.values(P).some(q => q !== p && !q.folded && !q.allIn);
+  const canRaise = reopened && maxTo > tableBet && (someoneCanCall || !Object.keys(P).length);
   const minTo = r1(Math.min(maxTo, tableBet === 0 ? Math.max(1, lastRaise) : tableBet + lastRaise));
   return { toCall: Math.min(toCall, p.stack), canCheck: toCall === 0, canRaise, minTo, maxTo, callAllIn: toCall >= p.stack };
 }

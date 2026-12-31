@@ -32,6 +32,7 @@ import { seededRng } from './botBrain/rng.js';
 import { cardId, scoreIds, handClass, HAND_PERCENTILE, RANKS as BRAIN_RANKS } from './botBrain/cards.js';
 import { startingHandName } from './handNames.js';
 import { winnablePot } from './callCost.js';
+import { allInRangeWidth } from './shoveRange.js';
 const handName = (a, b) => startingHandName([a, b]);
 
 // The brain works in chips; 100 chips to the big blind keeps its rounding
@@ -132,6 +133,14 @@ export function adviseSpot(setup, { iterations = 4000 } = {}) {
   const hero = spot.players.find(p => p.pos === setup.hero);
   const traits = effectiveTraits(TRAITS, {}, (sit.stack + sit.streetBet) / BB);
   const ctx = buildContext(sit, traits, null);
+  // A re-raise all in before the flop is as wide as the stack is short: a 12 BB
+  // re-shove is a third of hands, not the few percent of a deep 3-bet.
+  if (spot.street === 'preflop') {
+    for (const o of ctx.opponents) {
+      const p = spot.players.find(q => q.pos === o.id);
+      if (p?.allIn && (o.preLine === '3bet' || o.preLine === '4bet')) o.width = Math.max(o.width, allInRangeWidth(p.invested));
+    }
+  }
   const rng = seededRng(seedOf(setup, spot));
   const toCall = spot.options.toCall;
   const winPot = heroPot(setup, spot);      // the pot a call can win (no unmatched excess)

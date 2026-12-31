@@ -21,6 +21,7 @@ import {
   heroView, heroLegal, heroGradeCtx, decisionPoint, gradeMultiwayDecision, posName, heroActsLast, reseatAdvice,
 } from '../../engine/multiwaySpots.js';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { adviseMove, setupFromTable } from '../../engine/handAdvice.js';
 import { BIG_BLIND, fmt } from '../../engine/constants';
 import { testOverrides } from '../../engine/testOverrides.js';
 
@@ -136,12 +137,15 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
     if (decisionsRef.current.length === 0) {
       result = gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo);
     } else {
-      // Later decisions: the usual grading, in position when you act last after
-      // the flop. The grading only knows the heads-up seats (the button in
-      // position, the big blind out of it), so its words are fitted to your
-      // real seat (reseatAdvice): the cutoff isn't told "from the big blind".
+      // Later decisions. The fallback grading only knows the heads-up seats (the
+      // button in position, the big blind out of it), so its words are fitted to
+      // your real seat (reseatAdvice): the cutoff isn't told "from the big blind".
+      // Graded by the spot advisor (the same one the key decision and the
+      // Review tab use) from the hand as it stands; the rules of thumb only if
+      // the advisor can't read the table.
       const inPos = heroActsLast(t, heroSeat);
-      result = reseatAdvice(evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
+      result = adviseMove(setupFromTable(t, heroSeat, deal.seats), graded, { raiseToChips: raiseTo, bigBlind: BIG_BLIND })
+        ?? reseatAdvice(evaluateDecision(t.hand.street, graded, p.hole, board, inPos ? 'BTN' : 'BB', {
         pot: point.winPot, toCall, tableBet: t.hand.tableBet, raiseTo, stack: t.seats[heroSeat].chips + p.streetBet, bigBlind: BIG_BLIND,
         ...heroGradeCtx(t, heroSeat),
       }), deal.seats[heroSeat].pos, inPos);
