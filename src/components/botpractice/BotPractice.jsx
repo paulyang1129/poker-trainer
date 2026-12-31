@@ -36,6 +36,8 @@ import {
   initHandRecord, recordAction, finalizeHandRecord,
 } from '../../engine/handHistory';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { adviseMove } from '../../engine/handAdvice.js';
+import { handToSpot } from '../../engine/handToSpot';
 import { callCost, winnablePot } from '../../engine/callCost.js';
 import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, openingPending, runBotTurns, canAnswerRaise, openingCallOnly, refundBotUncalled } from '../../engine/bettingRound';
 import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
@@ -1802,6 +1804,25 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
 
   // ── Action handlers ───────────────────────────────────────────────────────────
 
+  // Your decision graded by the spot advisor (the same one the Trainer and the
+  // Review tab use) from the hand so far: everyone's starting stack and seat,
+  // every move before this one and the board. The rules of thumb (evaluateDecision
+  // with ctx) only if the advisor can't read the hand.
+  const gradeHeroMove = (street, action, board, raiseTo, ctx) => {
+    let adv = null;
+    try {
+      const rec = handRecordRef.current;
+      const st = rec?.startingStacks;
+      if (rec && st) {
+        const players = [{ id: 'player', position: playerPositionRef.current, start: st.player },
+          ...(st.bots || []).map(b => ({ id: String(b.id), position: b.position, start: b.chips }))];
+        const setup = handToSpot({ players, actions: rec.actions, blinds: rec.blinds, playerHoleCards: rec.playerHoleCards, board: [], botHoleCards: {} });
+        if (setup) adv = adviseMove({ ...setup, board: [0, 1, 2, 3, 4].map(i => board[i] ?? null), oppCards: {} }, action, { raiseToChips: raiseTo, bigBlind });
+      }
+    } catch { adv = null; }
+    return adv ?? evaluateDecision(street, action, playerHoleCards, board, playerPositionRef.current, ctx);
+  };
+
   const handleAction = (action) => {
     // BUG E FIX: heroFolding=true means the fold animation is in flight; ignore extra clicks.
     if (phase === 'result' || phase === 'busted' || botActing || !!potWinAnim?.length || heroFolding || handEnding) return;
@@ -1832,7 +1853,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       try {
         let _grade = null;
         try {
-          const _r = evaluateDecision(phase, 'fold', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          const _r = gradeHeroMove(phase, 'fold', _actionBoard, 0, _gradeCtx);
           _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
@@ -1878,7 +1899,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       try {
         let _grade = null;
         try {
-          const _r = evaluateDecision(phase, 'call', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          const _r = gradeHeroMove(phase, 'call', _actionBoard, 0, _gradeCtx);
           _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
@@ -1894,7 +1915,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       try {
         let _grade = null;
         try {
-          const _r = evaluateDecision(phase, 'check', playerHoleCards, _actionBoard, playerPositionRef.current, _gradeCtx);
+          const _r = gradeHeroMove(phase, 'check', _actionBoard, 0, _gradeCtx);
           _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
         } catch {}
@@ -1978,7 +1999,7 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
       const playerRaiseAction = finalPlayerChips === 0 ? 'all-in' : (currentToCall === 0 ? 'bet' : 'raise');
       let _grade = null;
       try {
-        const _r = evaluateDecision(phase, 'raise', playerHoleCards, board, playerPositionRef.current, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet, bigBlind });
+        const _r = gradeHeroMove(phase, 'raise', board, raiseTotal, { pot, toCall: currentToCall, tableBet, raiseTo: raiseTotal, stack: playerChips + playerStreetBet, bigBlind, canRaise: true });
         _grade = { verdict: _r.rating.tier, evDelta: _r.evDelta, correctActions: _r.correctActions, isCorrect: _r.isCorrect, why: _r.shortFeedback ?? null, sizing: _r.sizing ?? null, facingBet: _facing };
           if (_grade.verdict === 'mistake' && sessionRef.current) sessionRef.current.mistakes += 1;
       } catch {}

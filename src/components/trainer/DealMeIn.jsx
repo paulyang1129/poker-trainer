@@ -18,6 +18,7 @@ import { createTrainerOpponent } from '../../engine/botBrain/tableBots.js';
 import { getBoardAtStreet } from '../../engine/gtoLogic';
 import { evaluateBestHand } from '../../engine/handEvaluator';
 import { evaluateDecision } from '../../engine/decisionAnalyzer';
+import { adviseMove, setupFromHeadsUp } from '../../engine/handAdvice.js';
 import { loadStats, recordHand, loadDrillStats, recordDrill, loadPref, savePref, recordPlayerHand,
   loadSpotGrades, recordSpotGrade, loadPlayerStats, loadPracticeDays, loadResume, saveResume } from '../../platform/storage';
 import { seededRng } from '../../engine/botBrain/rng.js';
@@ -987,6 +988,20 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     writeNote();
   };
 
+  // A decision after the spot's key one, graded by the spot advisor (the same one
+  // the key decision and the Review tab use) from the hand as it stands: the
+  // stacks the spot was dealt with, the action so far (history: the log before
+  // this move) and the board. The rules of thumb only if the advisor can't answer.
+  const gradeLater = (action, board, history, raiseTo, ctx) => {
+    const d = drillRef.current;
+    const setup = d ? setupFromHeadsUp({
+      heroPos: game.position, heroCards: game.holeCards, board, history,
+      heroStart: d.stackStart, oppStart: d.oppStackStart, bigBlind: BIG_BLIND,
+    }) : null;
+    return adviseMove(setup, action, { raiseToChips: raiseTo, bigBlind: BIG_BLIND })
+      ?? evaluateDecision(phase, action, game.holeCards, board, game.position, ctx);
+  };
+
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
     if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
@@ -1009,6 +1024,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       triggerPlayerBet(newPSB); // full new total, not the delta — matches what the static pile shows
     }
 
+    const historyBefore = getOpp().history;
     getOpp().playerAction(phase, action === 'call' && toCall === 0 ? 'check' : action, newPSB);
 
     // In a practice situation the first decision is the one the spot is about:
@@ -1017,7 +1033,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       ? gradeSituationDecision(drillRef.current, action)
       // Graded on what the call really costs (capped at your stack) and the pot it
       // can win (the opponent's bet above your all-in goes back to them).
-      : evaluateDecision(phase, action, game.holeCards, board, game.position, {
+      : gradeLater(action, board, historyBefore, 0, {
           pot: pot - (toCall - Math.min(toCall, playerChips)), toCall: Math.min(toCall, playerChips),
           tableBet: Math.max(oppSB, playerSB), stack: playerChips + playerSB,
           // Raising is locked while they're all in or the call takes your whole
@@ -1140,6 +1156,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const extra  = raiseTotal - playerSB;
     const newPot = pot + extra;
 
+    const historyBefore = getOpp().history;
     getOpp().playerAction(phase, oppSB === 0 && playerSB === 0 ? 'bet' : 'raise', raiseTotal);
     // An all-in opponent has nothing left to decide: they can't fold, their chips
     // are in (the extra over their bet comes back below).
@@ -1166,7 +1183,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const facedCall = Math.max(0, oppSB - playerSB);
     const result    = drillRef.current && decisions.length === 0
       ? gradeSituationDecision(drillRef.current, 'raise', raiseTotal)
-      : evaluateDecision(phase, 'raise', game.holeCards, board, game.position, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
+      : gradeLater('raise', board, historyBefore, raiseTotal, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
     const newDec    = [...decisions, decision];
     setDecisions(newDec);

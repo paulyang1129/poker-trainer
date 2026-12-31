@@ -5,6 +5,9 @@ import { suggestBetSize, judgeBetSize } from './betSizing.js';
 import { estimateEquity as rangeEquity } from './botBrain/equity.js';
 import { cardId } from './botBrain/cards.js';
 import { seededRng } from './botBrain/rng.js';
+import { allInRangeWidth } from './shoveRange.js';
+
+export { allInRangeWidth };
 
 const RV = { '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,'9':9,'T':10,'J':11,'Q':12,'K':13,'A':14 };
 const RL = { '2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','T':'10','J':'J','Q':'Q','K':'K','A':'A' };
@@ -434,18 +437,6 @@ function raiseBlockReason(ctx, callAllIn) {
   if (ctx.raiseBlock === 'cap') return 'This street\'s raises are capped, so you can only call or fold';
   if (ctx.callEndsBetting) return 'Everyone else is all in, so nobody could call a raise';
   return 'A short all-in didn\'t reopen the betting, so you can only call or fold';
-}
-
-// Rough share of starting hands that go all in for this many big blinds: the
-// shorter the stack, the wider the shove (and the call that ends the betting
-// faces this range). Used only for the all-in call's equity.
-export function allInRangeWidth(bb) {
-  if (bb <= 8) return 0.45;
-  if (bb <= 12) return 0.32;
-  if (bb <= 18) return 0.22;
-  if (bb <= 30) return 0.14;
-  if (bb <= 60) return 0.08;
-  return 0.05;
 }
 
 // Seeded so the same spot always gets the same answer.

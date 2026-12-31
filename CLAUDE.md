@@ -348,12 +348,14 @@ docs/mobile.md                          # Plan for shipping to iOS/Android
   the answer; the review shows it), and a mid-hand spot drops its written story since the history covers it. A spot with no
   action yet (first to act preflop) keeps its one-line story. `tests/unit/spot-history.test.mjs` checks it ends on the
   dealt pot, stacks and board for every variant.
-- Later decisions in a spot (after the key one, and every Bots decision) are graded by `evaluateDecision`, which is told what
-  the table allows: `ctx.canRaise` (false: no raise advice or size, `fitToTable` in decisionAnalyzer.js) and
-  `ctx.callEndsBetting` (the call is your last decision: no cheap-flop or later-street words; before the flop it's graded on
-  equity against the hands that usually shove that much, `allInRangeWidth`, against the price). MultiwaySpot passes
-  `heroGradeCtx`, DealMeIn and BotPractice their own. `tests/unit/trainer-legal-advice.test.mjs` checks every key decision
-  and played-out later decisions only recommend legal moves.
+- Later decisions in a spot (after the key one) and every Bots decision are graded by the spot advisor, like the key
+  decisions and the Review tab: `engine/handAdvice.js` turns the hand so far into a spotBuilder setup (`setupFromTable` for
+  multiway, `setupFromHeadsUp` from the opponent's log, `handToSpot` for a Bots hand record) and `adviseMove` grades the move
+  with `gradeMove` (Why: the verdict and the price/equity line; More: the advisor's reasons). If the advisor can't read the
+  hand, `evaluateDecision` is the fallback; it is told what the table allows (`ctx.canRaise`, `ctx.callEndsBetting`, see
+  `fitToTable`). Before the flop a re-raise all in is read as wide as its stack is short (`engine/shoveRange.js`, used by the
+  advisor and the fallback), and spotBuilder allows no raise when everyone else still in is all in.
+  Tests: `tests/unit/hand-advice.test.mjs`, `tests/unit/trainer-legal-advice.test.mjs`.
 - When a Trainer hand ends (fold or showdown) the opponent's cards turn face up on the table, and the review shows
   their hand ("Opponent's hand · after your fold").
 - e2e override also takes a depth: `'spot-id@25'` deals that spot at 25 big blinds.
