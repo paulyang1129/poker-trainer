@@ -88,7 +88,7 @@ test('BK-05 · phone: Back closes the profile sheet and the shop', async ({ page
   await expect(page.getByRole('dialog', { name: 'Your profile' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('dialog', { name: 'Your profile' })).toHaveCount(0);
-  await page.getByRole('button', { name: /Chips/ }).first().click();
+  await page.getByRole('button', { name: 'Add chips' }).click();
   await expect(page.getByTestId('chip-shop-close')).toBeVisible();
   await page.goBack();
   await expect(page.getByTestId('chip-shop-close')).toHaveCount(0);

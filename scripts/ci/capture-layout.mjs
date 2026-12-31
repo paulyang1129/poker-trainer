@@ -844,8 +844,12 @@ async function newScreens(vp) {
     await shot(page, `${label}-charts.png`);
     await page.goto(`${BASE}/?net=local&table=QWXYZ`, { waitUntil: 'networkidle' });
     await page.getByTestId('friends-invite-card').waitFor();
-    const join = await page.getByTestId('friends-join-btn').boundingBox();
-    if (!join || join.y + join.height > vp.height) problems.push(`${label}: the invite's Join button is below the fold`);
+    // No table QWXYZ is open, so the card says so in place of Join (the invite
+    // asks the server first); that note must be on the screen.
+    const gone = page.getByTestId('friends-invite-gone');
+    await gone.waitFor({ timeout: 10_000 });
+    const note = await gone.boundingBox();
+    if (!note || note.y + note.height > vp.height) problems.push(`${label}: the invite's closed-table note is below the fold`);
     if (await wide()) problems.push(`${label}: the page scrolls sideways (invite)`);
     await shot(page, `${label}-invite.png`);
     await page.goto(`${BASE}/privacy`, { waitUntil: 'networkidle' });
