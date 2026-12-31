@@ -55,6 +55,8 @@ import { PositionBadge, OppActionBadge, OppThinkingBadge } from './TrainerBadges
 import { startingHandName } from '../../engine/handNames.js';
 import { useDesktop, useDeskScale, useSideLayout, useTallDesktop } from '../shared/useTableFit';
 import SceneScale from '../shared/SceneScale';
+import { setTableBB } from '../../ui/tableMoney';
+import { TRAINER_FILTERS_EVENT } from '../help/WelcomeSheet';
 
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
@@ -107,6 +109,8 @@ function resumedTrainer() {
 
 function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', onHandActiveChange, onOpenMode = null }, ref) {
   const [phase, setPhase]           = useState('idle');
+  // Settings → Amounts in big blinds: every Trainer spot uses BIG_BLIND.
+  useEffect(() => { setTableBB('trainer', BIG_BLIND); }, []);
   const side = useSideLayout(); // phone held sideways: buttons beside the table
   // Computer screens: the story beside the table, and a bigger table.
   const desk = useDesktop() && !side;
@@ -826,6 +830,16 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const choosePlayers = (pl) => { setDrillPlayers(pl); savePref('poker-trainer-situation-players', pl); };
   const chooseKind = (k) => { setDrillKind(k); savePref('poker-trainer-situation-kind', k); };
   const choosePos = (p) => { setDrillPos(p); savePref('poker-trainer-situation-position', p); };
+  // The welcome's "I'm new to poker" picks easy filters (preflop, first in).
+  useEffect(() => {
+    const on = (e) => {
+      const d = e.detail || {};
+      if (d.group) chooseGroup(d.group);
+      if (d.kind) chooseKind(d.kind);
+    };
+    window.addEventListener(TRAINER_FILTERS_EVENT, on);
+    return () => window.removeEventListener(TRAINER_FILTERS_EVENT, on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const dealQuickSpot = (q) => {
     chooseGroup(q.group); chooseStack(q.stack); choosePlayers(q.players); chooseKind(q.kind); choosePos(q.pos);
     dealSituationHand(q);

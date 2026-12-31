@@ -6,6 +6,7 @@ import { SYNCED_KEYS, STARTING_BANK } from '../engine/cloudSave.js';
 import { parseBank, noteAfterBankChange } from './botTableNote.js';
 import { normalizeCollection } from '../engine/cosmetics.js';
 import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
+import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -428,4 +429,33 @@ export function saveCloudMeta(meta) {
     if (meta) localStorage.setItem(CLOUD_META_KEY, JSON.stringify(meta));
     else localStorage.removeItem(CLOUD_META_KEY);
   } catch {}
+}
+
+// ── Settings (the Settings sheet; engine/settings.js) ────────────────────────
+// One object; ui/settings.js keeps the live copy and tells the screens.
+export { SETTINGS_KEY };
+
+export function loadSettings(opts) {
+  try { return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY)), opts); } catch { return normalizeSettings(null, opts); }
+}
+
+export function saveSettings(settings, opts) {
+  const clean = normalizeSettings(settings, opts);
+  try { setSaved(SETTINGS_KEY, JSON.stringify(clean)); } catch {}
+  return clean;
+}
+
+// ── Erase this device (Your data → Delete account / Erase this device) ───────
+// Every key the app keeps in this browser: localStorage keys of ours and this
+// tab's resume notes. Cloud save's own sign-in token is Supabase's (sb-*).
+const OUR_KEY = k => k.startsWith('poker-') || k.startsWith('__POKER') || k === 'playerName' || k === 'playerAvatar' || k.startsWith('sb-');
+export function eraseDeviceData() {
+  for (const store of [() => localStorage, () => sessionStorage]) {
+    try {
+      const s = store();
+      const keys = [];
+      for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && OUR_KEY(k)) keys.push(k); }
+      keys.forEach(k => s.removeItem(k));
+    } catch {}
+  }
 }

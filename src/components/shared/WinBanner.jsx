@@ -2,9 +2,10 @@
 // One line at the top of the felt (top 8, about 28px tall), above the board cards
 // (top 44), so the winning cards stay in view. The bet piles that sit there have
 // already been collected into the pot by the time it shows.
-import { fmt } from '../../engine/constants';
+import useMoney from './useMoney';
 
 export default function WinBanner({ win }) {
+  const fmt = useMoney();
   if (!win) return null;
   return (
     <div

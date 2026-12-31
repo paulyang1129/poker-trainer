@@ -41,6 +41,7 @@ import { afterHeroRaise, uncalledTopBet, nextDealerSeat, firstToActSeat, opening
 import { fitSeatLayout, feltSpots, BOARD_CARD_H, DESK_TABLE_MAX_W, DESK_TABLE_HS, DESK_MIN_SHARE, DESK_SEAT_PAD, DESK_TABLE_ASPECT } from '../../ui/seatLayout';
 import { useDesktop, useDeskScale, useSideLayout, useTableRoom } from '../shared/useTableFit';
 import SceneScale from '../shared/SceneScale';
+import { setTableBB } from '../../ui/tableMoney';
 import { testOverrides } from '../../engine/testOverrides';
 import HandHistoryPanel from './HandHistoryPanel';
 import LeaveConfirm from '../shared/LeaveConfirm';
@@ -233,6 +234,8 @@ export default function BotPractice({ onHandActiveChange, active = true, modeReq
   const bigBlind   = sngBlinds ? sngBlinds.bb : level.bb;
   const smallBlind = sngBlinds ? sngBlinds.sb : level.sb;
   const bigBlindNow = bigBlind, smallBlindNow = smallBlind; // for dealHand, whose own blinds shadow these
+  // Settings → Amounts in big blinds counts this table's big blind.
+  useEffect(() => { setTableBB('bots', bigBlind); }, [bigBlind]);
   const TABLE_MIN  = tableMin(bigBlind);
   const TABLE_MAX  = tableMax(bigBlind);   // 500 BB (no cap in automated test browsers)
   const levelRef   = useRef(level);

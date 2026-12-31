@@ -1,5 +1,5 @@
 // Casino-style action buttons — shared by both game modes.
-import { fmt } from '../../engine/constants';
+import useMoney from './useMoney';
 
 const BTN = {
   fold: {
@@ -51,6 +51,7 @@ const BTN = {
 // toCall is what Call puts in, already capped at your stack; callAllIn says that
 // amount is your whole stack (the bet was as big as your stack or bigger).
 export default function ActionButtons({ onAction, disabled, toCall = 0, callAllIn = false, raiseLocked = false, chipsIn = 0 }) {
+  const fmt = useMoney();
   const facingBet = toCall > 0;
   const actions = facingBet ? ['fold', 'call', 'raise'] : ['fold', 'check', 'raise'];
 

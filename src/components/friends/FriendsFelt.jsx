@@ -21,7 +21,7 @@ import SceneScale from '../shared/SceneScale';
 import { sceneScaleOf } from '../../ui/sceneScale';
 import { collectVars, aimAtPot } from '../../ui/chipFlight';
 import { COLLECT_CLEAR_MS, COLLECT_LANDED_MS } from '../../ui/winMoment';
-import { fmt } from '../../engine/constants';
+import useMoney from '../shared/useMoney';
 import { titleOf } from '../../engine/cosmetics';
 import SeatShop from '../shared/SeatShop';
 
@@ -105,6 +105,7 @@ const shortName = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}
 // screen, `top` goes in a column beside the table instead of above it (the
 // Trainer's practice situation story).
 export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSeat, onViewSeat, moveFrom = null, onMoveTo, top = null, bar = null, mode = 'friends', botTags = true, topAside = false, onShop = null }) {
+  const fmt = useMoney();
   const myChipSel = `[data-mode="${mode}"] [data-testid="chip-player"]`;
   const h = view.hand;
   const n = view.seats.length;

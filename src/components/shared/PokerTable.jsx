@@ -6,7 +6,7 @@ import ChipStack from './ChipStack';
 import { TABLE } from '../../ui/theme';
 import { feltStyle, FELT_DESIGNS } from './Cosmetics';
 import { getFeltDesign, subscribeFeltDesign } from '../../ui/feltDesign';
-import { fmt } from '../../engine/constants';
+import useMoney from './useMoney';
 import { aimAt, rememberPotPile, startAtPotPile } from '../../ui/chipFlight';
 
 // Layout zones (220px table height):
@@ -93,6 +93,7 @@ export default function PokerTable({
   playerBetX = 0,    // your bet pile's offset from the centre (the Trainer moves it left, clear of the pot)
   children,
 }) {
+  const fmt = useMoney();
   // The felt you wear from the item shop (ui/feltDesign.js), green otherwise.
   const felt = useSyncExternalStore(subscribeFeltDesign, getFeltDesign, getFeltDesign);
   const feltId = felt && FELT_DESIGNS[felt] ? felt : null;

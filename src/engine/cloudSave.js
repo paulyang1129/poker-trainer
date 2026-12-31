@@ -31,6 +31,7 @@ export const SYNCED_KEYS = [
   'poker-trainer-situation-stack',
   'poker-trainer-sngSpeed',
   'poker-trainer-reviewed-hands',      // Review: hands you typed in and reviewed
+  'poker-trainer-settings',            // Settings sheet: four-color suits, amounts in BB, speed, coach, sound
 ];
 
 // The free chip bank a brand-new player starts with (storage.loadBotChips).

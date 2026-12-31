@@ -29,6 +29,7 @@ import { BIG_BLIND, fmt } from '../../engine/constants';
 import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, loadResume, saveResume } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
+import { setTableBB } from '../../ui/tableMoney';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -99,6 +100,8 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const [stackText, setStackText] = useState(() => (typeof lobby0.stackText === 'string' && lobby0.stackText ? lobby0.stackText : String(FRIEND_DEFAULT_STACK)));
   useEffect(() => { saveResume('friends-lobby', { name, joinCode, stackText }); }, [name, joinCode, stackText]);
   const [view, setView] = useState(null);
+  // Settings → Amounts in big blinds counts this table's big blind.
+  useEffect(() => { setTableBB('friends', view?.settings?.bigBlind || 0); }, [view?.settings?.bigBlind]);
   const [meta, setMeta] = useState(null);
   const [stamp, setStamp] = useState(0);
   const [toast, setToast] = useState('');

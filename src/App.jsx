@@ -23,6 +23,16 @@ import { TitleTag } from './components/shared/Cosmetics';
 import { setCardDesign } from './ui/cardDesign';
 import { setFeltDesign } from './ui/feltDesign';
 import { REVIEW_EVENT } from './ui/reviewHandoff';
+import SettingsSheet from './components/settings/SettingsSheet';
+import HelpSheet from './components/help/HelpSheet';
+import WelcomeSheet, { TRAINER_FILTERS_EVENT } from './components/help/WelcomeSheet';
+import YourData from './components/profile/YourData';
+import LegalPage from './components/legal/LegalPage';
+import NotFound from './components/legal/NotFound';
+import { HELP_EVENT, welcomeDue, helpFromHash } from './components/help/welcomeState';
+import { currentPage, navigate, pageLinkProps, ROUTE_EVENT } from './ui/route';
+import { setSetting } from './ui/settings';
+import { setActiveTableTab } from './ui/tableMoney';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -218,6 +228,45 @@ function HandEvaluator() {
 
 export default function App() {
   const [tab, setTab] = useState(startTab);
+  // The page: the lobby (the tabs) or /privacy, /terms, or not found.
+  const [page, setPage] = useState(currentPage);
+  useEffect(() => {
+    const on = () => setPage(currentPage());
+    window.addEventListener(ROUTE_EVENT, on);
+    window.addEventListener('popstate', on);
+    return () => { window.removeEventListener(ROUTE_EVENT, on); window.removeEventListener('popstate', on); };
+  }, []);
+  // Settings, Help (at a section), Your data and the first visit's welcome.
+  const [sheet, setSheet] = useState(() => {
+    const h = typeof window !== 'undefined' ? helpFromHash(window.location.hash) : null;
+    if (h !== null) return { kind: 'help', section: h };
+    return welcomeDue({ invited: invitedToTable() }) && currentPage() === 'lobby' ? { kind: 'welcome' } : null;
+  });
+  useEffect(() => {
+    const onHelp = (e) => { setProfileOpen(false); setSheet({ kind: 'help', section: e.detail?.section || '' }); };
+    const onHash = () => { const h = helpFromHash(window.location.hash); if (h !== null) setSheet({ kind: 'help', section: h }); };
+    window.addEventListener(HELP_EVENT, onHelp);
+    window.addEventListener('hashchange', onHash);
+    return () => { window.removeEventListener(HELP_EVENT, onHelp); window.removeEventListener('hashchange', onHash); };
+  }, []);
+  const closeSheet = () => {
+    setSheet(null);
+    if (helpFromHash(window.location.hash) !== null) {
+      try { window.history.replaceState({}, '', window.location.pathname + window.location.search); } catch {}
+    }
+  };
+  // The welcome's three ways in.
+  const onWelcome = (id) => {
+    if (id === 'new') {
+      setSetting('difficulty', 'basics');
+      savePref('poker-trainer-situation-group', 'preflop');
+      savePref('poker-trainer-situation-kind', 'first');
+      window.dispatchEvent(new CustomEvent(TRAINER_FILTERS_EVENT, { detail: { group: 'preflop', kind: 'first' } }));
+      handleTabChange('trainer');
+      setTimeout(() => setSheet({ kind: 'help', section: 'hand' }), 0);
+    } else if (id === 'rules') handleTabChange('trainer');
+    else if (id === 'friends') handleTabChange('friends');
+  };
   const [headerChips, setHeaderChips] = useState(() => loadBotChips().player);
   const [playerName, setPlayerName] = useState(() => loadPref('playerName'));
   const [playerAvatar, setPlayerAvatar] = useState(() => loadPref('playerAvatar', 'fox'));
@@ -289,6 +338,8 @@ export default function App() {
   // keeps the table, the hand and the Evaluator's cards; the game waits for you.
   // Bot Practice and the Trainer report a live hand so its tab can show a dot.
   const [visited, setVisited] = useState(() => ({ [tab]: true }));
+  // Table amounts in big blinds use the open tab's table (ui/tableMoney.js).
+  useLayoutEffect(() => { setActiveTableTab(tab); }, [tab]);
   const [liveTrainer, setLiveTrainer] = useState(false);
   // Phones (< 640px) get a bottom tab bar instead of the header pills. Only one
   // set of tabs is in the page at a time, so each tab name appears once.
@@ -316,6 +367,7 @@ export default function App() {
   };
 
   const handleTabChange = (id) => {
+    if (currentPage() !== 'lobby') navigate('lobby');
     if (id === tab) return;
     setTab(id);
     setVisited(v => (v[id] ? v : { ...v, [id]: true }));
@@ -485,6 +537,17 @@ export default function App() {
         </button>
       </div>
 
+      {/* Settings, Help and your data */}
+      <div style={{ padding: '0 16px 12px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+        {[['settings', 'Settings'], ['help', 'Help'], ['data', 'Your data']].map(([kind, label]) => (
+          <button key={kind} type="button" data-testid={`profile-open-${kind}`}
+            onClick={() => { setProfileOpen(false); setSheet({ kind, section: '' }); }}
+            className="lobby-btn-outline" style={{ fontSize: 12, minHeight: 34, padding: '0 6px' }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* Avatar picker */}
       <div style={{ padding: '0 16px 12px' }}>
         <p style={{ fontSize: 10, color: 'var(--lobby-muted)', textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: 8 }}>
@@ -530,6 +593,11 @@ export default function App() {
           </span>
         </div>
       </div>
+      <p style={{ textAlign: 'center', fontSize: 11, color: 'var(--lobby-muted)', padding: '0 16px 12px' }}>
+        <a {...pageLinkProps('privacy')} onClick={(e) => { setProfileOpen(false); pageLinkProps('privacy').onClick(e); }} data-testid="profile-privacy" style={{ textDecoration: 'underline' }}>Privacy</a>
+        {' · '}
+        <a {...pageLinkProps('terms')} onClick={(e) => { setProfileOpen(false); pageLinkProps('terms').onClick(e); }} data-testid="profile-terms" style={{ textDecoration: 'underline' }}>Terms</a>
+      </p>
 
     </>
   );
@@ -618,6 +686,16 @@ export default function App() {
               <span className="sm:hidden" aria-label="Add chips">+</span>
             </button>
 
+            {/* Help: how to play, rankings, words, feedback */}
+            <button type="button" data-testid="open-help" aria-label="Help"
+              onClick={() => { setProfileOpen(false); setSheet({ kind: 'help', section: '' }); }}
+              className="flex items-center justify-center rounded-full shrink-0"
+              style={{ width: 32, height: 32, background: '#1f1f23', color: '#d4d4d8' }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" /><path d="M9.4 9.2a2.7 2.7 0 0 1 5.2 1c0 1.8-2.6 2.3-2.6 4" /><circle cx="12" cy="17.4" r="0.6" fill="currentColor" />
+              </svg>
+            </button>
+
             {/* Profile button + dropdown */}
             <div ref={profileRef} style={{ position: 'relative' }}>
               <button
@@ -694,8 +772,21 @@ export default function App() {
         />
       )}
 
+      {/* Settings, Help, Your data, the welcome */}
+      {sheet?.kind === 'settings' && <SettingsSheet onClose={closeSheet} onOpenHelp={() => setSheet({ kind: 'help', section: '' })} />}
+      {sheet?.kind === 'help' && <HelpSheet section={sheet.section} onClose={closeSheet} onOpenSettings={() => setSheet({ kind: 'settings' })} />}
+      {sheet?.kind === 'data' && <YourData onClose={closeSheet} />}
+      {sheet?.kind === 'welcome' && <WelcomeSheet onChoose={onWelcome} onClose={() => setSheet(s => (s?.kind === 'welcome' ? null : s))} />}
+
+      {/* /privacy, /terms, or a path that isn't a page */}
+      {page !== 'lobby' && (
+        <main className="app-main max-w-xl lg:max-w-3xl mx-auto px-3 pb-6 mt-3">
+          {page === 'notfound' ? <NotFound /> : <LegalPage page={page} />}
+        </main>
+      )}
+
       {/* Tab content */}
-      <main className="app-main max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative">
+      <main className="app-main max-w-xl mx-auto px-3 pb-6 space-y-4 mt-3 relative" hidden={page !== 'lobby'}>
         {visited.evaluator && (
           <div data-mode="evaluator" hidden={tab !== 'evaluator'} className="space-y-4">
             <EvaluatorTab strength={<HandEvaluator />} />

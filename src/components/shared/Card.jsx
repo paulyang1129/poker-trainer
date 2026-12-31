@@ -4,9 +4,15 @@ import { RANK_LABEL } from '../../engine/handEvaluator';
 import { useSyncExternalStore } from 'react';
 import { CARD_DESIGNS } from './Cosmetics';
 import { getCardDesign, subscribeCardDesign } from '../../ui/cardDesign';
+import { fourColorInk } from '../../ui/cardDesigns';
+import useSettings from './useSettings';
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const IS_RED = { h: true, d: true, s: false, c: false };
+// Names for screen readers: "Ace of spades".
+const RANK_NAME = { A: 'Ace', K: 'King', Q: 'Queen', J: 'Jack', T: 'Ten', 9: 'Nine', 8: 'Eight', 7: 'Seven', 6: 'Six', 5: 'Five', 4: 'Four', 3: 'Three', 2: 'Two' };
+const SUIT_NAME = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
+export const cardName = (c) => (c && RANK_NAME[c.rank] && SUIT_NAME[c.suit] ? `${RANK_NAME[c.rank]} of ${SUIT_NAME[c.suit]}` : 'card');
 
 function CardEdge() {
   return (
@@ -91,6 +97,7 @@ export default function Card({
   flipIn = false,
 }) {
   const mine = useSyncExternalStore(subscribeCardDesign, getCardDesign, getCardDesign);
+  const { fourColor } = useSettings();
   const designId = design === undefined ? mine : design;
   const isBack = faceDown || !card;
   const look = designId ? CARD_DESIGNS[designId] : null;
@@ -125,6 +132,7 @@ export default function Card({
         }}
         onClick={!disabled ? onClick : undefined}
         data-design={look?.back ? designId : undefined}
+        role="img" aria-label="Face-down card"
       >
         <BackFace size={size} line={look?.back?.line} plain={!!look?.back?.plain} />
       </div>
@@ -136,7 +144,9 @@ export default function Card({
   const label = RANK_LABEL[rank];
   const sym = SUIT_SYMBOL[suit];
   const face = look?.face;
-  const ink = face?.ink?.[suit] || (red ? face?.red || '#b91c1c' : face?.black || '#0f0f0f');
+  const ink = fourColor
+    ? fourColorInk(look)[suit]
+    : face?.ink?.[suit] || (red ? face?.red || '#b91c1c' : face?.black || '#0f0f0f');
   const f = FACE[size] || FACE.lg;
 
   const shadow = disabled
@@ -174,7 +184,8 @@ export default function Card({
   );
 
   return (
-    <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? designId : undefined}>
+    <div data-card="" className={containerCls} style={faceStyle} onClick={!disabled ? onClick : undefined} data-face-up="true" data-design={face ? designId : undefined}
+      role="img" aria-label={cardName(card)} data-four-color={fourColor ? 'on' : undefined}>
       {inset > 0 && (
         <div aria-hidden="true" style={{
           position: 'absolute', inset, borderRadius: Math.max(2, r - inset), border: `1px solid ${face.frame}`, pointerEvents: 'none',
