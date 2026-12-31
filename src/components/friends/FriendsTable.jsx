@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import PlayerCard from './PlayerCard';
 import { cleanLook } from '../../engine/cosmetics';
-import { SeatAvatar } from '../shared/PlayerAvatars';
+import { SeatAvatar, PLAYER_AVATARS } from '../shared/PlayerAvatars';
 import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import PreActionButtons from '../shared/PreActionButtons';
@@ -30,6 +30,7 @@ import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, loadRes
 import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
 import { setTableBB } from '../../ui/tableMoney';
+import InviteSheet from './InviteSheet';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -86,7 +87,7 @@ function useCountdown(msLeft, stamp) {
   return deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : 0;
 }
 
-export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange, onOpenShop = null }) {
+export default function FriendsTable({ playerName = '', playerAvatar = 'fox', playerLook = null, onHandActiveChange, onOpenShop = null, onPlayerName = null, onPlayerAvatar = null }) {
   const [phase, setPhase] = useState('lobby');       // lobby | connecting | table | closed
   // What you typed in the lobby comes back after a reload.
   const [lobby0] = useState(() => (resumeOn() ? loadResume('friends-lobby') : null) || {});
@@ -97,6 +98,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       || (typeof lobby0.joinCode === 'string' ? cleanTableCode(lobby0.joinCode) : '');
   });
   const [invited] = useState(() => typeof window !== 'undefined' && isTableCode(cleanTableCode(new URLSearchParams(window.location.search).get('table'))));
+  const [joinError, setJoinError] = useState('');
   const [stackText, setStackText] = useState(() => (typeof lobby0.stackText === 'string' && lobby0.stackText ? lobby0.stackText : String(FRIEND_DEFAULT_STACK)));
   useEffect(() => { saveResume('friends-lobby', { name, joinCode, stackText }); }, [name, joinCode, stackText]);
   const [view, setView] = useState(null);
@@ -164,7 +166,8 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
 
   const join = async (codeArg) => {
     const code = cleanTableCode(codeArg ?? joinCode);
-    if (!isTableCode(code)) { showError('Table codes are 5 letters and numbers.'); return; }
+    setJoinError('');
+    if (!isTableCode(code)) { showError('Table codes are 5 letters and numbers.'); setJoinError('Table codes are 5 letters and numbers.'); return; }
     setPhase('connecting');
     setChat([]);
     const s = newSession();
@@ -176,6 +179,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       sessionRef.current = null;
       setPhase('lobby');
       showError(e.message || 'Could not join that table.');
+      setJoinError(e.message || 'Could not join that table.');
     }
   };
 
@@ -271,19 +275,9 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
     }
   };
 
-  const share = async () => {
-    const link = inviteLink(meta.code);
-    try {
-      if (navigator.share && window.matchMedia?.('(pointer: coarse)').matches) {
-        await navigator.share({ title: 'Poker with friends', text: `Join my poker table: ${meta.code}`, url: link });
-        return;
-      }
-      await navigator.clipboard.writeText(link);
-      setCopied('link'); setTimeout(() => setCopied(false), 2000);
-    } catch {
-      showError(`Couldn't copy. The code is ${meta.code}.`);
-    }
-  };
+  // Invite: a sheet with the link, a QR code, Copy and Share.
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const share = () => setInviteOpen(true);
 
   return (
     <div data-testid="friends-screen" className="space-y-3">
@@ -301,7 +295,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       )}
 
       {phase === 'lobby' && (
-        <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook }} />
+        <Lobby {...{ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook, joinError, onPlayerName, onPlayerAvatar }} />
       )}
 
       {phase === 'connecting' && (
@@ -323,6 +317,10 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
         </div>
       )}
 
+      {inviteOpen && phase === 'table' && meta && (
+        <InviteSheet code={meta.code} link={inviteLink(meta.code)} settings={view?.settings} onClose={() => setInviteOpen(false)} />
+      )}
+
       {phase === 'table' && view && meta && (
         <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat, onOpenShop }} noteUp={!!(toast || note)}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
@@ -333,13 +331,24 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
 
 // ── Lobby ────────────────────────────────────────────────────────────────────
 
-function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook }) {
+function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setStackText, host, join, playerAvatar, playerLook, joinError = '', onPlayerName = null, onPlayerAvatar = null }) {
   const panel = { background: 'var(--lobby-panel)', border: '1px solid var(--lobby-line)' };
   const input = { background: '#111113', border: '1px solid var(--lobby-line)', color: '#fff' };
   const ready = !!pickServerNet();
+  const [hostOpen, setHostOpen] = useState(false);
+  // The name typed here is your profile name too.
+  const typeName = (v) => { setName(v); onPlayerName?.(v.slice(0, 16)); };
+  const nameRow = (
+    <label className="flex items-center gap-3 pt-1">
+      <SeatAvatar avatarId={playerAvatar} size={36} look={playerLook} showTable={false} />
+      <input data-testid="friends-name" aria-label="Your name at the table" value={name} maxLength={16}
+        onChange={e => typeName(e.target.value)} placeholder="Your name"
+        className="flex-1 min-w-0 rounded-lg px-3 py-2" style={input} />
+    </label>
+  );
   const joinBlock = (
     <section className="rounded-xl p-5 space-y-3" style={panel}>
-      <h2 className="text-[18px] font-medium">{invited ? `You're invited to table ${joinCode}` : 'Join a table'}</h2>
+      <h2 className="text-[18px] font-medium">Join a table</h2>
       <div className="flex gap-2">
         <input data-testid="friends-join-code" aria-label="Table code" value={joinCode} maxLength={5}
           onChange={e => setJoinCode(cleanTableCode(e.target.value))}
@@ -351,8 +360,58 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
           Join
         </button>
       </div>
+      {joinError && <p data-testid="friends-join-error" role="alert" className="text-sm" style={{ color: '#fca5a5' }}>{joinError}</p>}
     </section>
   );
+  const hostBlock = (
+    <section className="rounded-xl p-5 space-y-3" style={panel}>
+      <h2 className="text-[18px] font-medium">Host a table</h2>
+      <StackField stackText={stackText} setStackText={setStackText} input={input} />
+      <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-full py-3 font-bold" style={{ background: ready ? '#e0312b' : '#2a2a33' }}>
+        Host a table
+      </button>
+    </section>
+  );
+  const notReady = !ready && (
+    <p data-testid="friends-not-ready" className="rounded-xl px-3 py-2 text-sm" style={{ background: '#2a2110', border: '1px solid #5c4515', color: '#fde68a' }}>
+      Play with friends isn’t switched on for this site yet: it needs its Supabase settings.
+    </p>
+  );
+
+  // From an invite link: only the invite at first (your name, your avatar,
+  // Join table). Hosting your own table folds away underneath.
+  if (invited) {
+    return (
+      <div data-testid="friends-lobby" className="space-y-3 desk-narrow">
+        <section data-testid="friends-invite-card" className="rounded-xl p-5 space-y-3" style={panel}>
+          <h1 className="lobby-title">You're invited to table {joinCode}</h1>
+          <p className="text-sm" style={{ color: '#9ca3af' }}>A private table with play chips. Pick a name and an avatar, then join to watch and take a seat.</p>
+          {nameRow}
+          <div role="radiogroup" aria-label="Your avatar" className="grid gap-1" style={{ gridTemplateColumns: `repeat(${PLAYER_AVATARS.length}, minmax(0, 1fr))` }}>
+            {PLAYER_AVATARS.map(av => (
+              <button key={av.id} type="button" role="radio" aria-checked={playerAvatar === av.id} aria-label={av.name}
+                data-testid={`friends-avatar-${av.id}`} onClick={() => onPlayerAvatar?.(av.id)}
+                className="flex justify-center" style={{ minHeight: 40 }}>
+                <SeatAvatar avatarId={av.id} size={32} selected={playerAvatar === av.id} />
+              </button>
+            ))}
+          </div>
+          <button data-testid="friends-join-btn" onClick={() => join()} disabled={!ready}
+            className="w-full rounded-full py-3 font-bold" style={{ background: ready ? '#e0312b' : '#2a2a33' }}>
+            Join table
+          </button>
+          {joinError && <p data-testid="friends-join-error" role="alert" className="text-sm" style={{ color: '#fca5a5' }}>{joinError}</p>}
+        </section>
+        {notReady}
+        <button type="button" data-testid="friends-host-toggle" aria-expanded={hostOpen} onClick={() => setHostOpen(o => !o)}
+          className="text-sm underline px-1" style={{ color: 'var(--lobby-muted)', minHeight: 32 }}>
+          Or host your own table
+        </button>
+        {hostOpen && hostBlock}
+      </div>
+    );
+  }
+
   return (
     <div data-testid="friends-lobby" className="space-y-3 desk-narrow">
       <section className="rounded-xl p-5 space-y-2" style={panel}>
@@ -361,33 +420,13 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
           Host a table and we'll make a code for you to share. Up to {FRIEND_MAX_SEATS} players, play chips only.
           At your table you can fill empty seats with bots.
         </p>
-        <label className="flex items-center gap-3 pt-1">
-          <SeatAvatar avatarId={playerAvatar} size={36} look={playerLook} showTable={false} />
-          <input data-testid="friends-name" aria-label="Your name at the table" value={name} maxLength={16}
-            onChange={e => setName(e.target.value)} placeholder="Your name"
-            className="flex-1 min-w-0 rounded-lg px-3 py-2" style={input} />
-        </label>
+        {nameRow}
       </section>
-
-      {!ready && (
-        <p data-testid="friends-not-ready" className="rounded-xl px-3 py-2 text-sm" style={{ background: '#2a2110', border: '1px solid #5c4515', color: '#fde68a' }}>
-          Play with friends isn’t switched on for this site yet: it needs its Supabase settings.
-        </p>
-      )}
-
+      {notReady}
       {/* On a computer, hosting and joining sit side by side. */}
       <div className="space-y-3 desk-cols">
-        {invited && joinBlock}
-
-        <section className="rounded-xl p-5 space-y-3" style={panel}>
-          <h2 className="text-[18px] font-medium">Host a table</h2>
-          <StackField stackText={stackText} setStackText={setStackText} input={input} />
-          <button data-testid="friends-host-btn" onClick={host} disabled={!ready} className="w-full rounded-full py-3 font-bold" style={{ background: ready ? '#e0312b' : '#2a2a33' }}>
-            Host a table
-          </button>
-        </section>
-
-        {!invited && joinBlock}
+        {hostBlock}
+        {joinBlock}
       </div>
     </div>
   );
@@ -457,6 +496,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // The host's Close table asks first while it would end a game: a hand is
   // being played, or other people are sitting at the table.
   const [confirmClose, setConfirmClose] = useState(false);
+  // Watching after you join: a one-time note with the table's blinds, stacks
+  // and turn time, and how to sit (once per table in this browser tab).
+  const watchKey = `poker-trainer-watch-note-${meta.code}`;
+  const [watchNote, setWatchNote] = useState(() => view.mySeat < 0 && !meta.isHost && !loadTabPref(watchKey));
+  const hideWatchNote = () => { setWatchNote(false); saveTabPref(watchKey, '1'); };
+  useEffect(() => { if (view.mySeat >= 0 && watchNote) hideWatchNote(); }, [view.mySeat]); // eslint-disable-line react-hooks/exhaustive-deps
   const h = view.hand;
   const turnSecs = useCountdown(h && !h.result ? meta.turnMsLeft : 0, stamp);
   const nextSecs = useCountdown(meta.nextHandMsLeft, stamp);
@@ -659,7 +704,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           style={{ color: unread ? '#fde68a' : '#9ca3af', borderColor: unread ? 'rgba(240,165,0,0.45)' : '#2a2a32', background: 'transparent', minHeight: 40 }} />
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
-          {copied === 'link' ? <>Link<span className="bar-long"> copied</span></> : <>Invite<span className="bar-long"> link</span></>}
+          Invite<span className="bar-long"> friends</span>
         </button>
         <button data-testid="friends-leave" onClick={onLeaveClick} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
@@ -671,6 +716,16 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           style={{ background: '#3b2a0d', border: '1px solid #7a5a12', color: '#fde68a' }}>
           Reconnecting… Your moves can't reach the table until you're back online.
         </p>
+      )}
+      {watchNote && view.mySeat < 0 && (
+        <div data-testid="friends-watch-note" role="status" className="flex items-start gap-3 text-xs px-3 py-2 rounded-lg"
+          style={{ background: 'var(--lobby-panel)', border: '1px solid var(--lobby-line)', color: '#e5e7eb' }}>
+          <p className="flex-1">
+            Blinds {fmtChips(view.settings.smallBlind)}/{fmtChips(view.settings.bigBlind)} · starting stack {fmtChips(view.settings.startingStack)} · {view.settings.turnSecs || 30} seconds a turn.
+            {' '}<strong>Tap an open seat to sit down.</strong>
+          </p>
+          <button type="button" data-testid="friends-watch-note-close" onClick={hideWatchNote} className="underline shrink-0" style={{ color: 'var(--lobby-muted)' }}>Got it</button>
+        </div>
       )}
       {/* The street, with the sit-out and pause links beside it (here and not
           under the action buttons, so the table keeps its room on a phone). */}

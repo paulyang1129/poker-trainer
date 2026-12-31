@@ -804,7 +804,7 @@ export default function App() {
         )}
         {visited.friends && (
           <div data-mode="friends" hidden={tab !== 'friends'} className="space-y-4">
-            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} playerLook={playerLook} onHandActiveChange={setLiveFriends} onOpenShop={openShopAtTable} />
+            <FriendsTable playerName={playerName} playerAvatar={playerAvatar} playerLook={playerLook} onHandActiveChange={setLiveFriends} onOpenShop={openShopAtTable} onPlayerName={handleNameChange} onPlayerAvatar={handleAvatarChange} />
           </div>
         )}
       </main>

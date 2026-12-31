@@ -7,7 +7,6 @@ import ActionButtons from '../shared/ActionButtons';
 import RaiseMenu from '../shared/RaiseMenu';
 import PreActionButtons from '../shared/PreActionButtons';
 import StreetIndicator from './StreetIndicator';
-import GameOver from './GameOver';
 import Scorecard from './Scorecard';
 import StatsPanel from './StatsPanel';
 import {
@@ -57,6 +56,14 @@ import { useDesktop, useDeskScale, useSideLayout, useTallDesktop } from '../shar
 import SceneScale from '../shared/SceneScale';
 import { setTableBB } from '../../ui/tableMoney';
 import { TRAINER_FILTERS_EVENT } from '../help/WelcomeSheet';
+import CoachPanel from './CoachPanel';
+import ReviewQueue, { QueueFocus } from './ReviewQueue';
+import useSettings from '../shared/useSettings';
+import { loadReviewQueue, recordReviewResult } from '../../platform/storage';
+import { spotKey, dueItems } from '../../engine/reviewQueue.js';
+import { verdictOf } from '../../engine/trainerGrade';
+import { nowMs } from '../../ui/clock';
+import { pickVariantFor, groupFor } from '../../engine/difficulty.js';
 
 // Your bet pile sits this far left of the table's centre: centred, a tall pile
 // (a big bet, postflop) ran into the pot pill above it.
@@ -175,6 +182,43 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const st = practiceStatus(days, Date.now());
     setSetDone(st.today > 0 && st.today % DAILY_GOAL === 0 ? setSummary(grades) : null);
   };
+  // The key decision of a spot, counted once: the spot's results, the leak
+  // finder, the daily goal, a leak drill's score and the review queue.
+  const recordKeyGrade = (spot, dec) => {
+    setDrillStats(recordDrill(spot.situation.id, !!dec?.isCorrect));
+    if (!dec) return;
+    const right = !!dec.isCorrect;
+    try { afterGrade(recordSpotGrade(spotGradeEntry(spot, dec.action, right))); } catch {}
+    if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
+      setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
+    }
+    try {
+      const item = { key: spotKey(spot.situation.id, spot.variantIndex), kind: 'spot', id: spot.situation.id, vi: spot.variantIndex, bb: spot.effBB ?? spot.situation.stackBB };
+      // A close play isn't a mistake to come back to; only a real miss is.
+      const miss = !right && verdictOf(dec) === 'mistake';
+      if (miss || right) setQueue(recordReviewResult(item, right, nowMs()));
+      if (spot.queueRun && queueFocusRef.current) {
+        const f = queueFocusRef.current;
+        const next = { ...f, right: f.right + (right ? 1 : 0), played: f.played + 1 };
+        queueFocusRef.current = next;
+        setQueueFocus(next);
+      }
+    } catch {}
+  };
+  // Coach mode (Settings): the verdict right after the key decision.
+  const settings = useSettings();
+  const [coach, setCoach] = useState(null);   // { move, result, toCall, pot, street, retry }
+  const coachPassRef = useRef(false);         // the move after Continue goes straight through
+  // Review queue (spaced repetition) and the "Deal due spots" run.
+  const [queue, setQueue] = useState(() => loadReviewQueue());
+  const [queueFocus, setQueueFocus] = useState(null); // { right, played, left, done: [keys] }
+  const queueFocusRef = useRef(null);
+  const [queueDoneNote, setQueueDoneNote] = useState('');
+  useEffect(() => {
+    const on = () => setQueue(loadReviewQueue());
+    window.addEventListener('poker-review-queue-changed', on);
+    return () => window.removeEventListener('poker-review-queue-changed', on);
+  }, []);
   const [leakFocus, setLeakFocus]   = useState(null);
   const leakFocusRef                = useRef(null);
   const [focusScore, setFocusScore] = useState({ right: 0, played: 0 });
@@ -377,19 +421,13 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setOppChips(showWinAnim ? oChips : finalO);
     setHandOutcome(outcome);
     setChipDelta(delta);
-    setStats(recordHand(allDecisions));
-    if (spot) setDrillStats(recordDrill(spot.situation.id, !!allDecisions[0]?.isCorrect));
-    if (spot && allDecisions[0]) {
-      const right = !!allDecisions[0].isCorrect;
-      try { afterGrade(recordSpotGrade(spotGradeEntry(spot, allDecisions[0].action, right))); } catch {}
-      // A spot dealt for the leak being practised counts toward its score.
-      if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
-        setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
-      }
-    }
+    // A Try again hand is practice: its first try already counted.
+    const practice = !!spot?.retry;
+    if (!practice) setStats(recordHand(allDecisions));
+    if (spot && !practice) recordKeyGrade(spot, allDecisions[0]);
     // Lifetime profile stats. A situation's set-up action wasn't your choice, so
     // only what you did from your first decision on counts toward your play style.
-    try {
+    if (!practice) try {
       const shownDown = !playerFolded && !oppFolded;
       recordPlayerHand('trainer', summarizeHand({
         history: getOpp().history || [],
@@ -557,19 +595,35 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     const ov = testOverrides().trainerSituation;
     const [ovSpot, ovVariant] = ov ? String(ov).split('#') : [];
     const [ovId, ovDepth] = ovSpot ? ovSpot.split('@') : [];
+    // Deal due spots: the next due spot of the review queue, in due order.
+    const qf = queueFocusRef.current;
+    if (!SITUATION_BY_ID[ovId] && qf) {
+      const next = dueItems(loadReviewQueue(), nowMs()).filter(it => it.kind === 'spot' && SITUATION_BY_ID[it.id] && !qf.done.includes(it.key));
+      if (!next.length) { stopQueueRun(qf.played ? `All caught up: ${qf.right} of ${qf.played} right.` : 'Nothing is due right now.'); return; }
+      const it = next[0];
+      const nf = { ...qf, done: [...qf.done, it.key], left: next.length - 1 };
+      queueFocusRef.current = nf; setQueueFocus(nf);
+      startSpot({ sitId: it.id, variantIndex: it.vi, seed: newSeed(), queueRun: true });
+      return;
+    }
     // Practising a leak: deal one of that leak's spots (a test override still wins).
     const focus = leakFocusRef.current;
     const leakPick = !SITUATION_BY_ID[ovId] && focus ? pickLeakSpot(focus, recentLeakSpotsRef.current) : null;
+    // Difficulty (Settings): Basics leans on preflop and clear-cut hands,
+    // Advanced on close ones. Filters and overrides still decide the spot.
+    const level = settings.difficulty;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
-      ?? pickSituation(f.group, recentSpotsRef.current, Math.random, f.stack, f.players, f.kind, f.pos);
+      ?? pickSituation(groupFor(f.group, level), recentSpotsRef.current, Math.random, f.stack, f.players, f.kind, f.pos);
     // The stack and kind the deal picks a depth by, after the same fallback the
     // pick made (and the picker shows): a filter with no spot here is 'any', so
     // it can't pull the deal to a depth of another kind (River + Vs all-in +
     // Deep: no deep all-in river spot, so the all-in at its own depth).
     const used = resolveFilters(f.group, { stack: f.stack, players: f.players, kind: f.kind, pos: f.pos });
+    const levelPick = ovVariant === undefined && ovDepth === undefined && !leakPick
+      ? pickVariantFor(sit, level, Math.random, { stack: used.stack, kind: used.kind }) : undefined;
     const args = {
       sitId: sit.id,
-      variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : undefined,
+      variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : levelPick,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
       stack: used.stack,
       kind: used.kind,
@@ -590,7 +644,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, kind: args.kind, rng: seededRng(args.seed),
     });
     if (!dealt) return false;
+    setCoach(null);
+    coachPassRef.current = false;
     const d = { ...dealt, resumeArgs: args, ...(args.leakId ? { leakId: args.leakId, leakTitle: args.leakTitle } : {}),
+      ...(args.retry ? { retry: true } : {}), ...(args.queueRun ? { queueRun: true } : {}),
       ...(dealt.multiway && mw?.table ? { resume: mw } : {}) };
     handIdRef.current += 1;
     recentSpotsRef.current = [...recentSpotsRef.current, sit.id].slice(-6);
@@ -755,12 +812,21 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       setDecisions(Array.isArray(t.decisions) ? t.decisions : []);
       setPlayerActedFirst(!!t.playerActedFirst);
       setShowRaiseMenu(!!t.raiseOpen && !r.then);
-      extraRef.current = { turn: t, then: r.then ?? null };
+      extraRef.current = { turn: t, then: r.then ?? null, coach: r.coach ?? null };
       if (r.then?.action) setReplay({ ...r.then, queued: r.queued ?? null });
+      else if (r.coach && (r.coach.kind === 'action' || r.coach.kind === 'raise')) setCoachResume(r.coach);
     }
   };
   // The move made just before the reload, played again once the table is back.
   const [replay, setReplay] = useState(null);
+  // A coach panel open at the reload: shown again once the table is back.
+  const [coachResume, setCoachResume] = useState(null);
+  useEffect(() => {
+    if (!coachResume || !handTurn) return;
+    const m = coachResume;
+    setCoachResume(null);
+    coachStop(m);
+  }, [coachResume, handTurn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!replay || !handTurn) return;
     const move = replay;
@@ -799,15 +865,9 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setChipDelta(res.delta);
     setHandEndPhase(res.endStreet);
     setMwResult(res);
+    if (spot.retry) { setPhase('showdown'); return; } // a Try again hand is practice
     setStats(recordHand(decs));
-    setDrillStats(recordDrill(spot.situation.id, !!decs[0]?.isCorrect));
-    if (decs[0]) {
-      const right = !!decs[0].isCorrect;
-      try { afterGrade(recordSpotGrade(spotGradeEntry(spot, decs[0].action, right))); } catch {}
-      if (spot.leakId && leakFocusRef.current?.id === spot.leakId) {
-        setFocusScore(f => ({ right: f.right + (right ? 1 : 0), played: f.played + 1 }));
-      }
-    }
+    recordKeyGrade(spot, decs[0]);
     try {
       recordPlayerHand('trainer', multiwaySummary(table, spot), { decisions: decs.length, good: decs.filter(x => x.isCorrect).length });
     } catch {}
@@ -823,6 +883,28 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const stopLeakPractice = () => {
     leakFocusRef.current = null;
     setLeakFocus(null);
+  };
+  // Deal due spots: a run through today's due spots (the leak drill stops).
+  const startQueueRun = () => {
+    stopLeakPractice();
+    setQueueDoneNote('');
+    const left = dueItems(loadReviewQueue(), nowMs()).filter(it => it.kind === 'spot').length;
+    const f = { right: 0, played: 0, left, done: [] };
+    queueFocusRef.current = f;
+    setQueueFocus(f);
+    dealSituationHand();
+  };
+  const stopQueueRun = (note = '') => {
+    queueFocusRef.current = null;
+    setQueueFocus(null);
+    setQueueDoneNote(note);
+  };
+  // Retry one mistake from the list (a spot), or open the chart quiz on it.
+  const retryMistake = (it) => {
+    if (it.kind === 'chart') { onOpenMode?.('charts', it.chart); return; }
+    if (!SITUATION_BY_ID[it.id]) return;
+    setSetDone(null);
+    startSpot({ sitId: it.id, variantIndex: it.vi, seed: newSeed() });
   };
 
   const chooseGroup = (g) => { setDrillGroup(g); savePref('poker-trainer-situation-group', g); };
@@ -845,9 +927,63 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     dealSituationHand(q);
   };
 
+  // Coach mode: the key decision is graded and shown before it's played. The
+  // move waits; Continue plays it, Try again takes it back. Off: as before.
+  const coachStop = (move) => {
+    if (coachPassRef.current) { coachPassRef.current = false; return false; }
+    const d = drillRef.current;
+    if (!d || d.multiway || decisions.length !== 0 || !settings.coach || coach) return false;
+    const result = move.kind === 'raise' ? gradeSituationDecision(d, 'raise', move.total) : gradeSituationDecision(d, move.action);
+    const owed = Math.max(0, oppSB - playerSB);
+    const toCall = Math.min(owed, playerChips);
+    setShowRaiseMenu(false);
+    setCoach({ move, result, toCall, pot: pot - (owed - toCall), street: phase, retry: !!d.retry });
+    extraRef.current = { ...extraRef.current, coach: move };
+    writeNote();
+    return true;
+  };
+  const coachContinue = () => {
+    const c = coach;
+    if (!c) return;
+    setCoach(null);
+    extraRef.current = { ...extraRef.current, coach: null };
+    coachPassRef.current = true;
+    if (c.move.kind === 'raise') handleRaise(c.move.total); else handleAction(c.move.action);
+  };
+  // Try again: the first try counts now (records, review queue); the hand
+  // from here on is practice, and you choose again at the same table.
+  const coachRetry = () => {
+    const c = coach, d = drillRef.current;
+    if (!c || !d) return;
+    setCoach(null);
+    extraRef.current = { ...extraRef.current, coach: null };
+    if (!d.retry) {
+      const dec = { street: c.street, action: c.move.kind === 'raise' ? 'raise' : c.move.action, board: getBoardAtStreet(game.board, phase), holeCards: [...game.holeCards], position: game.position, facingBet: c.toCall > 0, ...c.result };
+      setStats(recordHand([dec]));
+      recordKeyGrade(d, dec);
+      d.retry = true;               // the same deal object the note holds
+      d.resumeArgs.retry = true;
+      setDrill({ ...d });
+      drillRef.current = d;
+    }
+    writeNote();
+  };
+
+  // A multiway spot's Try again: the first try counts now, the rest is practice.
+  const multiwayRetry = (dec) => {
+    const d = drillRef.current;
+    if (!d?.multiway || d.retry) return;
+    setStats(recordHand([dec]));
+    recordKeyGrade(d, dec);
+    d.retry = true;
+    d.resumeArgs.retry = true;
+    writeNote();
+  };
+
   const handleAction = (action) => {
     // A raise is still being answered, or the hand is already over.
     if (isResolvingRef.current || finishedIdRef.current === handIdRef.current) return;
+    if (coachStop({ kind: 'action', action })) return;
     noteMove({ action });
     setShowRaiseMenu(false);
     const board  = getBoardAtStreet(game.board, phase);
@@ -990,6 +1126,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     // less) is a call — an all-in call when it's your whole stack. Played as a
     // raise it would ask the opponent to answer a negative raise.
     if (raiseTotal <= oppSB) { handleAction('call'); return; }
+    if (coachStop({ kind: 'raise', total: raiseTotal })) return;
     noteMove({ action: 'raise', raiseTo: raiseTotal });
     isResolvingRef.current = true;
     const board  = getBoardAtStreet(game.board, phase);
@@ -1085,19 +1222,6 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     setPreActionOppSB(0);
   };
 
-  const handleRebuy = () => {
-    handIdRef.current += 1;
-    drillRef.current = null;
-    savedChipsRef.current = null;
-    setDrill(null);
-    oppRef.current = null; // a new opponent sits down
-    setPlayerChips(STARTING_CHIPS);
-    setOppChips(STARTING_CHIPS);
-    setPhase('idle');
-    setGame(null);
-    setDecisions([]);
-  };
-
   // Execute queued pre-action when opponent finishes thinking.
   useEffect(() => {
     if (isOppThinking || !preAction || !STREETS.includes(phase)) return;
@@ -1147,7 +1271,9 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       <div className="trainer-lobby">
         {/* Deal first: the screen opens on the thing you came to do. */}
         <section className="trainer-lobby-strip lobby-panel flex flex-wrap items-center justify-between gap-4 p-5 text-left" aria-label="Your next spot">
-          {leakFocus ? (
+          {queueFocus ? (
+            <div className="flex-1 min-w-[240px]"><QueueFocus focus={queueFocus} onStop={() => stopQueueRun('')} /></div>
+          ) : leakFocus ? (
             <div className="flex-1 min-w-[240px]"><LeakFinder focus={leakFocus} focusScore={focusScore} onStop={stopLeakPractice} /></div>
           ) : (
             <div className="min-w-0">
@@ -1187,7 +1313,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
         </aside>
 
         <div className="trainer-lobby-rest space-y-8">
-          {!leakFocus && <QuickSpots stats={drillStats} onDeal={dealQuickSpot} />}
+          <ReviewQueue queue={queue} now={nowMs()} onDealDue={startQueueRun} onRetry={retryMistake} doneNote={queueDoneNote} />
+          {!leakFocus && !queueFocus && <QuickSpots stats={drillStats} onDeal={dealQuickSpot} />}
 
           <section aria-label="Your game" className="grid gap-4 lg:grid-cols-5 items-start">
             <div className="lg:col-span-3"><StatsPanel stats={stats} onReset={setStats} /></div>
@@ -1203,8 +1330,6 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // ── Showdown / hand review ────────────────────────────────────────────────────
 
   if (phase === 'showdown') {
-    const gameOver    = !drill && (playerChips <= 0 || oppChips <= 0);
-    if (gameOver) return <GameOver playerChips={playerChips} oppChips={oppChips} onRebuy={handleRebuy} stats={stats} />;
     return (
       // On a computer: the review on the left, your stats beside it.
       <div className="space-y-6 desk-cols desk-wide-left">
@@ -1231,6 +1356,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
             stacks: drill.multiway ? drill.seats : null,
             result: bbText(chipDelta),
             leak: drill.leakId && leakFocus?.id === drill.leakId ? { title: drill.leakTitle, ...focusScore } : null,
+            retry: !!drill.retry,
           } : null}
           onDone={drill ? finishSituations : null}
         />
@@ -1308,7 +1434,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   if (phase === 'multiway' && drill?.multiway) {
     return (
       <MultiwaySpot key={handIdRef.current} deal={drill} banner={renderBanner} playerAvatar={playerAvatar} playerLook={playerLook} onFinished={finishMultiway}
-        onSnapshot={onMultiwaySnapshot} />
+        onSnapshot={onMultiwaySnapshot} coachOn={settings.coach} onCoachRetry={multiwayRetry} />
     );
   }
 
@@ -1454,7 +1580,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
       {/* Action buttons — sticky bottom bar so they stay under your thumb */}
       <div data-testid="action-bar" className="action-bar sticky bottom-0 z-30 -mx-3 px-3 pt-2">
       <div key={phase} className={`relative ${!handOutcome && !showingOutcome ? 'action-ready' : ''}`}>
-        {showRaiseMenu && (
+        {coach && <CoachPanel coach={coach} bigBlind={BIG_BLIND} onContinue={coachContinue} onRetry={coachRetry} />}
+        {!coach && showRaiseMenu && (
           <RaiseMenu
             pot={pot}
             playerSB={playerSB}
@@ -1464,7 +1591,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
             onCancel={() => setShowRaiseMenu(false)}
           />
         )}
-        <ActionButtons
+        {!coach && <ActionButtons
           onAction={(a) => a === 'raise' ? setShowRaiseMenu(true) : handleAction(a)}
           disabled={!!handOutcome || showingOutcome || isOppThinking}
           toCall={toCall}
@@ -1473,7 +1600,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           // Locked against an all-in opponent, and when calling already puts
           // your whole stack in (there is nothing left to raise with).
           raiseLocked={oppChips <= 0 || playerChips <= owedToCall}
-        />
+        />}
         {isOppThinking && !showingOutcome && (
           <PreActionButtons
             toCall={toCall}

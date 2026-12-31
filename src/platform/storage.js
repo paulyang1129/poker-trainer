@@ -7,6 +7,7 @@ import { parseBank, noteAfterBankChange } from './botTableNote.js';
 import { normalizeCollection } from '../engine/cosmetics.js';
 import { addPracticeSpot, normalizeDays } from '../engine/dailyPractice.js';
 import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
+import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -458,4 +459,21 @@ export function eraseDeviceData() {
       keys.forEach(k => s.removeItem(k));
     } catch {}
   }
+}
+
+// ── Trainer review queue (engine/reviewQueue.js) ─────────────────────────────
+export const REVIEW_QUEUE_KEY = 'poker-trainer-review-queue';
+
+export function loadReviewQueue() {
+  try { return normalizeQueue(JSON.parse(localStorage.getItem(REVIEW_QUEUE_KEY))); } catch { return []; }
+}
+
+// A graded answer for a spot or chart hand (item as recordResult takes it).
+export function recordReviewResult(item, correct, now = Date.now()) {
+  const next = recordResult(loadReviewQueue(), item, correct, now);
+  try {
+    setSaved(REVIEW_QUEUE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('poker-review-queue-changed'));
+  } catch {}
+  return next;
 }
