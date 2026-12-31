@@ -732,7 +732,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           style={{ color: unread ? '#fde68a' : '#9ca3af', borderColor: unread ? 'rgba(240,165,0,0.45)' : '#2a2a32', background: 'transparent', minHeight: 40 }} />
         <button data-testid="friends-invite" onClick={share} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
-          Invite<span className="bar-long"> friends</span>
+          Invite<span className="bar-long"> link</span>
         </button>
         <button data-testid="friends-leave" onClick={onLeaveClick} className={headerBtn}
           style={{ color: '#9ca3af', borderColor: '#2a2a32', background: 'transparent', minHeight: 40 }}>
@@ -762,9 +762,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           {h && !h.result ? (STREET_LABEL[h.street] || '') : ''}
         </p>
         <div className="flex gap-3 ml-auto">
-          {onHands && (
-            <button data-testid="friends-hands" onClick={onHands} className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
-              Hands and ledger
+          {/* Hands and ledger. While the host's two "after this hand" links show,
+              it waits for the hand to end (one row of links, so the action
+              buttons stay on a phone held sideways). */}
+          {onHands && !(meta.isHost && meta.running && h && !h.result) && (
+            <button data-testid="friends-hands" onClick={onHands} aria-label="Hands and ledger" className="text-[11px] leading-4 underline whitespace-nowrap" style={{ color: '#9ca3af' }}>
+              Hands
             </button>
           )}
           {me && !me.sittingOut && me.chips > 0 && (
