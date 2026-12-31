@@ -36,7 +36,8 @@
  *   chat {text|quick} (a watcher without a seat may chat too) · emote {e} (seated; pushed as
  *   { t: 'emote', seat, e, at }, not kept). Host only: addBot {seat} · removeBot {seat} · adjustChips {seat, delta} ·
  *   setChips {seat, chips} · move {seat, to} · hostSitOut {seat} · kick {seat} · mute {seat, on} ·
- *   settings {bigBlind?, startingStack?, turnSecs?, bankSecs?, runTwice?} · deal · pause · handoff (the host leaves; the next person clockwise
+ *   muteWatcher {watcherKey, on} · removeWatcher {watcherKey} (watchers go by an opaque per-table key, never an id) ·
+ *   settings {bigBlind?, startingStack?, turnSecs?, bankSecs?, runTwice?, watcherChat?} · deal · pause · handoff (the host leaves; the next person clockwise
  *   who's there becomes the host). act may carry turn (actTurnKey of the hand it was picked on): a move
  *   whose turn has moved on is refused.
  *
@@ -55,7 +56,7 @@ import {
 import { cleanLook } from './cosmetics.js';
 import { createBrain, createReads } from './botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from './botBrain/friendBots.js';
-import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG, emoteById, EMOTE_BURST, EMOTE_WINDOW_MS } from './tableChat.js';
+import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG, emoteById, EMOTE_BURST, EMOTE_WINDOW_MS, WATCHER_CHAT_OFF_MSG } from './tableChat.js';
 
 export const SERVER_RECORD_VERSION = 1;
 // Same clocks the host's browser used to run.
@@ -105,6 +106,19 @@ const clean = (v, n, dflt) => String(v || dflt).slice(0, n);
 // digits, - and _. Anything else is refused, and so is a name every object already
 // has ("constructor", "toString"…), so an id can never reach Object.prototype.
 const PLAYER_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+// A watcher's key for the host's list: a hash of the table code and their id,
+// so the host can name a watcher without any id going out. FNV-1a, 2 rounds.
+export function watcherKey(code, playerId) {
+  const str = `${code}:${playerId}`;
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+  }
+  return `w${a.toString(36)}${b.toString(36)}`;
+}
+
 export function cleanPlayerId(raw) {
   let id = typeof raw === 'string' ? raw : '';
   if (!PLAYER_ID_RE.test(id) || id in Object.prototype) return '';
@@ -232,7 +246,7 @@ export function handleRequest(record, req, ctx = {}) {
   return done();
 }
 
-const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'settings', 'deal', 'pause', 'handoff']);
+const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'muteWatcher', 'removeWatcher', 'settings', 'deal', 'pause', 'handoff']);
 
 function structuredCloneSafe(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -251,7 +265,7 @@ class Table {
 
   fingerprint() {
     const r = this.rec;
-    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId, r.turnSecs, r.bankSecs, r.inBank]);
+    return JSON.stringify([r.state, r.running, r.chatSeq, r.muted, r.turnDeadline, r.nextDeadline, r.event, r.hostId, r.turnSecs, r.bankSecs, r.inBank, r.watcherChat, this.watcherList()]);
   }
 
   // Remember who this is (their name, look) and that they were just here.
@@ -314,6 +328,8 @@ class Table {
     else if (m.t === 'settings') this.settings(m);
     else if (m.t === 'kick') this.kick(Number(m.seat));
     else if (m.t === 'mute') this.mute(Number(m.seat), m.on !== false);
+    else if (m.t === 'muteWatcher') this.muteWatcher(m.watcherKey, m.on !== false);
+    else if (m.t === 'removeWatcher') this.removeWatcher(m.watcherKey);
     else if (m.t === 'deal') this.deal();
     else if (m.t === 'pause') this.pause();
     else if (m.t === 'handoff') this.handOff(playerId);
@@ -387,6 +403,13 @@ class Table {
       r.bankSecs = v; r.banks = {};
     }
     if (m.runTwice != null) this.update(setRunTwice(r.state, !!m.runTwice));
+    if (m.watcherChat != null) {
+      const on = !!m.watcherChat;
+      if ((r.watcherChat !== false) !== on) {
+        r.watcherChat = on;
+        this.postChat({ note: true, text: on ? 'The host let watchers chat again.' : 'The host turned off chat for watchers.' });
+      }
+    }
   }
 
   // Each player's time bank left (ms): full until they use some.
@@ -416,8 +439,10 @@ class Table {
     const s = this.rec.state;
     const seat = seatOf(s, playerId);
     const st = seat >= 0 ? s.seats[seat] : null;
-    // Someone watching (known to the table, no seat) may chat as a watcher.
+    // Someone watching (known to the table, no seat) may chat as a watcher,
+    // unless the host turned watcher chat off.
     const watcher = seat < 0 ? own(this.rec.people, playerId) : null;
+    if (watcher && this.rec.watcherChat === false && playerId !== this.rec.hostId) throw new ChatError(WATCHER_CHAT_OFF_MSG);
     const line = chatEntry(m, { seat: st && !st.bot ? seat : -1, name: st?.name ?? watcher?.name, watching: !!watcher, muted: this.rec.muted.includes(playerId) });
     const gate = chatAllowed(this.rec.chatTimes[playerId], this.now);
     this.rec.chatTimes[playerId] = gate.times;
@@ -440,6 +465,45 @@ class Table {
     if (on) muted.add(s.playerId); else muted.delete(s.playerId);
     this.rec.muted = [...muted];
     this.postChat({ note: true, text: `The host ${on ? 'muted' : 'unmuted'} ${s.name}.` });
+  }
+
+  // ── Watchers (people who came by the link and have no seat) ──
+  // The host sees them by name with an opaque key per table (watcherKey), so no
+  // player id ever goes out; the host can mute one or remove them for good.
+  watchers() {
+    const r = this.rec;
+    const seated = new Set(r.state.seats.filter(x => x && !x.bot).map(x => x.playerId));
+    return Object.entries(r.people)
+      .filter(([id, p]) => !seated.has(id) && id !== r.hostId && this.now - (p.seen || 0) < LISTENER_MS)
+      .sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0))
+      .slice(0, MAX_WATCHERS);
+  }
+  watcherList() {
+    const muted = new Set(this.rec.muted);
+    return this.watchers().map(([id, p]) => ({ key: watcherKey(this.rec.code, id), name: p.name, muted: muted.has(id) }))
+      .sort((x, y) => (x.name === y.name ? (x.key < y.key ? -1 : 1) : x.name < y.name ? -1 : 1));
+  }
+  watcherId(key) {
+    const hit = this.watchers().find(([id]) => watcherKey(this.rec.code, id) === key);
+    if (!hit) throw new TableError('That watcher has gone.');
+    return hit;
+  }
+  muteWatcher(key, on) {
+    const [id, p] = this.watcherId(String(key || ''));
+    const muted = new Set(this.rec.muted);
+    if (muted.has(id) === !!on) return;
+    if (on) muted.add(id); else muted.delete(id);
+    this.rec.muted = [...muted];
+    this.postChat({ note: true, text: `The host ${on ? 'muted' : 'unmuted'} ${p.name} (watching).` });
+  }
+  removeWatcher(key) {
+    const [id, p] = this.watcherId(String(key || ''));
+    const s = this.rec.state;
+    this.update({ ...s, banned: { ...(s.banned || {}), [id]: true } });
+    this.rec.muted = this.rec.muted.filter(x => x !== id);
+    this.out.push({ to: id, msg: { t: 'closed', msg: REMOVED_MSG } });
+    delete this.rec.people[id];
+    this.postChat({ note: true, text: `The host removed ${p.name} (watching).` });
   }
 
   kick(seat) {
@@ -657,6 +721,12 @@ class Table {
       chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
       chatMuted: r.state.seats.map(s => !!s && r.muted.includes(s.playerId)),
+      // Watcher chat on or off (the host's table setting), and whether this
+      // person may not send to the chat (muted, or watching with it off).
+      watcherChat: r.watcherChat !== false,
+      meMuted: r.muted.includes(forId) || (seatOf(r.state, forId) < 0 && forId !== r.hostId && r.watcherChat === false),
+      // Only the host gets the watchers, by name and key.
+      ...(forId === r.hostId ? { watcherList: this.watcherList() } : {}),
       server: true,
     };
   }

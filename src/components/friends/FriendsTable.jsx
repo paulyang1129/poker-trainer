@@ -32,6 +32,8 @@ import { friendsHandSummary } from '../../engine/playerStats.js';
 import { setTableBB } from '../../ui/tableMoney';
 import InviteSheet from './InviteSheet';
 import TableHandsSheet from './TableHandsSheet';
+import { setYourTurn, crossedWarning } from '../../ui/yourTurn';
+import { yourTurnCue } from '../../ui/sound';
 import { friendHandRecord, addFriendHand, normalizeFriendHands } from '../../engine/friendHands';
 import Card from '../shared/Card';
 
@@ -305,6 +307,10 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   // Invite: a sheet with the link, a QR code, Copy and Share.
   const [inviteOpen, setInviteOpen] = useState(false);
   const share = () => setInviteOpen(true);
+  // Invite and Table hands close by themselves when your turn starts, so the
+  // turn clock never runs out under them.
+  const myTurnNow = !!view?.legal && !!view?.hand && !view.hand.result;
+  useEffect(() => { if (myTurnNow) { setInviteOpen(false); setHandsOpen(false); } }, [myTurnNow]);
 
   return (
     <div data-testid="friends-screen" className="space-y-3">
@@ -553,6 +559,19 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const nameAt = (s) => view.seats[s]?.name || 'A player';
   const legal = view.legal;
 
+  // ── Your turn under sheets (ui/yourTurn.js): every sheet shows how long you
+  // have left, and at 5 seconds the your-turn sound plays again (and a buzz).
+  const myTurnLive = !!legal && !!h && !h.result && !h.runout && turnSecs > 0;
+  useEffect(() => {
+    setYourTurn(myTurnLive ? { secs: turnSecs, inBank: !!meta.inBank, tab: 'friends' } : null);
+  }, [myTurnLive, turnSecs, meta.inBank]);
+  useEffect(() => () => setYourTurn(null), []);
+  const lastSecs = useRef(null);
+  useEffect(() => {
+    if (myTurnLive && crossedWarning(lastSecs.current, turnSecs)) yourTurnCue();
+    lastSecs.current = myTurnLive ? turnSecs : null;
+  }, [myTurnLive, turnSecs]);
+
   // ── Chat ──
   const [chatOpen, setChatOpen] = useState(false);
   const [seenId, setSeenId] = useState(null);   // the last line you've had on screen with the panel open
@@ -592,7 +611,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
     setSeatBubbles(b => ({ ...b, [emote.seat]: line }));
     setTimeout(() => setSeatBubbles(b => (b[emote.seat]?.id === line.id ? (({ [emote.seat]: _, ...rest }) => rest)(b) : b)), EMOTE_MS);
   }, [emote?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const iMuted = view.mySeat >= 0 && !!meta.chatMuted?.[view.mySeat];
+  // Muted by the host, or watching while the host has watcher chat off.
+  const iMuted = (view.mySeat >= 0 && !!meta.chatMuted?.[view.mySeat]) || !!meta.meMuted;
 
   const onLeaveClick = () => (closeNeedsConfirm(view, meta.isHost) ? setConfirmClose(true) : leave());
   // Other people (not bots) at the table: they can carry on without the host.
@@ -734,10 +754,17 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           <span data-testid="friends-table-stack" className="block text-[10px] leading-4 text-gray-500 whitespace-nowrap truncate">
             Stacks {fmt(view.settings.startingStack)} · {fmt(view.settings.smallBlind)}/{fmt(view.settings.bigBlind)}
             {view.nextSettings ? ` → ${fmt(view.nextSettings.smallBlind)}/${fmt(view.nextSettings.bigBlind)} next hand` : ''}
-            {meta.watchers > 0 ? <span data-testid="friends-watchers"> · {meta.watchers} watching</span> : null}
+            {meta.watchers > 0 && !meta.isHost ? <span data-testid="friends-watchers"> · {meta.watchers} watching</span> : null}
           </span>
           {showTrips && <TripTimes stamp={stamp} />}
         </button>
+        {meta.isHost && meta.watchers > 0 && (
+          // The host taps the watcher count for the watchers (mute, remove).
+          <button data-testid="friends-watchers" onClick={() => setHostPanel('watchers')} className="text-[11px] font-semibold px-2 rounded-lg border whitespace-nowrap"
+            style={{ color: '#9ca3af', borderColor: '#2a2a32', minHeight: 40 }} aria-label={`${meta.watchers} watching. Manage watchers`}>
+            {meta.watchers} watching
+          </button>
+        )}
         {meta.isHost && (
           <button data-testid="friends-host-open" onClick={() => setHostPanel(-1)} className={headerBtn}
             style={{ color: '#fde68a', borderColor: 'rgba(240,165,0,0.45)', background: 'rgba(240,165,0,0.08)', minHeight: 40 }}>
@@ -929,7 +956,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         />
       )}
       {hostPanel != null && meta.isHost && (
-        <HostPanel view={view} focusSeat={hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
+        <HostPanel view={view} focusSeat={typeof hostPanel === 'number' && hostPanel >= 0 ? hostPanel : null} send={send} onClose={() => setHostPanel(null)}
+          watchers={meta.server ? (meta.watcherList || []) : null} watcherChat={meta.watcherChat !== false} focusWatchers={hostPanel === 'watchers'}
           onMove={(seat) => { setHostPanel(null); setMovingSid(view.seats[seat]?.sid ?? null); setMoving(seat); }}
           chatMuted={meta.chatMuted || []} clock={meta.server ? { turnSecs: meta.turnSecs, bankSecs: meta.bankSecs } : null} />
       )}
@@ -942,7 +970,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         </div>
       )}
       {chatOpen && (
-        <ChatPanel lines={chat} mySeat={view.mySeat} myName={myName} canChat={view.mySeat >= 0 || !!meta.server} muted={iMuted} send={send} onClose={() => setChatOpen(false)} />
+        <ChatPanel lines={chat} mySeat={view.mySeat} myName={myName} canChat={view.mySeat >= 0 || !!meta.server} muted={iMuted} mutedText={view.mySeat < 0 && meta.watcherChat === false ? 'The host turned off chat for watchers. Take a seat to chat.' : ''} send={send} onClose={() => setChatOpen(false)} />
       )}
       {!chatOpen && <ChatBubble line={bubble} below={noteUp} />}
       <SeatChatBubbles bubbles={seatBubbles} stamp={stamp} />

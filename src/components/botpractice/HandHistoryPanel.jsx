@@ -10,6 +10,7 @@ import { handToSpot } from '../../engine/handToSpot';
 import { sendToReview } from '../../ui/reviewHandoff';
 import CopyHandButton from '../shared/CopyHandButton';
 import { handText } from '../../engine/handText';
+import useBackClose from '../shared/useBackClose';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -445,6 +446,11 @@ export default function HandHistoryPanel({ open, onClose }) {
     (!mistakesOnly || handGradeInfo(r)?.label === 'Mistake') &&
     (!bigOnly || safeBigKind(r) != null);
   const bigCount = records ? records.filter(r => safeBigKind(r) != null).length : 0;
+
+  // Back (like Escape) closes the replay first, then the hand, then the panel.
+  useBackClose(onClose, open);
+  useBackClose(() => setDetailRecord(null), open && !!detailRecord);
+  useBackClose(() => setReplaying(false), open && !!detailRecord && replaying);
 
   // Escape closes the detail view first, then the panel.
   useEffect(() => {

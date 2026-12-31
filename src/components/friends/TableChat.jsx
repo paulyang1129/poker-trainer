@@ -17,6 +17,8 @@ import { QUICK_MESSAGES, CHAT_MAX_LEN, cleanChatText, EMOTES } from '../../engin
 import { loadPref, savePref } from '../../platform/storage';
 import { useDesktop, useSideLayout } from '../shared/useTableFit';
 import { placeBubble } from '../../ui/chatBubble';
+import useBackClose from '../shared/useBackClose';
+import YourTurnStrip from '../shared/YourTurnStrip';
 
 export const CHAT_BUBBLE_MS = 4_000;
 const POPUPS_PREF = 'poker-trainer-chat-popups';
@@ -74,7 +76,8 @@ function Line({ line, mySeat, myName }) {
 // canChat: you're seated (or watching at a server-run table). muted: the host
 // muted you. myName: your name (a watcher's own lines). Seated, you can also
 // send a reaction (emote) that pops up by your seat.
-export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, send, onClose }) {
+export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, mutedText = '', send, onClose }) {
+  useBackClose(onClose);
   const side = useSideLayout();
   const desk = useDesktop() && !side;
   const [text, setText] = useState('');
@@ -103,6 +106,7 @@ export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, send, on
     <div data-testid="friends-chat-panel" role="dialog" aria-label="Table chat"
       className="fixed z-[60] flex flex-col border shadow-2xl"
       style={{ ...place, background: 'rgba(20,20,24,0.97)', borderColor: 'rgba(255,255,255,0.1)', backdropFilter: 'blur(6px)' }}>
+      <YourTurnStrip onBack={onClose} />
       <div className="flex items-center justify-between px-3 pt-3 pb-2">
         <p className="text-sm font-bold text-white">Table chat</p>
         <button data-testid="friends-chat-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Close</button>
@@ -118,7 +122,7 @@ export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, send, on
         {!canChat ? (
           <p data-testid="friends-chat-cant" className="text-xs" style={{ color: '#9ca3af' }}>Take a seat to chat.</p>
         ) : muted ? (
-          <p data-testid="friends-chat-muted" className="text-xs" style={{ color: '#fca5a5' }}>The host muted you, so you can read the chat but not send messages.</p>
+          <p data-testid="friends-chat-muted" className="text-xs" style={{ color: '#fca5a5' }}>{mutedText || 'The host muted you, so you can read the chat but not send messages.'}</p>
         ) : (
           <>
             {mySeat < 0 && <p data-testid="friends-chat-as-watcher" className="text-[11px]" style={{ color: '#9ca3af' }}>You’re watching: your messages say so.</p>}

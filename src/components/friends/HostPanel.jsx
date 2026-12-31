@@ -4,7 +4,7 @@
 // sends a host-only message (friendSession.js hostDo), and the table tells
 // everyone what changed. Tapping a player's seat opens it on just that player
 // (with a way to the whole list); the Host button opens the whole list.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { TitleTag } from '../shared/Cosmetics';
 import { titleOf } from '../../engine/cosmetics';
@@ -12,6 +12,8 @@ import { botLook } from '../../ui/botLook';
 import { botAvatarStyle } from '../../ui/theme';
 import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
 import useDialogFocus from '../shared/useDialogFocus';
+import useBackClose from '../shared/useBackClose';
+import YourTurnStrip from '../shared/YourTurnStrip';
 import { TURN_SECS, BANK_SECS } from '../../engine/friendServer';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
@@ -186,6 +188,40 @@ function Pick({ label, options, value, onPick, testid }) {
   );
 }
 
+// People watching by the link (no seat): name, Mute, Remove. They go by a key
+// the server made for this table (never an id). watcherChat: the table setting.
+function Watchers({ list, watcherChat, send, focus }) {
+  const ref = useRef(null);
+  const [confirm, setConfirm] = useState(null);
+  useEffect(() => { if (focus) ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [focus]);
+  const btn = 'rounded-lg px-3 py-1.5 text-xs font-bold border';
+  return (
+    <section ref={ref} className="space-y-2" data-testid="friends-host-watchers">
+      <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Watchers</h3>
+      {list.length === 0 && <p className="text-[11px]" style={{ color: '#9ca3af' }}>Nobody is watching right now.</p>}
+      {list.map(w => (
+        <div key={w.key} data-testid="friends-host-watcher" data-name={w.name} className="flex items-center gap-2">
+          <span className="flex-1 min-w-0 text-sm text-white truncate">{w.name}{w.muted ? <span className="text-[11px]" style={{ color: '#9ca3af' }}> · muted</span> : null}</span>
+          <button type="button" data-testid="friends-host-watcher-mute" onClick={() => send({ t: 'muteWatcher', watcherKey: w.key, on: !w.muted })}
+            className={btn} style={w.muted ? { color: '#bbf7d0', borderColor: '#166534', background: 'rgba(22,101,52,0.2)' } : quiet}>
+            {w.muted ? 'Unmute' : 'Mute'}
+          </button>
+          {confirm === w.key ? (
+            <button type="button" data-testid="friends-host-watcher-remove-confirm" onClick={() => { setConfirm(null); send({ t: 'removeWatcher', watcherKey: w.key }); }}
+              className={btn} style={{ color: '#fff', borderColor: '#b91c1c', background: '#b91c1c' }}>Yes, remove</button>
+          ) : (
+            <button type="button" data-testid="friends-host-watcher-remove" onClick={() => setConfirm(w.key)}
+              className={btn} style={{ color: '#fca5a5', borderColor: 'rgba(248,113,113,0.4)', background: 'transparent' }}>Remove</button>
+          )}
+        </div>
+      ))}
+      <Pick label="Watchers can chat" testid="friends-host-watcher-chat" value={watcherChat !== false}
+        options={[[true, 'On'], [false, 'Off']]} onPick={(v) => send({ t: 'settings', watcherChat: v })} />
+      <p className="text-[11px]" style={{ color: '#9ca3af' }}>Someone you remove can’t watch or sit at this table again.</p>
+    </section>
+  );
+}
+
 function TimingSettings({ view, clock, send }) {
   if (!clock) return null;
   return (
@@ -202,8 +238,9 @@ function TimingSettings({ view, clock, send }) {
   );
 }
 
-export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null }) {
+export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null, watchers = null, watcherChat = true, focusWatchers = false }) {
   const dialogRef = useDialogFocus();
+  useBackClose(onClose);
   const [open, setOpen] = useState(focusSeat ?? null);
   // Opened from a seat: just that player until "All players and table".
   const [only, setOnly] = useState(focusSeat ?? null);
@@ -228,6 +265,7 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
       <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl border p-4 space-y-4 overflow-y-auto"
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)', maxHeight: '88vh' }}
         onClick={e => e.stopPropagation()}>
+        <YourTurnStrip onBack={onClose} className="-mx-4 -mt-4 rounded-t-2xl" />
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate text-sm font-bold text-white">{single ? `Host controls · ${view.seats[only].name}${only === view.mySeat ? ' (you)' : ''}` : 'Host controls'}</p>
           <button data-testid="friends-host-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Done</button>
@@ -278,6 +316,7 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
           </button>
         ) : (
           <>
+            {watchers && <Watchers list={watchers} watcherChat={watcherChat} send={send} focus={focusWatchers} />}
             <TableSettings view={view} liveHand={liveHand} send={send} />
             <TimingSettings view={view} clock={clock} send={send} />
           </>
