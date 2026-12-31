@@ -25,6 +25,7 @@
  *   op 'away'   m.seats: seats the sender's browser hasn't seen online for a while (a closed tab); only from
  *               someone seated, and only people the server hasn't heard from lately are sat out (a host who's
  *               gone hands the table to the next person who is there)
+ *   op 'peek'   is this table open? ({ t: 'peek', open } or { t: 'closed', msg }); saves nothing (an invite link asks first)
  *   op 'close'  the host ends the table for everyone (the record left is just { closed: true }, so a late
  *               visitor hears "The host closed the table."); runs before any clock, so it always works
  * ctx: { now, rng, timing? } (timing: { turnMs, botDelay(), runoutMs, nextHandMs, awayMs } for tests)
@@ -33,11 +34,11 @@
  *   (a state message each when the table changed, chat lines, a removed player's 'closed').
  *
  * Moves (m.t): sit {seat, buyIn?} · look {look} · act {action} · leave · back · sitOut · rebuy {amount?} ·
- *   chat {text|quick} (a watcher without a seat may chat too) · emote {e} (seated; pushed as
+ *   runPref {twice} (your own run it twice choice) · chat {text|quick} (a watcher without a seat may chat too) · emote {e} (seated; pushed as
  *   { t: 'emote', seat, e, at }, not kept). Host only: addBot {seat} · removeBot {seat} · adjustChips {seat, delta} ·
  *   setChips {seat, chips} · move {seat, to} · hostSitOut {seat} · kick {seat} · mute {seat, on} ·
  *   muteWatcher {watcherKey, on} · removeWatcher {watcherKey} (watchers go by an opaque per-table key, never an id) ·
- *   settings {bigBlind?, startingStack?, turnSecs?, bankSecs?, runTwice?, watcherChat?} · deal · pause · handoff (the host leaves; the next person clockwise
+ *   settings {bigBlind?, startingStack?, turnSecs?, bankSecs?, runTwice?, rabbitHunt?, watcherChat?} · deal · pause · handoff (the host leaves; the next person clockwise
  *   who's there becomes the host). act may carry turn (actTurnKey of the hand it was picked on): a move
  *   whose turn has moved on is refused.
  *
@@ -50,10 +51,11 @@ import {
   createFriendTable, sitDown, standUp, act, applyAction, startHand, rebuy, setAway, sitOut, comeBack,
   viewFor, legalActions, canStartHand, handInProgress, seatOf, TableError,
   addBot, removeBot, isBot, BOT_ID_PREFIX, dealRunout, callOffHand, actTurnKey,
-  adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook, setRunTwice,
+  adjustChips, setChips, moveSeat, hostSitOut, kickPlayer, changeSettings, isBanned, REMOVED_MSG, setLook, setRunTwice, setRunPref, setRabbitHunt,
   cleanStartingStack, blindsForStack, FRIEND_DEFAULT_STACK,
 } from './friendTable.js';
 import { cleanLook } from './cosmetics.js';
+import { startSng, stopSng, clearSng, sngBeforeDeal, sngAfterHand, SngError } from './friendSng.js';
 import { createBrain, createReads } from './botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from './botBrain/friendBots.js';
 import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG, emoteById, EMOTE_BURST, EMOTE_WINDOW_MS, WATCHER_CHAT_OFF_MSG } from './tableChat.js';
@@ -119,6 +121,8 @@ export function watcherKey(code, playerId) {
   return `w${a.toString(36)}${b.toString(36)}`;
 }
 
+const ordinalText = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+
 export function cleanPlayerId(raw) {
   let id = typeof raw === 'string' ? raw : '';
   if (!PLAYER_ID_RE.test(id) || id in Object.prototype) return '';
@@ -180,6 +184,11 @@ export function handleRequest(record, req, ctx = {}) {
     return t.finish(playerId, true, true);
   }
   if (!record || record.closed) return { record, reply: { t: 'closed', msg: record?.closed ? CLOSED_MSG : NO_TABLE_MSG }, pushes: [], changed: false };
+  // An invite link asks first whether the table is open (before the visitor types a
+  // name): nothing is saved and nobody is told.
+  if (req.op === 'peek') {
+    return { record, reply: isBanned(record.state, playerId) ? { t: 'closed', msg: REMOVED_MSG } : { t: 'peek', open: true }, pushes: [], changed: false };
+  }
 
   const t = new Table(structuredCloneSafe(record), now, rng, timing);
   const removed = { record, reply: { t: 'closed', msg: REMOVED_MSG }, pushes: [], changed: false };
@@ -246,7 +255,10 @@ export function handleRequest(record, req, ctx = {}) {
   return done();
 }
 
-const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'muteWatcher', 'removeWatcher', 'settings', 'deal', 'pause', 'handoff']);
+const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'muteWatcher', 'removeWatcher', 'settings', 'deal', 'pause', 'handoff', 'startSng', 'stopSng', 'clearSng']);
+// What a Sit & Go (engine/friendSng.js) keeps out while it's on: no new chips, no new players.
+const SNG_LOCKED = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips']);
+const SNG_LOCKED_MSG = 'Not during the Sit & Go: every stack stays as the cards leave it.';
 
 function structuredCloneSafe(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -289,6 +301,8 @@ class Table {
   perform(playerId, m) {
     const who = own(this.rec.people, playerId) || { name: 'Player', avatar: 'fox', look: {} };
     const s = this.rec.state;
+    if (s.sng?.active && m.t === 'rebuy') throw new TableError('No rebuys in a Sit & Go.');
+    if (s.sng?.active && m.t === 'sit' && seatOf(s, playerId) < 0) throw new TableError('A Sit & Go is on. You can watch until it ends.');
     if (m.t === 'sit') this.update(sitDown(s, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, look: who.look, buyIn: m.buyIn }));
     else if (m.t === 'look') {
       who.look = cleanLook(m.look);
@@ -309,6 +323,10 @@ class Table {
     else if (m.t === 'rebuy') this.update(rebuy(s, playerId, m.amount));
     else if (m.t === 'chat') this.chatFrom(playerId, m);
     else if (m.t === 'emote') this.emoteFrom(playerId, m);
+    else if (m.t === 'runPref') {
+      if (seatOf(s, playerId) < 0) throw new TableError('Take a seat first.');
+      this.update(setRunPref(s, playerId, m.twice !== false));
+    }
     else throw new TableError('Something went wrong.');
   }
 
@@ -318,6 +336,18 @@ class Table {
     // if they've left and someone else sat there meanwhile, nothing happens.
     if (m.sid != null && SEAT_CMDS.has(m.t) && s.seats[Number(m.seat)]?.sid !== m.sid) {
       throw new TableError('That seat changed before your tap. Check who sits there now.');
+    }
+    if (s.sng?.active && (SNG_LOCKED.has(m.t) || (m.t === 'settings' && (m.bigBlind != null || m.startingStack != null)))) throw new TableError(SNG_LOCKED_MSG);
+    if (m.t === 'startSng' || m.t === 'stopSng' || m.t === 'clearSng') {
+      try {
+        if (m.t === 'startSng') {
+          this.update(startSng(s, { speed: m.speed }));
+          this.postChat({ note: true, text: `The host started a Sit & Go: ${this.rec.state.sng.entrants.length} players, no rebuys.` });
+        } else if (m.t === 'stopSng') {
+          if (s.sng?.active) { this.update(stopSng(s)); this.postChat({ note: true, text: 'The host stopped the Sit & Go. Stacks stay as they are.' }); }
+        } else this.update(clearSng(s));
+      } catch (e) { if (e instanceof SngError) throw new TableError(e.message); throw e; }
+      return;
     }
     if (m.t === 'addBot') this.addBotAt(Number(m.seat));
     else if (m.t === 'removeBot') this.update(removeBot(s, Number(m.seat)));
@@ -403,6 +433,7 @@ class Table {
       r.bankSecs = v; r.banks = {};
     }
     if (m.runTwice != null) this.update(setRunTwice(r.state, !!m.runTwice));
+    if (m.rabbitHunt != null) this.update(setRabbitHunt(r.state, !!m.rabbitHunt));
     if (m.watcherChat != null) {
       const on = !!m.watcherChat;
       if ((r.watcherChat !== false) !== on) {
@@ -533,6 +564,8 @@ class Table {
   dealNow() {
     this.rec.nextDeadline = 0;
     if (!canStartHand(this.rec.state)) return;
+    // A Sit & Go's blinds for this level go in before the cards.
+    this.rec.state = sngBeforeDeal(this.rec.state);
     this.update(startHand(this.rec.state, this.rng));
   }
 
@@ -555,6 +588,16 @@ class Table {
     this.rec.state = next;
     const h = next.hand;
     if (h?.result && !(before && before.num === h.num && before.result)) {
+      // A Sit & Go: who went out, and the prizes when it's over.
+      if (next.sng?.active) {
+        const was = next.sng;
+        this.rec.state = sngAfterHand(next);
+        const g = this.rec.state.sng;
+        for (const o of g.out.slice(was.out.length)) if (g.active) this.postChat({ note: true, text: `${o.name} is out in ${ordinalText(o.place)} place.` });
+        // Over: the table waits for the host to deal again, so everyone sees the result.
+        if (!g.active && g.result) this.rec.running = false;
+        if (!g.active && g.result) this.postChat({ note: true, text: `Sit & Go over: ${g.result.filter(p => p.prize > 0).map(p => `${p.name} ${ordinalText(p.place)} (${p.prize.toLocaleString('en-US')})`).join(', ')}.` });
+      }
       // The bots' notes on the hand: a slip there must not stop the table.
       try { this.rec.brains = friendHandFinished(next, this.rec.brains, this.rec.reads); } catch (e) { console.error('friends table: bot notes', e); }
     }

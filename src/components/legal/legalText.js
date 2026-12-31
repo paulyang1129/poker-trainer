@@ -24,9 +24,16 @@ export const PRIVACY = [
   ] },
   { h: 'Feedback', p: [
     'If you send feedback, we keep your message, the kind of message, the contact address you typed (if any), the screen you sent it from and your browser\'s name and version.',
+    'To stop one browser from sending a flood of messages, feedback and error reports carry a random id made by this browser (not linked to your name, account or cloud save) and a scrambled form of your internet address (the address itself is never kept).',
+  ] },
+  { h: 'Error reports', p: [
+    'When the app hits an error, it sends a short report so we can fix it: the error\'s message, the lines of the app\'s own code where it happened, the screen you were on, the app\'s version, and the random id above. It holds nothing you typed and no cards, chips or account details.',
+  ] },
+  { h: 'Reminders', p: [
+    'If you turn on reminders in Settings, the app shows a notice on this device when review spots are due. It is worked out on your device; nothing is sent to us for it.',
   ] },
   { h: 'Usage counts', p: [
-    'We count page views to see which parts of the app get used, without cookies and without anything that identifies you (Vercel Web Analytics). No other analytics or tracking is used.',
+    'We count page views to see which parts of the app get used, without cookies and without anything that identifies you (Vercel Web Analytics). No other analytics or tracking is used, apart from the error reports above.',
   ] },
   { h: 'Deleting your data', p: [
     'Profile → Your data → Delete account deletes your cloud save and your sign-in, then erases this device. Signed out, Erase this device removes everything the app keeps in this browser. Download my data gives you a copy first.',

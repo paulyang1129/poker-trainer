@@ -151,3 +151,57 @@ test('FS-03 the host opens Hands and ledger from Host controls during a hand', a
   await expect(page.getByTestId('table-hands')).toBeVisible();
   await expect(page.getByTestId('friends-host-panel')).toHaveCount(0);
 });
+
+test('FS-04 rabbit hunt after a fold, then Replay this hand from Table hands', async ({ page }) => {
+  const code = await hostTable(page);
+  const sam = await page.context().newPage();
+  await joinTable(sam, code, 'Sam', 3);
+  await page.getByTestId('friends-host-open').click();
+  await page.getByTestId('friends-host-rabbit').locator('[data-value="true"]').click();
+  await expect(page.getByTestId('friends-host-rabbit').locator('[data-value="true"]')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('friends-host-close').click();
+  await page.getByTestId('friends-deal').click();
+  await expect(page.getByTestId('friends-status')).toContainText('Your turn');
+  await expect(page.getByTestId('friends-rabbit')).toHaveCount(0);
+  await page.getByTestId('friends-screen').getByTestId('action-fold').click();
+  await expect(sam.getByTestId('friends-rabbit').locator('[data-card]')).toHaveCount(5);
+  await expect(page.getByTestId('friends-rabbit').locator('[data-card]')).toHaveCount(5);
+
+  // The hand steps through like Bots history.
+  await sam.getByTestId('friends-hands').click();
+  const sheet = sam.getByTestId('table-hands');
+  await sheet.getByTestId('table-hands-tab-hands').click();
+  const hand = sheet.getByTestId('table-hand').first();
+  await hand.locator('button').first().click();
+  await hand.getByTestId('table-hand-replay').click();
+  await expect(sam.getByTestId('hand-replayer')).toBeVisible();
+  await expect(sam.getByTestId('replay-step')).toBeVisible();
+  // Back closes the replay, not the sheet.
+  await sam.goBack();
+  await expect(sam.getByTestId('hand-replayer')).toHaveCount(0);
+  await expect(sam.getByTestId('table-hands')).toBeVisible();
+});
+
+test('FS-05 a Sit & Go with bots: rising blinds shown on the table, no add-bot, the host can stop it', async ({ page }) => {
+  await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { friendBotDelay: 150 }; });
+  await hostTable(page, 'Paul', 30000);
+  await page.getByTestId('friends-add-bot-4').click();
+  await page.getByTestId('friends-add-bot').click();
+  await expect(page.locator('[data-bot="true"]')).toHaveCount(2);
+  await page.getByTestId('friends-host-open').click();
+  const sng = page.getByTestId('friends-host-sng');
+  await sng.getByTestId('friends-host-sng-speed').locator('[data-value="turbo"]').click();
+  await sng.getByTestId('friends-host-sng-start').click();
+  await expect(sng.getByTestId('friends-host-sng-status')).toContainText('Level 1');
+  await page.getByTestId('friends-host-close').click();
+  const bar = page.getByTestId('friends-sng-bar');
+  await expect(bar).toContainText('Sit & Go · level 1 · blinds 250/500');
+  await expect(bar).toContainText('3 of 3 left');
+  await expect(page.locator('[data-testid^="friends-add-bot"]')).toHaveCount(0);
+  await expect(page.getByTestId('friends-chat-open')).toBeVisible();
+  // Stop it between hands.
+  await page.getByTestId('friends-host-open').click();
+  await expect(page.getByTestId('friends-host-sng-stop')).toBeVisible();
+  await page.getByTestId('friends-host-sng-stop').click();
+  await expect(page.getByTestId('friends-sng-bar')).toHaveCount(0);
+});

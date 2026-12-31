@@ -55,6 +55,9 @@ export default function SettingsSheet({ onClose, onOpenHelp }) {
         <SettingRow label="Animation speed" hint="Fast shortens the pauses at Bots tables. Off also stops card and chip animations.">
           <Segmented label="Animation speed" options={ANIM_SPEEDS} value={s.animSpeed} onChange={set('animSpeed')} testId="setting-anim-speed" />
         </SettingRow>
+        <SettingRow label="Run it twice at friends tables" hint="When the host turns run it twice on, an all-in runs twice only if everyone still in picks Twice.">
+          <Segmented label="Run it twice at friends tables" options={[{ id: 'twice', label: 'Twice' }, { id: 'once', label: 'Once' }]} value={s.runItTwice} onChange={set('runItTwice')} testId="setting-run-twice" />
+        </SettingRow>
         <SettingRow label="Sounds" hint="Cards, chips, your turn and wins." htmlFor="set-sound">
           <Toggle id="set-sound" label="Sounds" checked={s.sound} onChange={(v) => { setSetting('sound', v); if (v) playSound('turn'); }} testId="setting-sound" />
         </SettingRow>
@@ -79,6 +82,9 @@ export default function SettingsSheet({ onClose, onOpenHelp }) {
         </SettingRow>
         <SettingRow label="Difficulty" hint="Basics deals clear-cut spots, mostly before the flop. Advanced deals the close ones.">
           <Segmented label="Difficulty" options={DIFFICULTIES.map(id => ({ id, label: DIFF_LABELS[id] }))} value={s.difficulty} onChange={set('difficulty')} testId="setting-difficulty" />
+        </SettingRow>
+        <SettingRow label="Mixed strategies" hint="In close spots with two good plays, either one counts as right, and the review says how often each is played." htmlFor="set-mixed">
+          <Toggle id="set-mixed" label="Mixed strategies" checked={!!s.mixed} onChange={set('mixed')} testId="setting-mixed" />
         </SettingRow>
         {remindersSupported() && (
           <SettingRow label="Remind me when spots are due" hint="One notice a day, from 9 AM, when your review queue has spots due. It shows while Poker Trainer is open, or installed on some phones. Your browser asks first." htmlFor="set-remind">

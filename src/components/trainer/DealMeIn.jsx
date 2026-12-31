@@ -61,7 +61,8 @@ import { TRAINER_FILTERS_EVENT } from '../help/WelcomeSheet';
 import CoachPanel from './CoachPanel';
 import ReviewQueue, { QueueFocus } from './ReviewQueue';
 import useSettings from '../shared/useSettings';
-import { loadReviewQueue, recordReviewResult, loadProgressWeeks } from '../../platform/storage';
+import { loadReviewQueue, recordReviewResult, loadProgressWeeks, loadChallenges } from '../../platform/storage';
+import WeeklyChallenges from './WeeklyChallenges';
 import ProgressCard from './ProgressCard';
 import { spotKey, dueItems } from '../../engine/reviewQueue.js';
 import { verdictOf } from '../../engine/trainerGrade';
@@ -186,6 +187,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
   // Weeks of progress (engine/progress.js), read again whenever a grade lands.
   const progressWeeks = useMemo(() => loadProgressWeeks(), [spotGrades]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Weekly challenges met so far (kept for good), read again with each grade.
+  const challengesSaved = useMemo(() => loadChallenges(), [spotGrades]); // eslint-disable-line react-hooks/exhaustive-deps
   // Daily goal: spots per day and the streak; setDone is the summary of a set
   // just finished (shown in that hand's review).
   const [practiceDays, setPracticeDays] = useState(() => loadPracticeDays());
@@ -965,7 +968,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     if (coachPassRef.current) { coachPassRef.current = false; return false; }
     const d = drillRef.current;
     if (!d || d.multiway || decisions.length !== 0 || !settings.coach || coach) return false;
-    const result = move.kind === 'raise' ? gradeSituationDecision(d, 'raise', move.total) : gradeSituationDecision(d, move.action);
+    const result = move.kind === 'raise' ? gradeSituationDecision(d, 'raise', move.total, { mixed: settings.mixed }) : gradeSituationDecision(d, move.action, 0, { mixed: settings.mixed });
     const owed = Math.max(0, oppSB - playerSB);
     const toCall = Math.min(owed, playerChips);
     setShowRaiseMenu(false);
@@ -1060,7 +1063,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     // In a practice situation the first decision is the one the spot is about:
     // it's graded against the spot's own answer.
     const result   = drillRef.current && decisions.length === 0
-      ? gradeSituationDecision(drillRef.current, action)
+      ? gradeSituationDecision(drillRef.current, action, 0, { mixed: settings.mixed })
       // Graded on what the call really costs (capped at your stack) and the pot it
       // can win (the opponent's bet above your all-in goes back to them).
       : gradeLater(action, board, historyBefore, 0, {
@@ -1212,7 +1215,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
     const facedCall = Math.max(0, oppSB - playerSB);
     const result    = drillRef.current && decisions.length === 0
-      ? gradeSituationDecision(drillRef.current, 'raise', raiseTotal)
+      ? gradeSituationDecision(drillRef.current, 'raise', raiseTotal, { mixed: settings.mixed })
       : gradeLater('raise', board, historyBefore, raiseTotal, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
     const newDec    = [...decisions, decision];
@@ -1372,6 +1375,10 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
         <div className="trainer-lobby-rest space-y-8">
           <ReviewQueue queue={queue} now={nowMs()} onDealDue={startQueueRun} onRetry={retryMistake} doneNote={queueDoneNote} />
           {!leakFocus && !queueFocus && <QuickSpots stats={drillStats} onDeal={dealQuickSpot} drills={customDrills} onRemoveDrill={deleteDrill} />}
+          {!leakFocus && !queueFocus && (
+            <WeeklyChallenges grades={spotGrades} saved={challengesSaved} now={nowMs()}
+              onPractise={(f) => dealQuickSpot({ group: 'mix', stack: 'any', players: drillPlayers, kind: 'any', pos: 'any', texture: 'any', ...f })} />
+          )}
 
           <section aria-label="Your game" className="grid gap-4 lg:grid-cols-5 items-start">
             <div className="lg:col-span-3"><StatsPanel stats={stats} onReset={setStats} /></div>

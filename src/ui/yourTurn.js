@@ -8,9 +8,10 @@ let current = null;   // null | { secs, inBank, tab }
 const subs = new Set();
 
 export function setYourTurn(next) {
-  const same = (a, b) => a === b || (!!a && !!b && a.secs === b.secs && a.inBank === b.inBank && a.tab === b.tab);
-  if (same(current, next)) return;
-  current = next ? { secs: Math.max(0, Math.round(next.secs || 0)), inBank: !!next.inBank, tab: next.tab || 'friends' } : null;
+  const norm = next ? { secs: Math.max(0, Math.round(next.secs || 0)), inBank: !!next.inBank, tab: next.tab || 'friends' } : null;
+  const same = current === norm || (!!current && !!norm && current.secs === norm.secs && current.inBank === norm.inBank && current.tab === norm.tab);
+  if (same) return;
+  current = norm;
   for (const fn of [...subs]) { try { fn(current); } catch { /* a closed strip */ } }
 }
 export const getYourTurn = () => current;

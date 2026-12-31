@@ -27,7 +27,9 @@ function on() {
 function screen() {
   try {
     const path = window.location.pathname.replace(/\/+$/, '');
-    const tab = loadTabPref('poker-trainer-tab', '') || loadPref('poker-trainer-tab', '');
+    // The tab on screen (each tab's box is in the page, the others hidden).
+    const shown = document.querySelector('[data-mode]:not([hidden])')?.getAttribute('data-mode');
+    const tab = shown || loadTabPref('poker-trainer-tab', '') || loadPref('poker-trainer-tab', '');
     return path && path !== '' && path !== '/index.html' ? path.slice(0, 30) : (tab || 'lobby');
   } catch { return ''; }
 }

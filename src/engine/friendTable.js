@@ -53,6 +53,7 @@
 import { buildSidePots, findPotWinners, splitPot } from './sidePots.js';
 import { evaluateBestHand, RANKS, SUITS } from './handEvaluator.js';
 import { cleanLook, sameLook } from './cosmetics.js';
+import { sngView } from './friendSng.js';
 
 export const FRIEND_MAX_SEATS = 9;
 // Every player at a table starts with the same stack. The host can pick any
@@ -506,16 +507,48 @@ export function setRunTwice(state, on) {
   return next;
 }
 
+// Run it twice, each player's own choice (second gap review #12): with the
+// host's run it twice on, an all-in runs twice only when every player still in
+// wants it (Settings: twice or once; bots always agree). Kept per player id,
+// only "once" is stored.
+export function setRunPref(state, playerId, twice) {
+  if (!playerId) return state;
+  const want = twice !== false;
+  const has = own(state.runPrefs, playerId) === false;
+  if (has === !want) return state;
+  const next = clone(state);
+  const prefs = { ...(next.runPrefs || {}) };
+  if (want) delete prefs[playerId]; else prefs[playerId] = false;
+  next.runPrefs = prefs;
+  return next;
+}
+const wantsTwice = (state, seat) => {
+  const st = state.seats[seat];
+  return !st || !!st.bot || own(state.runPrefs, st.playerId) !== false;
+};
+
+// Rabbit hunt (second gap review #16, the host's choice): when a hand ends
+// before the river, everyone sees the board cards that would have come.
+export function setRabbitHunt(state, on) {
+  const want = !!on;
+  if (!!state.settings.rabbitHunt === want) return state;
+  const next = clone(state);
+  next.settings = { ...next.settings, rabbitHunt: want };
+  if (next.nextSettings) next.nextSettings = { ...next.nextSettings, rabbitHunt: want };
+  return next;
+}
+
 // Dealt into the next hand: seated, has chips, connected, not sitting out and
 // not on the way out. A busted bot counts: it takes a fresh stack when the hand
 // is dealt.
-const dealable = (s) => !!s && (s.chips > 0 || !!s.bot) && !s.leaving && !s.away && !s.sittingOut;
+// In a Sit & Go (engine/friendSng.js) a busted bot is out, like everyone else.
+const dealable = (s, sngOn = false) => !!s && (s.chips > 0 || (!!s.bot && !sngOn)) && !s.leaving && !s.away && !s.sittingOut;
 
 // Two players to deal to, at least one of them a person (bots don't play on
 // their own when everyone has gone).
 export function canStartHand(state) {
   if (handInProgress(state)) return false;
-  const live = state.seats.filter(dealable);
+  const live = state.seats.filter(s => dealable(s, !!state.sng?.active));
   return live.length >= 2 && live.some(s => !s.bot);
 }
 
@@ -530,9 +563,9 @@ export function startHand(state, rng = Math.random) {
   // everyone with chips is dealt in.
   next.seats.forEach((s, i) => { if (s && s.leaving) freeSeat(next, i); });
   applyPendingMoves(next);
-  next.seats.forEach(s => { if (s && s.bot && s.chips <= 0) s.chips = next.settings.startingStack; });
+  if (!next.sng?.active) next.seats.forEach(s => { if (s && s.bot && s.chips <= 0) s.chips = next.settings.startingStack; });
   const n = next.seats.length;
-  const inHand = (i) => dealable(next.seats[i]);
+  const inHand = (i) => dealable(next.seats[i], !!next.sng?.active);
   const live = next.seats.map((_, i) => i).filter(inHand);
 
   let dealer = nextSeat(n, next.dealer < 0 ? n - 1 : next.dealer, inHand);
@@ -767,7 +800,10 @@ function endStreet(state) {
   h.shown = SHOWN_AT[h.street];
   if (canBet.length < 2) {
     // Run it twice: the cards still to come are dealt on two boards.
-    if (h.board2 && live.length >= 2) { h.twice = true; h.twiceFrom = commonCards; }
+    if (h.board2 && live.length >= 2) {
+      if (live.every(seat => wantsTwice(state, seat))) { h.twice = true; h.twiceFrom = commonCards; }
+      else h.runOnce = true;   // someone still in chose to run it once
+    }
     // Everyone (but at most one) is all-in: nobody acts any more, and the rest
     // of the board comes out one street at a time (dealRunout), like a dealer
     // would, instead of all at once. "All-in" stays on the seats meanwhile.
@@ -1089,6 +1125,10 @@ export function viewFor(state, playerId) {
     lastSettings: state.lastSettings || null,
     lastMove: state.lastMove || null,
     nextSettings: state.nextSettings || null,
+    // A Sit & Go at this table (engine/friendSng.js): level, blinds, who's out, the result.
+    sng: sngView(state),
+    // This viewer's own run it twice choice (setRunPref).
+    myRunTwice: playerId ? own(state.runPrefs, playerId) !== false : true,
     hand: null,
     legal: null,
   };
@@ -1108,6 +1148,10 @@ export function viewFor(state, playerId) {
     toAct: h.toAct, runout: !!h.runout, players, result: h.result,
     // Run twice: the second board, turned up street by street with the first.
     board2: h.twice ? secondBoard(h).slice(0, h.shown) : null,
+    // Run it twice was on, but a player still in chose once.
+    runOnce: !!h.runOnce,
+    // Rabbit hunt: once the hand is over, the cards that would have come.
+    rabbit: h.result && state.settings.rabbitHunt && h.shown < 5 && !h.twice ? h.board.slice(h.shown, 5) : null,
     // players[mySeat] is this viewer's own record only when this is true.
     dealtIn,
     // Everyone's actions this hand (no cards): the same list every player watched play out.

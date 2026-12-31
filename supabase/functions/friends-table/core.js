@@ -320,6 +320,285 @@ function cleanLook(raw) {
 }
 var sameLook = (a, b) => KIND_IDS.every((k) => (a?.[k] || null) === (b?.[k] || null));
 
+// src/engine/botLevels.js
+var BOT_LEVELS = [
+  {
+    id: "beginner",
+    name: "Beginner",
+    sb: 500,
+    bb: 1e3,
+    chip: { rim: "#e5e7eb", ins: "#9ca3af", name: "White" },
+    equityScale: 0.35,
+    blurb: "Loose and passive. They call too much and rarely bluff.",
+    mix: { callingStation: 0.5, tilting: 0.2, nit: 0.15, maniac: 0.15 },
+    shift: {
+      noise: 0.15,
+      adapt: { scale: 0.25 },
+      discipline: -0.2,
+      threeBet: -0.15,
+      bluff: -0.12,
+      sticky: 0.12,
+      sizeTell: 0.25,
+      aggression: -0.1
+    }
+  },
+  {
+    id: "casual",
+    name: "Casual",
+    sb: 2500,
+    bb: 5e3,
+    chip: { rim: "#dc2626", ins: "#fecaca", name: "Red" },
+    equityScale: 0.6,
+    blurb: "A mixed home game: some sticky callers, a wild one or two.",
+    mix: { callingStation: 0.25, gto: 0.25, tilting: 0.15, nit: 0.15, maniac: 0.1, lag: 0.1 },
+    shift: { noise: 0.05, adapt: { scale: 0.6 }, discipline: -0.1, sizeTell: 0.1 }
+  },
+  {
+    // Today's mix (the table before levels existed).
+    id: "regulars",
+    name: "Regulars",
+    sb: 1e4,
+    bb: 2e4,
+    chip: { rim: "#15803d", ins: "#bbf7d0", name: "Green" },
+    equityScale: 1,
+    blurb: "Club regulars. Solid on average, each with a leak to find.",
+    mix: { gto: 0.3, lag: 0.18, nit: 0.17, callingStation: 0.17, tilting: 0.1, maniac: 0.08 },
+    shift: {}
+  },
+  {
+    id: "sharks",
+    name: "Sharks",
+    sb: 5e4,
+    bb: 1e5,
+    chip: { rim: "#111827", ins: "#fbbf24", name: "Black" },
+    equityScale: 1.3,
+    blurb: "Tight-aggressive and alert. They notice how you play.",
+    mix: { gto: 0.45, lag: 0.35, nit: 0.1, tilting: 0.1 },
+    shift: { noise: { scale: 0.6 }, adapt: 0.1, discipline: 0.1, sizeTell: { scale: 0.4 } }
+  },
+  {
+    id: "pros",
+    name: "Pros",
+    sb: 25e4,
+    bb: 5e5,
+    chip: { rim: "#7e22ce", ins: "#e9d5ff", name: "Purple" },
+    equityScale: 1.3,
+    blurb: "Solid, aggressive pros. They adapt fast and never tilt.",
+    mix: { gto: 0.7, lag: 0.3 },
+    shift: {
+      noise: { scale: 0.6 },
+      adapt: { toward: 0.95, by: 0.5 },
+      discipline: { toward: 0.95, by: 0.6 },
+      sizeTell: { scale: 0 }
+    }
+  }
+];
+var DEFAULT_LEVEL_ID = "beginner";
+function levelById(id) {
+  return BOT_LEVELS.find((l) => l.id === id) || BOT_LEVELS.find((l) => l.id === DEFAULT_LEVEL_ID);
+}
+function shiftTrait(value, rule) {
+  if (rule == null) return value;
+  if (typeof rule === "number") return value + rule;
+  let v = value;
+  if (rule.scale != null) v *= rule.scale;
+  if (rule.add != null) v += rule.add;
+  if (rule.toward != null) v += (rule.toward - v) * (rule.by ?? 1);
+  return v;
+}
+
+// src/engine/sitAndGo.js
+var SNG_START_STACK = 3e3;
+var SNG_BLINDS = [
+  [25, 50],
+  [50, 100],
+  [75, 150],
+  [100, 200],
+  [150, 300],
+  [200, 400],
+  [300, 600],
+  [400, 800],
+  [500, 1e3],
+  [600, 1200],
+  [800, 1600],
+  [1e3, 2e3],
+  [1500, 3e3],
+  [2e3, 4e3],
+  [3e3, 6e3],
+  [5e3, 1e4]
+];
+var SNG_SPEEDS = [
+  { id: "regular", name: "Regular", handsPerLevel: 8, blurb: "Blinds go up every 8 hands" },
+  { id: "turbo", name: "Turbo", handsPerLevel: 4, blurb: "Blinds go up every 4 hands" }
+];
+var DEFAULT_SNG_SPEED = "regular";
+function speedById(id) {
+  return SNG_SPEEDS.find((s) => s.id === id) || SNG_SPEEDS.find((s) => s.id === DEFAULT_SNG_SPEED);
+}
+function payoutShares(players) {
+  return players <= 3 ? [1] : [0.65, 0.35];
+}
+function payouts(entry, players) {
+  const pool = entry * players;
+  const shares = payoutShares(players);
+  const prizes = shares.map((s) => Math.floor(pool * s));
+  prizes[0] += pool - prizes.reduce((a, b) => a + b, 0);
+  return prizes;
+}
+function bustPlaces(remaining, busted) {
+  const sorted = [...busted].sort((a, b) => b.startChips - a.startChips);
+  let next = remaining - busted.length + 1;
+  const out = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1].startChips === sorted[i].startChips) j++;
+    const tied = j - i + 1;
+    for (let k = i; k <= j; k++) out.push({ id: sorted[k].id, place: next, tied });
+    next += tied;
+    i = j + 1;
+  }
+  return out;
+}
+
+// src/engine/friendSng.js
+var FRIEND_SNG_SPEEDS = SNG_SPEEDS.map((s) => ({ id: s.id, name: s.name, handsPerLevel: s.handsPerLevel }));
+var SngError = class extends Error {
+};
+var clone = (s) => JSON.parse(JSON.stringify(s));
+var playing = (s) => !!s && !s.leaving && !s.away && !s.sittingOut;
+function sngBlinds(startStack, handsPlayed, speedId) {
+  const per = speedById(speedId).handsPerLevel;
+  const idx = Math.floor(Math.max(0, handsPlayed) / per);
+  const scale = Math.max(1, startStack) / SNG_START_STACK;
+  const [sb0, bb0] = idx < SNG_BLINDS.length ? SNG_BLINDS[idx] : SNG_BLINDS[SNG_BLINDS.length - 1].map((x) => x * 2 ** (idx - SNG_BLINDS.length + 1));
+  const bb = Math.max(2, Math.round(bb0 * scale));
+  const sb = Math.max(1, Math.round(sb0 / bb0 * bb));
+  return { level: idx + 1, sb, bb, handsLeft: per - Math.max(0, handsPlayed) % per };
+}
+function sngEntrants(state) {
+  return state.seats.map((s, i) => ({ s, i })).filter((x) => playing(x.s));
+}
+function startSng(state, { speed = "regular" } = {}) {
+  if (state.sng?.active) throw new SngError("A Sit & Go is already on.");
+  if (state.hand && !state.hand.result) throw new SngError("Start the Sit & Go between hands.");
+  const ins = sngEntrants(state);
+  if (ins.length < 2 || !ins.some((x) => !x.s.bot)) throw new SngError("A Sit & Go needs two players seated, one of them a person.");
+  const next = clone(state);
+  const stack = next.settings.startingStack;
+  const sp = speedById(speed).id;
+  const b = sngBlinds(stack, 0, sp);
+  next.sng = {
+    active: true,
+    speed: sp,
+    startStack: stack,
+    handsPlayed: 0,
+    base: { smallBlind: next.settings.smallBlind, bigBlind: next.settings.bigBlind },
+    entrants: ins.map((x) => ({ playerId: x.s.playerId, name: x.s.name, bot: !!x.s.bot })),
+    out: [],
+    result: null
+  };
+  for (const { i } of ins) next.seats[i].chips = stack;
+  next.settings = { ...next.settings, smallBlind: b.sb, bigBlind: b.bb };
+  delete next.nextSettings;
+  delete next.pendingChips;
+  delete next.lastRebuy;
+  return next;
+}
+function sngBeforeDeal(state) {
+  if (!state.sng?.active) return state;
+  const b = sngBlinds(state.sng.startStack, state.sng.handsPlayed, state.sng.speed);
+  if (state.settings.bigBlind === b.bb && state.settings.smallBlind === b.sb) return state;
+  const next = clone(state);
+  next.settings = { ...next.settings, smallBlind: b.sb, bigBlind: b.bb };
+  return next;
+}
+var seatOfId = (state, id) => state.seats.findIndex((s) => s && s.playerId === id);
+function sngAfterHand(state) {
+  const sng = state.sng;
+  const h = state.hand;
+  if (!sng?.active || !h?.result) return state;
+  const next = clone(state);
+  const g = next.sng;
+  g.handsPlayed += 1;
+  const outIds = new Set(g.out.map((o) => o.playerId));
+  const remaining = g.entrants.filter((e) => !outIds.has(e.playerId));
+  const busted = remaining.filter((e) => {
+    const i = seatOfId(next, e.playerId);
+    return i < 0 || (next.seats[i]?.chips ?? 0) <= 0;
+  }).map((e) => {
+    const i = seatOfId(next, e.playerId);
+    const p = i >= 0 ? h.players[i] : null;
+    return { id: e.playerId, startChips: p ? p.invested || 0 : 0 };
+  });
+  for (const b of bustPlaces(remaining.length, busted)) {
+    const e = g.entrants.find((x) => x.playerId === b.id);
+    g.out.push({ playerId: b.id, name: e?.name || "Player", place: b.place });
+  }
+  const left = g.entrants.filter((e) => !g.out.some((o) => o.playerId === e.playerId));
+  if (left.length <= 1 || !left.some((e) => !e.bot)) {
+    const byChips = [...left].sort((a, b) => (next.seats[seatOfId(next, b.playerId)]?.chips ?? 0) - (next.seats[seatOfId(next, a.playerId)]?.chips ?? 0));
+    byChips.forEach((e, k) => g.out.push({ playerId: e.playerId, name: e.name, place: k + 1 }));
+    return finishSng(next);
+  }
+  return next;
+}
+function finishSng(next) {
+  const g = next.sng;
+  const n = g.entrants.length;
+  const prizes = payouts(g.startStack, n);
+  const held = g.entrants.reduce((t, e) => t + Math.max(0, next.seats[seatOfId(next, e.playerId)]?.chips ?? 0), 0);
+  const pool = g.startStack * n;
+  const places = [...g.out].sort((a, b) => a.place - b.place).map((o) => ({ ...o, prize: prizes[o.place - 1] ?? 0 }));
+  const k = pool > 0 ? held / pool : 0;
+  let paid = 0;
+  places.forEach((p, idx) => {
+    p.prize = idx === 0 ? 0 : Math.floor(p.prize * k);
+    paid += p.prize;
+  });
+  if (places.length) places[0].prize = held - paid;
+  for (const p of places) {
+    const i = seatOfId(next, p.playerId);
+    if (i >= 0) next.seats[i].chips = p.prize;
+  }
+  next.settings = { ...next.settings, ...g.base };
+  next.sng = { ...g, active: false, result: places.map((p) => ({ name: p.name, place: p.place, prize: p.prize })) };
+  return next;
+}
+function stopSng(state) {
+  if (!state.sng?.active) return state;
+  if (state.hand && !state.hand.result) throw new SngError("Stop it between hands.");
+  const next = clone(state);
+  next.settings = { ...next.settings, ...next.sng.base };
+  next.sng = null;
+  return next;
+}
+function clearSng(state) {
+  if (!state.sng || state.sng.active) return state;
+  const next = clone(state);
+  next.sng = null;
+  return next;
+}
+function sngView(state) {
+  const g = state?.sng;
+  if (!g) return null;
+  const b = g.active ? sngBlinds(g.startStack, g.handsPlayed, g.speed) : null;
+  const nextB = g.active ? sngBlinds(g.startStack, g.handsPlayed + b.handsLeft, g.speed) : null;
+  return {
+    active: !!g.active,
+    speed: g.speed,
+    startStack: g.startStack,
+    entrants: g.entrants.length,
+    left: g.entrants.length - g.out.length,
+    level: b?.level ?? null,
+    sb: b?.sb ?? null,
+    bb: b?.bb ?? null,
+    handsLeft: b?.handsLeft ?? null,
+    next: nextB ? { sb: nextB.sb, bb: nextB.bb } : null,
+    out: g.out.map((o) => ({ name: o.name, place: o.place })),
+    result: g.result || null
+  };
+}
+
 // src/engine/friendTable.js
 var FRIEND_MAX_SEATS = 9;
 var FRIEND_DEFAULT_STACK = 1e5;
@@ -351,7 +630,7 @@ function createFriendTable({ bigBlind = 100, smallBlind, startingStack = FRIEND_
     hand: null
   };
 }
-var clone = (s) => JSON.parse(JSON.stringify(s));
+var clone2 = (s) => JSON.parse(JSON.stringify(s));
 var own = (map, id) => map && id != null && Object.prototype.hasOwnProperty.call(map, id) ? map[id] : void 0;
 function actTurnKey(hand) {
   return hand ? `${hand.num}:${hand.street}:${hand.toAct}:${(hand.log || []).length}` : "";
@@ -389,7 +668,7 @@ function sitDown(state, seatIdx, { playerId, name, avatar, look, buyIn }) {
   if (seatOf(state, playerId) >= 0) throw new TableError("You already have a seat.");
   const banked = own(state.banked, playerId);
   const chips = banked ?? checkBuyIn(state, buyIn);
-  const next = clone(state);
+  const next = clone2(state);
   if (next.banked) delete next.banked[playerId];
   next.sitSeq = (state.sitSeq || 0) + 1;
   next.seats[seatIdx] = {
@@ -410,7 +689,7 @@ function setLook(state, playerId, look) {
   if (i < 0 || state.seats[i].bot) return state;
   const clean2 = cleanLook(look);
   if (sameLook(state.seats[i].look, clean2)) return state;
-  const next = clone(state);
+  const next = clone2(state);
   next.seats[i].look = clean2;
   return next;
 }
@@ -426,7 +705,7 @@ function freeSeat(state, seatIdx) {
 function standUp(state, playerId) {
   const seat = seatOf(state, playerId);
   if (seat < 0) return state;
-  let next = clone(state);
+  let next = clone2(state);
   const p = next.hand?.players?.[seat];
   if (handInProgress(next) && p && !p.folded) {
     next = applyAction(next, seat, { type: "fold" }, { forced: true });
@@ -444,7 +723,7 @@ function setAway(state, playerId, away) {
   const s = state.seats[seat];
   const rejoined = !away && s.leaving && !s.bot;
   if (s.away === away && !rejoined) return state;
-  const next = clone(state);
+  const next = clone2(state);
   next.seats[seat].away = away;
   if (away) next.seats[seat].sittingOut = true;
   if (rejoined) next.seats[seat].leaving = false;
@@ -453,7 +732,7 @@ function setAway(state, playerId, away) {
 function sitOut(state, playerId) {
   const seat = seatOf(state, playerId);
   if (seat < 0 || state.seats[seat].bot || state.seats[seat].sittingOut) return state;
-  const next = clone(state);
+  const next = clone2(state);
   next.seats[seat].sittingOut = true;
   return next;
 }
@@ -461,7 +740,7 @@ function comeBack(state, playerId) {
   const seat = seatOf(state, playerId);
   if (seat < 0) throw new TableError("You are not seated.");
   if (!state.seats[seat].sittingOut && !state.seats[seat].away && !state.seats[seat].leaving) return state;
-  const next = clone(state);
+  const next = clone2(state);
   next.seats[seat].sittingOut = false;
   next.seats[seat].away = false;
   next.seats[seat].leaving = false;
@@ -498,7 +777,7 @@ function rebuy(state, playerId, amount) {
   if (handInProgress(state) && state.hand.players[seat]) throw new TableError("Wait for this hand to finish.");
   if (state.seats[seat].chips > 0) throw new TableError("You still have chips.");
   const n = checkBuyIn(state, amount);
-  const next = clone(state);
+  const next = clone2(state);
   next.seats[seat].chips = n;
   next.lastRebuy = { seq: (state.lastRebuy?.seq || 0) + 1, seat, amount: n };
   return next;
@@ -519,7 +798,7 @@ function adjustChips(state, seatIdx, delta) {
   if (!s) throw new TableError("Nobody is in that seat.");
   const d = Math.trunc(Number(delta));
   if (!Number.isFinite(d) || d === 0) throw new TableError("Pick an amount.");
-  const next = clone(state);
+  const next = clone2(state);
   if (inLiveHand(state, seatIdx)) {
     const pending = { ...next.pendingChips || {} };
     const total = (own(pending, s.playerId) || 0) + d;
@@ -545,7 +824,7 @@ function setChips(state, seatIdx, chips) {
   }
   const hadPending = !!own(state.pendingChips, s.playerId);
   if (target === s.chips && !hadPending) throw new TableError(`${s.name} already has ${fmtChips(target)} chips.`);
-  const next = clone(state);
+  const next = clone2(state);
   if (hadPending) delete next.pendingChips[s.playerId];
   const before = s.chips;
   next.seats[seatIdx].chips = target;
@@ -558,7 +837,7 @@ function moveSeat(state, from, to) {
   if (!Number.isInteger(to) || to < 0 || to >= state.seats.length) throw new TableError("There is no such seat.");
   if (to === from) {
     if (own(state.pendingMoves, s.playerId) == null) throw new TableError(`${s.name} is already in that seat.`);
-    const next2 = clone(state);
+    const next2 = clone2(state);
     delete next2.pendingMoves[s.playerId];
     next2.lastMove = { seq: (state.lastMove?.seq || 0) + 1, from, to, name: s.name, later: false, stay: true };
     return next2;
@@ -566,7 +845,7 @@ function moveSeat(state, from, to) {
   if (state.seats[to]) throw new TableError("That seat is taken.");
   const holder = Object.entries(state.pendingMoves || {}).find(([id, seat]) => seat === to && id !== s.playerId);
   if (holder) throw new TableError("That seat is saved for someone moving there after this hand.");
-  const next = clone(state);
+  const next = clone2(state);
   const seq = (state.lastMove?.seq || 0) + 1;
   if (handInProgress(state)) {
     next.pendingMoves = { ...next.pendingMoves || {}, [s.playerId]: to };
@@ -629,7 +908,7 @@ function changeSettings(state, { bigBlind, startingStack } = {}) {
     throw new TableError(`The starting stack must be at least ${FRIEND_MIN_STACK_BB} big blinds (${fmtChips(FRIEND_MIN_STACK_BB * bb)}).`);
   }
   const settings = { bigBlind: bb, smallBlind: Math.floor(bb / 2), startingStack: stack };
-  const next = clone(state);
+  const next = clone2(state);
   const later = handInProgress(state);
   if (later) next.nextSettings = settings;
   else {
@@ -642,20 +921,44 @@ function changeSettings(state, { bigBlind, startingStack } = {}) {
 function setRunTwice(state, on) {
   const want = !!on;
   if (!!state.settings.runTwice === want) return state;
-  const next = clone(state);
+  const next = clone2(state);
   next.settings = { ...next.settings, runTwice: want };
   if (next.nextSettings) next.nextSettings = { ...next.nextSettings, runTwice: want };
   return next;
 }
-var dealable = (s) => !!s && (s.chips > 0 || !!s.bot) && !s.leaving && !s.away && !s.sittingOut;
+function setRunPref(state, playerId, twice) {
+  if (!playerId) return state;
+  const want = twice !== false;
+  const has = own(state.runPrefs, playerId) === false;
+  if (has === !want) return state;
+  const next = clone2(state);
+  const prefs = { ...next.runPrefs || {} };
+  if (want) delete prefs[playerId];
+  else prefs[playerId] = false;
+  next.runPrefs = prefs;
+  return next;
+}
+var wantsTwice = (state, seat) => {
+  const st = state.seats[seat];
+  return !st || !!st.bot || own(state.runPrefs, st.playerId) !== false;
+};
+function setRabbitHunt(state, on) {
+  const want = !!on;
+  if (!!state.settings.rabbitHunt === want) return state;
+  const next = clone2(state);
+  next.settings = { ...next.settings, rabbitHunt: want };
+  if (next.nextSettings) next.nextSettings = { ...next.nextSettings, rabbitHunt: want };
+  return next;
+}
+var dealable = (s, sngOn = false) => !!s && (s.chips > 0 || !!s.bot && !sngOn) && !s.leaving && !s.away && !s.sittingOut;
 function canStartHand(state) {
   if (handInProgress(state)) return false;
-  const live = state.seats.filter(dealable);
+  const live = state.seats.filter((s) => dealable(s, !!state.sng?.active));
   return live.length >= 2 && live.some((s) => !s.bot);
 }
 function startHand(state, rng = Math.random) {
   if (!canStartHand(state)) throw new TableError("Need two players with chips to deal.");
-  const next = clone(state);
+  const next = clone2(state);
   if (next.nextSettings) {
     next.settings = { ...next.settings, ...next.nextSettings };
     delete next.nextSettings;
@@ -664,11 +967,11 @@ function startHand(state, rng = Math.random) {
     if (s && s.leaving) freeSeat(next, i);
   });
   applyPendingMoves(next);
-  next.seats.forEach((s) => {
+  if (!next.sng?.active) next.seats.forEach((s) => {
     if (s && s.bot && s.chips <= 0) s.chips = next.settings.startingStack;
   });
   const n = next.seats.length;
-  const inHand = (i) => dealable(next.seats[i]);
+  const inHand = (i) => dealable(next.seats[i], !!next.sng?.active);
   const live = next.seats.map((_, i) => i).filter(inHand);
   let dealer = nextSeat(n, next.dealer < 0 ? n - 1 : next.dealer, inHand);
   const headsUp = live.length === 2;
@@ -756,7 +1059,7 @@ function applyAction(state, seat, action, { forced = false } = {}) {
   if (!h0 || h0.result) throw new TableError("No hand in progress.");
   if (!h0.players[seat] || h0.players[seat].folded) throw new TableError("You are not in this hand.");
   if (!forced && h0.toAct !== seat) throw new TableError("It is not your turn.");
-  const next = clone(state);
+  const next = clone2(state);
   const h = next.hand;
   const p = h.players[seat];
   const s = next.seats[seat];
@@ -864,8 +1167,10 @@ function endStreet(state) {
   h.shown = SHOWN_AT[h.street];
   if (canBet.length < 2) {
     if (h.board2 && live.length >= 2) {
-      h.twice = true;
-      h.twiceFrom = commonCards;
+      if (live.every((seat) => wantsTwice(state, seat))) {
+        h.twice = true;
+        h.twiceFrom = commonCards;
+      } else h.runOnce = true;
     }
     h.runout = true;
     h.toAct = -1;
@@ -880,7 +1185,7 @@ function endStreet(state) {
 function dealRunout(state) {
   const h0 = state.hand;
   if (!h0 || h0.result || !h0.runout) return state;
-  const next = clone(state);
+  const next = clone2(state);
   const h = next.hand;
   if (h.street === "river") return showdown(next);
   h.street = STREET_ORDER[STREET_ORDER.indexOf(h.street) + 1];
@@ -1040,7 +1345,7 @@ function showdownTwice(state) {
   return applyPendingChips(state);
 }
 function callOffHand(state) {
-  const next = clone(state);
+  const next = clone2(state);
   const h = next.hand;
   if (h && !h.result) {
     Object.entries(h.players).forEach(([k, q]) => {
@@ -1089,6 +1394,10 @@ function viewFor(state, playerId) {
     lastSettings: state.lastSettings || null,
     lastMove: state.lastMove || null,
     nextSettings: state.nextSettings || null,
+    // A Sit & Go at this table (engine/friendSng.js): level, blinds, who's out, the result.
+    sng: sngView(state),
+    // This viewer's own run it twice choice (setRunPref).
+    myRunTwice: playerId ? own(state.runPrefs, playerId) !== false : true,
     hand: null,
     legal: null
   };
@@ -1122,6 +1431,10 @@ function viewFor(state, playerId) {
     result: h.result,
     // Run twice: the second board, turned up street by street with the first.
     board2: h.twice ? secondBoard(h).slice(0, h.shown) : null,
+    // Run it twice was on, but a player still in chose once.
+    runOnce: !!h.runOnce,
+    // Rabbit hunt: once the hand is over, the cards that would have come.
+    rabbit: h.result && state.settings.rabbitHunt && h.shown < 5 && !h.twice ? h.board.slice(h.shown, 5) : null,
     // players[mySeat] is this viewer's own record only when this is true.
     dealtIn,
     // Everyone's actions this hand (no cards): the same list every player watched play out.
@@ -1150,93 +1463,6 @@ function weightedPick(rng, weights) {
     if (r < 0) return i;
   }
   return weights.length - 1;
-}
-
-// src/engine/botLevels.js
-var BOT_LEVELS = [
-  {
-    id: "beginner",
-    name: "Beginner",
-    sb: 500,
-    bb: 1e3,
-    chip: { rim: "#e5e7eb", ins: "#9ca3af", name: "White" },
-    equityScale: 0.35,
-    blurb: "Loose and passive. They call too much and rarely bluff.",
-    mix: { callingStation: 0.5, tilting: 0.2, nit: 0.15, maniac: 0.15 },
-    shift: {
-      noise: 0.15,
-      adapt: { scale: 0.25 },
-      discipline: -0.2,
-      threeBet: -0.15,
-      bluff: -0.12,
-      sticky: 0.12,
-      sizeTell: 0.25,
-      aggression: -0.1
-    }
-  },
-  {
-    id: "casual",
-    name: "Casual",
-    sb: 2500,
-    bb: 5e3,
-    chip: { rim: "#dc2626", ins: "#fecaca", name: "Red" },
-    equityScale: 0.6,
-    blurb: "A mixed home game: some sticky callers, a wild one or two.",
-    mix: { callingStation: 0.25, gto: 0.25, tilting: 0.15, nit: 0.15, maniac: 0.1, lag: 0.1 },
-    shift: { noise: 0.05, adapt: { scale: 0.6 }, discipline: -0.1, sizeTell: 0.1 }
-  },
-  {
-    // Today's mix (the table before levels existed).
-    id: "regulars",
-    name: "Regulars",
-    sb: 1e4,
-    bb: 2e4,
-    chip: { rim: "#15803d", ins: "#bbf7d0", name: "Green" },
-    equityScale: 1,
-    blurb: "Club regulars. Solid on average, each with a leak to find.",
-    mix: { gto: 0.3, lag: 0.18, nit: 0.17, callingStation: 0.17, tilting: 0.1, maniac: 0.08 },
-    shift: {}
-  },
-  {
-    id: "sharks",
-    name: "Sharks",
-    sb: 5e4,
-    bb: 1e5,
-    chip: { rim: "#111827", ins: "#fbbf24", name: "Black" },
-    equityScale: 1.3,
-    blurb: "Tight-aggressive and alert. They notice how you play.",
-    mix: { gto: 0.45, lag: 0.35, nit: 0.1, tilting: 0.1 },
-    shift: { noise: { scale: 0.6 }, adapt: 0.1, discipline: 0.1, sizeTell: { scale: 0.4 } }
-  },
-  {
-    id: "pros",
-    name: "Pros",
-    sb: 25e4,
-    bb: 5e5,
-    chip: { rim: "#7e22ce", ins: "#e9d5ff", name: "Purple" },
-    equityScale: 1.3,
-    blurb: "Solid, aggressive pros. They adapt fast and never tilt.",
-    mix: { gto: 0.7, lag: 0.3 },
-    shift: {
-      noise: { scale: 0.6 },
-      adapt: { toward: 0.95, by: 0.5 },
-      discipline: { toward: 0.95, by: 0.6 },
-      sizeTell: { scale: 0 }
-    }
-  }
-];
-var DEFAULT_LEVEL_ID = "beginner";
-function levelById(id) {
-  return BOT_LEVELS.find((l) => l.id === id) || BOT_LEVELS.find((l) => l.id === DEFAULT_LEVEL_ID);
-}
-function shiftTrait(value, rule) {
-  if (rule == null) return value;
-  if (typeof rule === "number") return value + rule;
-  let v = value;
-  if (rule.scale != null) v *= rule.scale;
-  if (rule.add != null) v += rule.add;
-  if (rule.toward != null) v += (rule.toward - v) * (rule.by ?? 1);
-  return v;
 }
 
 // src/engine/botBrain/profile.js
@@ -2484,6 +2710,7 @@ function watcherKey(code, playerId) {
   }
   return `w${a.toString(36)}${b.toString(36)}`;
 }
+var ordinalText = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 function cleanPlayerId(raw) {
   let id = typeof raw === "string" ? raw : "";
   if (!PLAYER_ID_RE.test(id) || id in Object.prototype) return "";
@@ -2556,6 +2783,9 @@ function handleRequest(record, req, ctx = {}) {
     return t2.finish(playerId, true, true);
   }
   if (!record || record.closed) return { record, reply: { t: "closed", msg: record?.closed ? CLOSED_MSG : NO_TABLE_MSG }, pushes: [], changed: false };
+  if (req.op === "peek") {
+    return { record, reply: isBanned(record.state, playerId) ? { t: "closed", msg: REMOVED_MSG } : { t: "peek", open: true }, pushes: [], changed: false };
+  }
   const t = new Table(structuredCloneSafe(record), now, rng, timing);
   const removed = { record, reply: { t: "closed", msg: REMOVED_MSG }, pushes: [], changed: false };
   if (req.op === "close") {
@@ -2606,7 +2836,9 @@ function handleRequest(record, req, ctx = {}) {
   }
   return done();
 }
-var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "muteWatcher", "removeWatcher", "settings", "deal", "pause", "handoff"]);
+var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "muteWatcher", "removeWatcher", "settings", "deal", "pause", "handoff", "startSng", "stopSng", "clearSng"]);
+var SNG_LOCKED = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips"]);
+var SNG_LOCKED_MSG = "Not during the Sit & Go: every stack stays as the cards leave it.";
 function structuredCloneSafe(o) {
   return JSON.parse(JSON.stringify(o));
 }
@@ -2648,6 +2880,8 @@ var Table = class {
   perform(playerId, m) {
     const who = own2(this.rec.people, playerId) || { name: "Player", avatar: "fox", look: {} };
     const s = this.rec.state;
+    if (s.sng?.active && m.t === "rebuy") throw new TableError("No rebuys in a Sit & Go.");
+    if (s.sng?.active && m.t === "sit" && seatOf(s, playerId) < 0) throw new TableError("A Sit & Go is on. You can watch until it ends.");
     if (m.t === "sit") this.update(sitDown(s, Number(m.seat), { playerId, name: who.name, avatar: who.avatar, look: who.look, buyIn: m.buyIn }));
     else if (m.t === "look") {
       who.look = cleanLook(m.look);
@@ -2664,12 +2898,33 @@ var Table = class {
     else if (m.t === "rebuy") this.update(rebuy(s, playerId, m.amount));
     else if (m.t === "chat") this.chatFrom(playerId, m);
     else if (m.t === "emote") this.emoteFrom(playerId, m);
-    else throw new TableError("Something went wrong.");
+    else if (m.t === "runPref") {
+      if (seatOf(s, playerId) < 0) throw new TableError("Take a seat first.");
+      this.update(setRunPref(s, playerId, m.twice !== false));
+    } else throw new TableError("Something went wrong.");
   }
   hostDo(m, playerId) {
     const s = this.rec.state;
     if (m.sid != null && SEAT_CMDS.has(m.t) && s.seats[Number(m.seat)]?.sid !== m.sid) {
       throw new TableError("That seat changed before your tap. Check who sits there now.");
+    }
+    if (s.sng?.active && (SNG_LOCKED.has(m.t) || m.t === "settings" && (m.bigBlind != null || m.startingStack != null))) throw new TableError(SNG_LOCKED_MSG);
+    if (m.t === "startSng" || m.t === "stopSng" || m.t === "clearSng") {
+      try {
+        if (m.t === "startSng") {
+          this.update(startSng(s, { speed: m.speed }));
+          this.postChat({ note: true, text: `The host started a Sit & Go: ${this.rec.state.sng.entrants.length} players, no rebuys.` });
+        } else if (m.t === "stopSng") {
+          if (s.sng?.active) {
+            this.update(stopSng(s));
+            this.postChat({ note: true, text: "The host stopped the Sit & Go. Stacks stay as they are." });
+          }
+        } else this.update(clearSng(s));
+      } catch (e) {
+        if (e instanceof SngError) throw new TableError(e.message);
+        throw e;
+      }
+      return;
     }
     if (m.t === "addBot") this.addBotAt(Number(m.seat));
     else if (m.t === "removeBot") this.update(removeBot(s, Number(m.seat)));
@@ -2748,6 +3003,7 @@ var Table = class {
       r.banks = {};
     }
     if (m.runTwice != null) this.update(setRunTwice(r.state, !!m.runTwice));
+    if (m.rabbitHunt != null) this.update(setRabbitHunt(r.state, !!m.rabbitHunt));
     if (m.watcherChat != null) {
       const on = !!m.watcherChat;
       if (r.watcherChat !== false !== on) {
@@ -2871,6 +3127,7 @@ var Table = class {
   dealNow() {
     this.rec.nextDeadline = 0;
     if (!canStartHand(this.rec.state)) return;
+    this.rec.state = sngBeforeDeal(this.rec.state);
     this.update(startHand(this.rec.state, this.rng));
   }
   // Seats the sender's browser hasn't seen online: sat out, unless that player
@@ -2891,6 +3148,14 @@ var Table = class {
     this.rec.state = next;
     const h = next.hand;
     if (h?.result && !(before && before.num === h.num && before.result)) {
+      if (next.sng?.active) {
+        const was = next.sng;
+        this.rec.state = sngAfterHand(next);
+        const g = this.rec.state.sng;
+        for (const o of g.out.slice(was.out.length)) if (g.active) this.postChat({ note: true, text: `${o.name} is out in ${ordinalText(o.place)} place.` });
+        if (!g.active && g.result) this.rec.running = false;
+        if (!g.active && g.result) this.postChat({ note: true, text: `Sit & Go over: ${g.result.filter((p) => p.prize > 0).map((p) => `${p.name} ${ordinalText(p.place)} (${p.prize.toLocaleString("en-US")})`).join(", ")}.` });
+      }
       try {
         this.rec.brains = friendHandFinished(next, this.rec.brains, this.rec.reads);
       } catch (e) {

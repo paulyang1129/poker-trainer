@@ -9,6 +9,7 @@
 // later ones by the usual decision grading. When the hand is over every card
 // turns face up for a moment, then onFinished({ table, decisions }) hands the
 // result to the Trainer for the review.
+import { getSettings } from '../../ui/settings';
 import { cleanLook } from '../../engine/cosmetics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import FriendsFelt from '../friends/FriendsFelt';
@@ -145,13 +146,13 @@ export default function MultiwaySpot({ deal, banner, playerAvatar = 'fox', playe
       // Coach mode: show the verdict first; the move waits for Continue.
       if (coach) return;
       setRaising(false);
-      setCoach({ move: { type, amount }, result: gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo), toCall, street: t.hand.street, retry: retried,
+      setCoach({ move: { type, amount }, result: gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo, { mixed: getSettings().mixed }), toCall, street: t.hand.street, retry: retried,
         decision: { street: t.hand.street, action: graded, board, holeCards: [...p.hole], position: deal.seats[heroSeat].pos, facingBet: toCall > 0 } });
       return;
     }
     coachPassRef.current = false;
     if (decisionsRef.current.length === 0) {
-      result = gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo);
+      result = gradeMultiwayDecision({ ...deal, ...point }, graded, raiseTo, { mixed: getSettings().mixed });
     } else {
       // Later decisions. The fallback grading only knows the heads-up seats (the
       // button in position, the big blind out of it), so its words are fitted to

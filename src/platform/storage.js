@@ -11,6 +11,7 @@ import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
 import { addToWeeks, normalizeWeeks, weeksFromGrades } from '../engine/progress.js';
 import { normalizeAchievements, updateAchievements } from '../engine/achievements.js';
 import { RESULTS_KEY, normalizeResults, addResult, resultPoint } from '../engine/results.js';
+import { CHALLENGES_KEY, normalizeChallenges, updateChallenges } from '../engine/challenges.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -361,6 +362,7 @@ export function recordSpotGrade(entry) {
   try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
   recordPracticeSpot();
   recordProgressWeek(now, !!entry?.correct);
+  recordChallenges(all, now);
   checkAchievements(now);
   return all;
 }
@@ -535,9 +537,22 @@ export function loadAchievements() {
   try { return normalizeAchievements(JSON.parse(localStorage.getItem(ACHIEVEMENTS_KEY))); } catch { return normalizeAchievements(null); }
 }
 
+// Weekly challenges (engine/challenges.js): what's met is kept for good.
+export function loadChallenges() {
+  try { return normalizeChallenges(localStorage.getItem(CHALLENGES_KEY) || '{}'); } catch { return { done: {} }; }
+}
+function recordChallenges(grades, now) {
+  try {
+    const { saved, newIds } = updateChallenges(loadChallenges(), grades, now);
+    if (!newIds.length) return;
+    setSaved(CHALLENGES_KEY, JSON.stringify(saved));
+    window.dispatchEvent(new CustomEvent('poker-challenges-changed', { detail: { newIds } }));
+  } catch {}
+}
+
 export function checkAchievements(now = Date.now()) {
   const { saved, newIds } = updateAchievements(loadAchievements(), {
-    practiceDays: loadPracticeDays(), sngResults: loadSngResults(), playerStats: loadPlayerStats(),
+    practiceDays: loadPracticeDays(), sngResults: loadSngResults(), playerStats: loadPlayerStats(), challenges: loadChallenges(),
   }, now);
   if (newIds.length) {
     try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify(saved)); } catch {}

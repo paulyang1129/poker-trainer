@@ -971,22 +971,38 @@ function suggestedSize(deal) {
 //   action   'fold' | 'check' | 'call' | 'raise' (as the Trainer records it)
 //   raiseTo  the raise-to total when action is 'raise'
 // Returns the same shape evaluateDecision does, so the review shows it the same way.
-export function gradeSituationDecision(deal, action, raiseTo = 0) {
+// opts.mixed (Settings → Mixed strategies, second gap review #15): in a close
+// spot (one with a second good play) either play counts as right, and the
+// grade carries how often each is played (mix: [{ action, pct }], best first).
+export const MIX_SECOND_PCT = 30;
+const MIX_WORD = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise', bet: 'Bet', allin: 'All in' };
+export function gradeSituationDecision(deal, action, raiseTo = 0, opts = {}) {
   const v = deal.variant;
   const toCall = Math.max(0, deal.oppStreetBet - deal.playerStreetBet);
   const fix = a => { const n = norm(a); return toCall === 0 && n === 'call' ? 'check' : n; };
   const did = fix(action);
-  const best = v.best.map(fix).filter((a, i, l) => l.indexOf(a) === i);
-  const ok = (v.ok ?? []).map(fix);
+  const bestOnly = v.best.map(fix).filter((a, i, l) => l.indexOf(a) === i);
+  const ok = (v.ok ?? []).map(fix).filter(a => !bestOnly.includes(a));
+  const mixedSpot = !!opts.mixed && ok.length > 0;
+  const best = mixedSpot ? [...bestOnly, ...ok.filter((a, i, l) => l.indexOf(a) === i)] : bestOnly;
   const isCorrect = best.includes(did);
   const close = !isCorrect && ok.includes(did);
+  // The mix: the written answer most of the time, the close play the rest
+  // (MIX_SECOND_PCT split between the close plays, the best ones share the rest).
+  const mix = mixedSpot ? (() => {
+    const okU = ok.filter((a, i, l) => l.indexOf(a) === i);
+    const each2 = Math.round(MIX_SECOND_PCT / okU.length);
+    const each1 = Math.round((100 - each2 * okU.length) / bestOnly.length);
+    return [...bestOnly.map(a => ({ action: a, pct: each1 })), ...okU.map(a => ({ action: a, pct: each2 }))];
+  })() : null;
   // A generated spot knows what each mistake gives up (v.costs, big blinds).
   const evDelta = isCorrect ? 0 : close ? -0.3 : -(v.costs?.[did] ?? v.cost ?? 1.5);
 
   const missText = v.miss?.[action] ?? v.miss?.[did] ?? (did === 'raise' ? v.miss?.bet : null);
-  const why = isCorrect ? v.why
+  const mixText = mix ? `A mixed spot: ${mix.map(x => `${MIX_WORD[x.action] ?? x.action} about ${x.pct}%`).join(', ')} of the time. Both count. ` : '';
+  const why = isCorrect ? `${mixText}${v.why}`
     : close ? `Close. ${v.why}`
-    : [missText, v.why].filter(Boolean).join(' ');
+    : [missText, mixText.trim() || null, v.why].filter(Boolean).join(' ');
 
   let sizing = null;
   if (best.includes('raise')) {
@@ -1003,7 +1019,7 @@ export function gradeSituationDecision(deal, action, raiseTo = 0) {
   }
 
   return {
-    isCorrect, correctActions: best, evDelta, rating: getRating(evDelta),
+    isCorrect, correctActions: best, evDelta, rating: getRating(evDelta), ...(mix ? { mix } : {}),
     shortFeedback: why, feedback: why, sizing, keySpot: true,
     depth: depthInfo(deal),
   };

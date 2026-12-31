@@ -6,6 +6,7 @@
 // Saved: { earned: { [id]: ts }, quizBest, seen: ts } under poker-trainer-achievements.
 import { normalizeDays, DAILY_GOAL } from './dailyPractice.js';
 import { modeTotals } from './playerStats.js';
+import { challengesMet } from './challenges.js';
 
 export const STREAK_DAYS = 7;
 export const QUIZ_RUN = 10;
@@ -18,6 +19,7 @@ export const ACHIEVEMENTS = [
   { id: 'bots-100',      title: '100 hands vs bots',   how: 'Play 100 hands at the Bots table.' },
   { id: 'sng-win',       title: 'Sit & Go winner',     how: 'Win a Sit & Go.' },
   { id: 'friends-first', title: 'Game night',          how: 'Play a hand at a Friends table.' },
+  { id: 'challenge-1',   title: 'Weekly challenge',    how: 'Meet one of the Trainer’s weekly challenges.' },
 ];
 
 const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
@@ -49,7 +51,7 @@ export function bestStreak(days, goal = DAILY_GOAL) {
 }
 
 // Which badges the saved data shows are met.
-export function metAchievements({ practiceDays = {}, sngResults = [], playerStats = null, quizBest = 0 } = {}) {
+export function metAchievements({ practiceDays = {}, sngResults = [], playerStats = null, quizBest = 0, challenges = null } = {}) {
   const spots = Object.values(normalizeDays(practiceDays)).reduce((a, n) => a + n, 0);
   const bots = modeTotals(playerStats, 'bots').hands;
   const friends = modeTotals(playerStats, 'friends').hands;
@@ -61,6 +63,7 @@ export function metAchievements({ practiceDays = {}, sngResults = [], playerStat
     'bots-100': bots >= 100,
     'sng-win': (Array.isArray(sngResults) ? sngResults : []).some(r => r && r.place === 1),
     'friends-first': friends >= 1,
+    'challenge-1': challengesMet(challenges) >= 1,
   };
   return ACHIEVEMENTS.filter(a => met[a.id]).map(a => a.id);
 }

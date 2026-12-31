@@ -222,6 +222,41 @@ function Watchers({ list, watcherChat, send, focus }) {
   );
 }
 
+// A Sit & Go at this table (engine/friendSng.js): rising blinds, no rebuys, prizes.
+function SitAndGo({ view, liveHand, send, server }) {
+  const [speed, setSpeed] = useState('regular');
+  if (!server) return null;
+  const g = view.sng;
+  const ins = view.seats.filter(x => x && !x.sittingOut && !x.away && !x.leaving);
+  const canStart = !liveHand && ins.length >= 2 && ins.some(x => !x.bot);
+  return (
+    <section className="space-y-2" data-testid="friends-host-sng">
+      <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Sit &amp; Go</h3>
+      {g?.active ? (
+        <>
+          <p className="text-[12px] text-gray-200" data-testid="friends-host-sng-status">Level {g.level} · blinds {fmtChips(g.sb)}/{fmtChips(g.bb)} · {g.left} of {g.entrants} left.</p>
+          <button type="button" data-testid="friends-host-sng-stop" disabled={liveHand} onClick={() => send({ t: 'stopSng' })}
+            className="w-full rounded-lg py-2 text-xs font-bold border" style={quiet}>
+            {liveHand ? 'Stop it after this hand (between hands)' : 'Stop the Sit & Go'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-[11px]" style={{ color: '#9ca3af' }}>
+            Everyone seated starts on {fmtChips(view.settings.startingStack)}, the blinds go up every {speed === 'turbo' ? 4 : 8} hands and there are no rebuys.
+            Winner takes the chips with 2 or 3 players; with 4 or more, 65% and 35%. Play chips only.
+          </p>
+          <Pick label="Speed" testid="friends-host-sng-speed" value={speed} options={[['regular', 'Regular'], ['turbo', 'Turbo']]} onPick={setSpeed} />
+          <button type="button" data-testid="friends-host-sng-start" disabled={!canStart} onClick={() => send({ t: 'startSng', speed })}
+            className="w-full rounded-lg py-2 text-xs font-bold" style={canStart ? { color: '#fff', background: '#e03030' } : { ...quiet, opacity: 0.6 }}>
+            {liveHand ? 'Start a Sit & Go (between hands)' : `Start a Sit & Go with ${ins.length} players`}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
 function TimingSettings({ view, clock, send }) {
   if (!clock) return null;
   return (
@@ -231,8 +266,10 @@ function TimingSettings({ view, clock, send }) {
         options={TURN_SECS.map(v => [v, `${v}s`])} onPick={(v) => send({ t: 'settings', turnSecs: v })} />
       <Pick label="Time bank (extra time each player can use once, for the whole table)" testid="friends-host-bank" value={clock.bankSecs || 0}
         options={BANK_SECS.map(v => [v, v ? `${v}s` : 'Off'])} onPick={(v) => send({ t: 'settings', bankSecs: v })} />
-      <Pick label="Run it twice (an all-in before the river deals two boards, each wins half the pot)" testid="friends-host-run-twice"
+      <Pick label="Run it twice (an all-in before the river deals two boards, each wins half the pot; it runs once if a player still in picked Once in Settings)" testid="friends-host-run-twice"
         value={!!view.settings.runTwice} options={[[false, 'Off'], [true, 'On']]} onPick={(v) => send({ t: 'settings', runTwice: v })} />
+      <Pick label="Rabbit hunt (when a hand ends early, show the cards that would have come)" testid="friends-host-rabbit"
+        value={!!view.settings.rabbitHunt} options={[[false, 'Off'], [true, 'On']]} onPick={(v) => send({ t: 'settings', rabbitHunt: v })} />
       <p className="text-[11px]" style={{ color: '#9ca3af' }}>Changes start with the next turn or hand. Setting the time bank fills everyone’s bank again.</p>
     </section>
   );
@@ -325,6 +362,7 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
         ) : (
           <>
             {watchers && <Watchers list={watchers} watcherChat={watcherChat} send={send} focus={focusWatchers} />}
+            <SitAndGo view={view} liveHand={liveHand} send={send} server={!!clock} />
             <TableSettings view={view} liveHand={liveHand} send={send} />
             <TimingSettings view={view} clock={clock} send={send} />
           </>

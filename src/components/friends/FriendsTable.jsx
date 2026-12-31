@@ -33,6 +33,7 @@ import { setTableBB } from '../../ui/tableMoney';
 import InviteSheet from './InviteSheet';
 import TableHandsSheet from './TableHandsSheet';
 import { setYourTurn, crossedWarning } from '../../ui/yourTurn';
+import useSettings from '../shared/useSettings';
 import { yourTurnCue } from '../../ui/sound';
 import { friendHandRecord, addFriendHand, normalizeFriendHands, friendToRecord } from '../../engine/friendHands';
 import Card from '../shared/Card';
@@ -374,6 +375,18 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
   const input = { background: '#111113', border: '1px solid var(--lobby-line)', color: '#fff' };
   const ready = !!pickServerNet();
   const [hostOpen, setHostOpen] = useState(false);
+  // An invite link checks the table first: a closed or unknown table says so
+  // before asking for a name (server op 'peek').
+  const [inviteGone, setInviteGone] = useState('');
+  useEffect(() => {
+    if (!invited || !isTableCode(joinCode)) return undefined;
+    let live = true;
+    const net = pickServerNet();
+    net?.call({ op: 'peek', code: joinCode, playerId: playerId() })
+      .then(r => { if (live && r?.t === 'closed') setInviteGone(r.msg || 'That table has closed.'); })
+      .catch(() => { /* can't tell: the invite stays and Join says why */ });
+    return () => { live = false; };
+  }, [invited]); // eslint-disable-line react-hooks/exhaustive-deps
   // The name typed here is your profile name too.
   const typeName = (v) => { setName(v); onPlayerName?.(v.slice(0, 16)); };
   const nameRow = (
@@ -423,6 +436,9 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
       <div data-testid="friends-lobby" className="space-y-3 desk-narrow">
         <section data-testid="friends-invite-card" className="rounded-xl p-5 space-y-3" style={panel}>
           <h1 className="lobby-title">You're invited to table {joinCode}</h1>
+          {inviteGone ? (
+            <p data-testid="friends-invite-gone" role="alert" className="text-sm" style={{ color: '#fca5a5' }}>{inviteGone} You can host a table of your own below.</p>
+          ) : (<>
           <p className="text-sm" style={{ color: '#9ca3af' }}>A private table with play chips. Pick a name and an avatar, then join to watch and take a seat.</p>
           {nameRow}
           <div role="radiogroup" aria-label="Your avatar" className="grid gap-1" style={{ gridTemplateColumns: `repeat(${PLAYER_AVATARS.length}, minmax(0, 1fr))` }}>
@@ -439,6 +455,7 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
             Join table
           </button>
           {joinError && <p data-testid="friends-join-error" role="alert" className="text-sm" style={{ color: '#fca5a5' }}>{joinError}</p>}
+          </>)}
         </section>
         {notReady}
         <button type="button" data-testid="friends-host-toggle" aria-expanded={hostOpen} onClick={() => setHostOpen(o => !o)}
@@ -559,6 +576,13 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   const nameAt = (s) => view.seats[s]?.name || 'A player';
   const legal = view.legal;
 
+  // Your run it twice choice (Settings) goes to the table, so an all-in runs
+  // once when you picked Once (engine/friendTable.js setRunPref).
+  const runPref = useSettings().runItTwice !== 'once';
+  useEffect(() => {
+    if (meta.server && view.mySeat >= 0 && view.myRunTwice !== undefined && view.myRunTwice !== runPref) send({ t: 'runPref', twice: runPref });
+  }, [runPref, view.mySeat, view.myRunTwice]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Your turn under sheets (ui/yourTurn.js): every sheet shows how long you
   // have left, and at 5 seconds the your-turn sound plays again (and a buzz).
   const myTurnLive = !!legal && !!h && !h.result && !h.runout && turnSecs > 0;
@@ -660,7 +684,8 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   }, [turnKey, !!legal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Out of chips: the add-chips pop-up opens once you're out of a hand ──
-  const busted = !!me && me.chips === 0 && !(h && !h.result && myPlayer);
+  // (No rebuys in a Sit & Go: the pop-up waits until it's over.)
+  const busted = !!me && me.chips === 0 && !(h && !h.result && myPlayer) && !view.sng?.active;
   useEffect(() => {
     if (!busted) { setRebuyOpen(false); return undefined; }
     // Let the pot reach the winner before the pop-up covers the table.
@@ -799,6 +824,33 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
           <button type="button" data-testid="friends-watch-note-close" onClick={hideWatchNote} className="underline shrink-0" style={{ color: 'var(--lobby-muted)' }}>Got it</button>
         </div>
       )}
+      {view.sng?.active && (
+        <p data-testid="friends-sng-bar" className="text-[12px] font-semibold px-3 py-1.5 rounded-lg" style={{ background: '#1f1a0c', border: '1px solid #5c4515', color: '#fde68a' }}>
+          Sit &amp; Go · level {view.sng.level} · blinds {fmtChips(view.sng.sb)}/{fmtChips(view.sng.bb)} · {view.sng.handsLeft === 1 ? 'last hand at these blinds' : `${view.sng.handsLeft} hands to ${fmtChips(view.sng.next.sb)}/${fmtChips(view.sng.next.bb)}`} · {view.sng.left} of {view.sng.entrants} left
+        </p>
+      )}
+      {view.sng && !view.sng.active && view.sng.result && (
+        <div data-testid="friends-sng-result" className="rounded-lg px-3 py-2 space-y-1" style={{ background: '#1f1a0c', border: '1px solid #5c4515' }}>
+          <p className="text-sm font-bold" style={{ color: '#fde68a' }}>Sit &amp; Go over</p>
+          <ol className="text-[12px] text-gray-200 space-y-0.5">
+            {view.sng.result.map(p => (
+              <li key={`${p.place}-${p.name}`} data-testid="friends-sng-place">{p.place}. {p.name}{p.prize > 0 ? <span style={{ color: '#f5c518' }}> · {fmtChips(p.prize)} chips</span> : null}</li>
+            ))}
+          </ol>
+          {meta.isHost && (
+            <button type="button" data-testid="friends-sng-clear" onClick={() => send({ t: 'clearSng' })} className="text-[11px] underline" style={{ color: '#9ca3af' }}>Done</button>
+          )}
+        </div>
+      )}
+      {h?.result && Array.isArray(h.rabbit) && h.rabbit.length > 0 && (
+        <div data-testid="friends-rabbit" className="flex items-center gap-1.5 px-1" aria-label="Rabbit hunt: the cards that would have come">
+          <span className="text-[11px] uppercase tracking-[0.12em]" style={{ color: 'var(--lobby-muted)' }}>Rabbit hunt</span>
+          {h.rabbit.map((c, i) => <span key={i} style={{ opacity: 0.75 }}><Card card={c} size="sm" /></span>)}
+        </div>
+      )}
+      {h?.runOnce && !h.result && h.runout && (
+        <p data-testid="friends-run-once" className="text-[11px] px-1" style={{ color: 'var(--lobby-muted)' }}>Running it once: a player still in picked Once.</p>
+      )}
       {/* The street, with the sit-out and pause links beside it (here and not
           under the action buttons, so the table keeps its room on a phone). */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1" style={{ minHeight: 16 }}>
@@ -890,7 +942,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
             )}
             {meta.isHost && view.mySeat >= 0 && (openSeat >= 0 || seated > 1) && (
               <div className="flex gap-2 justify-center w-full">
-                {openSeat >= 0 && (
+                {openSeat >= 0 && !view.sng?.active && (
                   <button data-testid="friends-add-bot" onClick={() => send({ t: 'addBot', seat: openSeat })}
                     className="rounded-lg px-4 py-2 text-sm font-semibold border" style={{ color: '#c7d2fe', borderColor: 'rgba(165,180,252,0.45)', background: 'rgba(99,102,241,0.12)' }}>
                     + Add a bot
