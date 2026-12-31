@@ -121,18 +121,6 @@ export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, send, on
           <p data-testid="friends-chat-muted" className="text-xs" style={{ color: '#fca5a5' }}>The host muted you, so you can read the chat but not send messages.</p>
         ) : (
           <>
-            {mySeat >= 0 && (
-              <div data-testid="friends-emotes" className="flex items-center gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }} aria-label="React at the table">
-                <span className="shrink-0 text-[11px]" style={{ color: '#9ca3af' }}>React</span>
-                {EMOTES.map(e => (
-                  <button key={e.id} type="button" data-testid={`friends-emote-${e.id}`} onClick={() => send({ t: 'emote', e: e.id })}
-                    className="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold border whitespace-nowrap"
-                    style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.05)' }}>
-                    {e.text}
-                  </button>
-                ))}
-              </div>
-            )}
             {mySeat < 0 && <p data-testid="friends-chat-as-watcher" className="text-[11px]" style={{ color: '#9ca3af' }}>You’re watching: your messages say so.</p>}
             <div data-testid="friends-chat-quick" className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
               {QUICK_MESSAGES.map(q => (
@@ -142,6 +130,18 @@ export function ChatPanel({ lines, mySeat, myName = '', canChat, muted, send, on
                   {q.text}
                 </button>
               ))}
+              {/* Reactions share the quick messages' row, so the panel is no taller. */}
+              {mySeat >= 0 && (
+                <span data-testid="friends-emotes" role="group" aria-label="React at the table" className="shrink-0 flex items-center gap-1.5 pl-1.5 border-l" style={{ borderColor: 'rgba(255,255,255,0.14)' }}>
+                  {EMOTES.map(e => (
+                    <button key={e.id} type="button" data-testid={`friends-emote-${e.id}`} onClick={() => send({ t: 'emote', e: e.id })}
+                      className="shrink-0 rounded-full px-3 py-1.5 text-xs font-bold border whitespace-nowrap"
+                      style={{ color: '#e5e7eb', borderColor: 'rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.05)' }}>
+                      {e.text}
+                    </button>
+                  ))}
+                </span>
+              )}
             </div>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); sendText(); }}>
               <input data-testid="friends-chat-input" aria-label="Message to the table" value={text} maxLength={CHAT_MAX_LEN}
