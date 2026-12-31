@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BIG_BLIND } from '../../engine/constants';
 import useMoney from './useMoney';
 import { raiseSizing } from './raisePresets';
-import { shortcutAllowed } from '../../ui/shortcuts';
+import { shortcutAllowed, onScreen } from '../../ui/shortcuts';
 
 // minRaiseTotal: the smallest legal "raise to", when the game's own rules already
 // know it (Friends tables); otherwise it is worked out here. bigBlind: the table's
@@ -59,9 +59,12 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
   // Keys: 1 to 9 pick a size, Enter confirms the amount shown, Esc closes. Enter
   // in the amount box first takes what was typed (the box's own handler).
   const live = useRef({});
+  const boxRef = useRef(null);
   live.current = { presets, custom, customExtra, onRaise, onCancel };
   useEffect(() => {
     const onKey = (e) => {
+      // Only the menu on screen (a tab you left keeps its table, menu and all).
+      if (!onScreen(boxRef.current)) return;
       const { presets: ps, custom: amt, customExtra: more, onRaise: raise, onCancel: cancel } = live.current;
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -87,7 +90,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
     // Opens over the table, right above the buttons (absolute, so the action bar
     // keeps its height and the table doesn't shift); phones held sideways open it
     // at the side of the screen instead (index.css, .table-side .raise-popup).
-    <div className="raise-popup absolute bottom-full inset-x-0 mb-2 bg-gray-950 border border-white/10 rounded-2xl shadow-2xl shadow-black/80 z-10">
+    <div ref={boxRef} data-raise-menu="" className="raise-popup absolute bottom-full inset-x-0 mb-2 bg-gray-950 border border-white/10 rounded-2xl shadow-2xl shadow-black/80 z-10">
       <div className="flex items-center justify-between px-4 pt-2 pb-2 border-b border-white/10">
         <span className="text-[10px] text-gray-400 uppercase tracking-widest">{isRaise ? 'Raise to' : 'Bet amount'}</span>
         <button

@@ -69,7 +69,7 @@ export default function ActionButtons({ onAction, disabled, toCall = 0, callAllI
       if (!want || !shortcutAllowed(e)) return;
       const { onAction: act, disabled: off, raiseLocked: locked, facingBet: facing } = live.current;
       if (off || !onScreen(boxRef.current)) return;
-      if (document.querySelector('.raise-popup')) return;
+      if ([...document.querySelectorAll('[data-raise-menu]')].some(onScreen)) return; // the raise menu is open
       if (want === 'raise' && locked) return;
       e.preventDefault();
       const id = want === 'call' ? (facing ? 'call' : 'check') : want;
