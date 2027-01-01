@@ -56,7 +56,7 @@ async function getClient() {
     clientPromise = (async () => {
       if (testOverrides().cloudSave) {
         const { fakeCloudClient } = await import('./cloudFake.js');
-        client = fakeCloudClient({ persist: true });
+        client = fakeCloudClient({ persist: true, google: !!testOverrides().cloudSaveGoogle });
         fakeClient = true;
         return client;
       }
