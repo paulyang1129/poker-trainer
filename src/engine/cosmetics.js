@@ -136,10 +136,14 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const emptyCollection = () => ({ owned: [], equipped: {} });
 
 // Saved data can be old or damaged: keep only known items, each once, and only
-// wear what is owned and of the right kind.
+// wear what is owned and of the right kind. A collection unlocked by the items
+// code (all: true) owns every item, including ones added to the shop later.
 export function normalizeCollection(raw) {
   if (!isObj(raw)) return emptyCollection();
-  const owned = [...new Set((Array.isArray(raw.owned) ? raw.owned : []).filter(id => BY_ID.has(id)))];
+  const all = raw.all === true;
+  const owned = all
+    ? SHOP_ITEMS.map(i => i.id)
+    : [...new Set((Array.isArray(raw.owned) ? raw.owned : []).filter(id => BY_ID.has(id)))];
   const equipped = {};
   if (isObj(raw.equipped)) {
     for (const kind of KIND_IDS) {
@@ -147,7 +151,13 @@ export function normalizeCollection(raw) {
       if (owned.includes(id) && BY_ID.get(id).kind === kind) equipped[kind] = id;
     }
   }
-  return { owned, equipped };
+  return all ? { owned, equipped, all: true } : { owned, equipped };
+}
+
+// The items code: every item is yours for free, nothing is charged and what
+// you wear stays as it is.
+export function unlockAllItems(collection) {
+  return normalizeCollection({ ...normalizeCollection(collection), all: true });
 }
 
 export const owns = (collection, id) => normalizeCollection(collection).owned.includes(id);
@@ -165,7 +175,7 @@ export function buyItem(bank, spendable, collection, id) {
   if (free < item.price) return { error: 'short' };
   return {
     bank: bank - item.price,
-    collection: { owned: [...c.owned, id], equipped: { ...c.equipped, [item.kind]: id } },
+    collection: { ...c, owned: [...c.owned, id], equipped: { ...c.equipped, [item.kind]: id } },
   };
 }
 

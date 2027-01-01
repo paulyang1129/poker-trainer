@@ -21,7 +21,7 @@ import { clearStaleSeat, SEAT_KEY } from './platform/botsSeat';
 import { resumeOn } from './ui/automation';
 import { RANKS, SUITS } from './engine/handEvaluator';
 import { claimPackage, settleClaims, CHIP_PACKAGES, nextClaimAt } from './engine/chipShop';
-import { buyItem, equipItem, lookOf, titleOf } from './engine/cosmetics';
+import { buyItem, equipItem, lookOf, titleOf, unlockAllItems } from './engine/cosmetics';
 import { spendableChips } from './platform/tableChips';
 import { TitleTag } from './components/shared/Cosmetics';
 import { setCardDesign } from './ui/cardDesign';
@@ -546,6 +546,8 @@ export default function App() {
     setItems(saveItems(done.collection));
   };
   const handleEquipItem = (kind, id) => setItems(saveItems(equipItem(loadItems(), kind, id)));
+  // The items code: every item is yours, no chips taken.
+  const handleItemsCode = () => setItems(saveItems(unlockAllItems(loadItems())));
   const handleClaimPackage = (pkg) => {
     const claims = loadClaims();
     const done = claimPackage(loadBotChips().player, pkg, claims, Date.now());
@@ -846,6 +848,7 @@ export default function App() {
           claims={shopClaims}
           onClaim={handleClaimPackage}
           onCodeGrant={handleCodeGrant}
+          onItemsCode={handleItemsCode}
           onClose={() => setShopOpen(false)}
           view={shopOpen}
           onView={setShopOpen}

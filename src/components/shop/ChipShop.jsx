@@ -1,7 +1,8 @@
 // The shop sheet behind the header's + Chips button and the profile's Shop
 // button, in two parts: Items (frames, titles and table items bought with
 // chips, ItemShop.jsx) and Free chips (three free play-money packages that
-// come back after a wait, and a box for a chip code). Nothing here costs money. Rules live in engine/chipShop.js, the
+// come back after a wait, and a box for a code: the chip code adds chips, the
+// items code makes every item yours). Nothing here costs money. Rules live in engine/chipShop.js, the
 // code check in platform/chipCode.js; this file only draws them.
 import { useEffect, useState } from 'react';
 import useBackClose from '../shared/useBackClose';
@@ -9,7 +10,7 @@ import YourTurnStrip from '../shared/YourTurnStrip';
 import {
   CHIP_PACKAGES, MAX_CODE_GRANT, nextClaimAt, fmtWait, shortAmount,
 } from '../../engine/chipShop';
-import { checkChipCode } from '../../platform/chipCode';
+import { whichCode } from '../../platform/chipCode';
 import ItemShop from './ItemShop';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 13);
@@ -22,7 +23,7 @@ function ChipDot({ chip }) {
 }
 
 // onView: the tab open, Free chips or Items (the app keeps it for a reload).
-export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, view: startView = 'chips', items = null, onView }) {
+export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onItemsCode, onClose, view: startView = 'chips', items = null, onView }) {
   useBackClose(onClose);
   const [view, setViewState] = useState(startView);
   const setView = (v) => { setViewState(v); onView?.(v); };
@@ -46,14 +47,21 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
   }, [onClose]);
 
   const [codeText, setCodeText] = useState('');
-  const [codeState, setCodeState] = useState('idle'); // idle | checking | wrong | ok
+  const [codeState, setCodeState] = useState('idle'); // idle | checking | wrong | ok (chips) | items
   const [amountText, setAmountText] = useState('');
   const [added, setAdded] = useState(null);
 
   const tryCode = async () => {
     if (!codeText.trim() || codeState === 'checking') return;
     setCodeState('checking');
-    setCodeState((await checkChipCode(codeText)) ? 'ok' : 'wrong');
+    const kind = await whichCode(codeText);
+    if (kind === 'items') {
+      onItemsCode?.();
+      setCodeText('');
+      setCodeState('items');
+      return;
+    }
+    setCodeState(kind === 'chips' ? 'ok' : 'wrong');
   };
 
   const digits = digitsOf(amountText);
@@ -140,7 +148,7 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
               <div className="flex gap-2">
                 <input data-testid="chip-code" aria-label="Chip code" autoComplete="off" autoCapitalize="none" spellCheck={false}
                   value={codeText} placeholder="Enter code"
-                  onChange={e => { setCodeText(e.target.value); if (codeState === 'wrong') setCodeState('idle'); }}
+                  onChange={e => { setCodeText(e.target.value); if (codeState === 'wrong' || codeState === 'items') setCodeState('idle'); }}
                   onKeyDown={e => { if (e.key === 'Enter') tryCode(); }}
                   className="flex-1 min-w-0 rounded-lg px-3 py-2 text-sm"
                   style={{ background: '#0b0b0e', border: '1px solid #2a2a33', color: '#fff' }} />
@@ -152,6 +160,17 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
               </div>
               {codeState === 'wrong' && (
                 <p data-testid="chip-code-error" className="text-xs" style={{ color: '#fca5a5' }}>That code isn’t valid. Check it and try again.</p>
+              )}
+              {codeState === 'items' && (
+                <div data-testid="items-code-ok" className="flex items-center gap-2">
+                  <p className="flex-1 text-xs" style={{ color: '#bbf7d0' }}>Code accepted. Every item in the shop is yours now, free.</p>
+                  {items && (
+                    <button data-testid="items-code-see" onClick={() => setView('items')}
+                      className="rounded-lg px-3 py-1.5 text-xs font-bold shrink-0" style={{ color: '#fff', background: '#15803d' }}>
+                      See items
+                    </button>
+                  )}
+                </div>
               )}
             </>
           ) : (
