@@ -26,15 +26,15 @@ const TEST_ITEMS_CODE = {
 };
 
 async function open(page, bank) {
-  await page.addInitScript(({ bank, code }) => {
+  await page.addInitScript(({ bank, code, itemsCode }) => {
     if (!sessionStorage.getItem('cs-seeded')) {
       localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: bank }));
       localStorage.removeItem('poker-trainer-chip-shop');
       localStorage.removeItem('poker-trainer-botLevel');
+      localStorage.removeItem('poker-trainer-items');
       sessionStorage.setItem('cs-seeded', '1');
     }
     localStorage.setItem('poker-trainer-tab', 'bots');
-    localStorage.removeItem('poker-trainer-items');
     window.__POKER_TEST_OVERRIDES__ = { defaultBuyInBB: 100, chipCode: code, itemsCode };
   }, { bank, code: TEST_CODE, itemsCode: TEST_ITEMS_CODE });
   await page.goto('/');
