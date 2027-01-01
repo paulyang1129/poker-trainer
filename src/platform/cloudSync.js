@@ -77,7 +77,10 @@ async function getClient() {
 //   device saved newer progress)
 // signInError: why a sign-in that came back to the page (Google, or an emailed
 //   link) didn't finish, in plain words; '' when none did.
-let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null, signInError: '' };
+// providers: how this account can sign in ('email', 'google'), from Supabase.
+// justSignedIn: a sign-in that came back to the page (Google, an emailed link)
+//   just finished, so the app can say so once.
+let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null, signInError: '', providers: [], justSignedIn: false };
 const listeners = new Set();
 function setState(patch) {
   state = { ...state, ...patch };
@@ -91,6 +94,7 @@ let pending = null;         // { cloudRow, metaRev } while the player picks (met
 let pushTimer = null;
 let pushing = null;
 let started = false;
+let cameBackFromSignIn = false; // this load came back from Google or an emailed link
 let appDrawn = false;          // the screens have read storage: a new save needs a restart
 let changedDuringPush = false;
 
@@ -355,10 +359,22 @@ async function checkForNewer() {
   } catch { /* offline: try again next time */ }
 }
 
+// Every way this account signs in. Supabase joins a Google sign-in to the
+// account with the same (verified) email, so one account can have both.
+export function providersOf(u) {
+  const list = [
+    ...(Array.isArray(u?.app_metadata?.providers) ? u.app_metadata.providers : []),
+    ...(u?.app_metadata?.provider ? [u.app_metadata.provider] : []),
+    ...(Array.isArray(u?.identities) ? u.identities.map(i => i?.provider) : []),
+  ].filter(p => typeof p === 'string' && p);
+  return [...new Set(list)].sort((a, b) => (a === 'google' ? -1 : b === 'google' ? 1 : a.localeCompare(b)));
+}
+
 async function onSignedIn(u) {
   if (user && user.id === u.id) return false;
   user = u;
-  if (state.signInError) setState({ signInError: '' });
+  setState({ signInError: '', providers: providersOf(u), justSignedIn: cameBackFromSignIn });
+  cameBackFromSignIn = false;
   return link();
 }
 
@@ -367,7 +383,7 @@ function onSignedOut() {
   pending = null;
   clearTimeout(pushTimer);
   saveCloudMeta(null);
-  setState({ status: 'signed-out', email: '', savedAt: 0, choice: null, error: '' });
+  setState({ status: 'signed-out', email: '', savedAt: 0, choice: null, error: '', providers: [] });
 }
 
 // Called once before the app draws. Resolves when a linked device has caught up
@@ -408,6 +424,7 @@ export async function startCloud({ timeoutMs = 2500 } = {}) {
   const fromLink = typeof window !== 'undefined'
     && /access_token=|[?&]code=|error_description=/.test(`${window.location.hash}${window.location.search}`);
   const failed = typeof window !== 'undefined' ? takeRedirectError() : '';
+  cameBackFromSignIn = fromLink && !failed;
   if (failed) setState({ signInError: failed });
   const wait = loadCloudMeta() || fromLink ? timeoutMs : 0;
   await Promise.race([work, new Promise(r => setTimeout(r, wait))]);
@@ -450,7 +467,9 @@ function takeRedirectError() {
   } catch { return ''; }
 }
 
-export function clearSignInError() { if (state.signInError) setState({ signInError: '' }); }
+export function clearSignInError() {
+  if (state.signInError || state.justSignedIn) setState({ signInError: '', justSignedIn: false });
+}
 
 const here = () => (typeof window === 'undefined' ? undefined : `${window.location.origin}${window.location.pathname}`);
 

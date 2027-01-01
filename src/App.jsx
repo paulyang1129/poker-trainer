@@ -14,6 +14,8 @@ import ProfileStats from './components/profile/ProfileStats';
 import Badges from './components/profile/Badges';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
+import SignInSheet from './components/profile/SignInSheet';
+import { onCloudState, clearSignInError } from './platform/cloudSync';
 import { loadBotChips, saveBotChips, loadPref, savePref, loadTabPref, saveTabPref, loadResume, saveResume, loadShopClaims, saveShopClaims, loadItems, saveItems, BOT_CHIPS_KEY, ITEMS_KEY, SHOP_CLAIMS_KEY } from './platform/storage';
 import { clearStaleSeat, SEAT_KEY } from './platform/botsSeat';
 import { resumeOn } from './ui/automation';
@@ -259,7 +261,13 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => { window.removeEventListener(HELP_EVENT, onHelp); window.removeEventListener('hashchange', onHash); };
   }, []);
+  // Back from Google or an emailed link: the sign-in sheet says how it went
+  // (signed in, or why it didn't finish), over anything but another sheet.
+  useEffect(() => onCloudState((s) => {
+    if (s.signInError || s.justSignedIn) { setProfileOpen(false); setSheet(cur => cur ?? { kind: 'sign-in' }); }
+  }), []);
   const closeSheet = () => {
+    if (sheet?.kind === 'sign-in') clearSignInError();
     setSheet(null);
     if (helpFromHash(window.location.hash) !== null) {
       try { window.history.replaceState({}, '', window.location.pathname + window.location.search); } catch {}
@@ -594,7 +602,7 @@ export default function App() {
 
       {/* Cloud save near the top: signing in is what keeps everything below. */}
       <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-      <CloudSave />
+      <CloudSave onOpenSignIn={() => { setProfileOpen(false); setSheet({ kind: 'sign-in' }); }} />
       <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px 12px' }} />
       {/* Item shop: frames, titles and table items for chips */}
       <div style={{ padding: '0 16px 12px' }}>
@@ -853,6 +861,7 @@ export default function App() {
       {sheet?.kind === 'settings' && <SettingsSheet onClose={closeSheet} onOpenHelp={() => setSheet({ kind: 'help', section: '' })} />}
       {sheet?.kind === 'help' && <HelpSheet section={sheet.section} onClose={closeSheet} onOpenSettings={() => setSheet({ kind: 'settings' })} />}
       {sheet?.kind === 'data' && <YourData onClose={closeSheet} />}
+      {sheet?.kind === 'sign-in' && <SignInSheet onClose={closeSheet} />}
       {sheet?.kind === 'welcome' && <WelcomeSheet onChoose={onWelcome} onClose={() => setSheet(s => (s?.kind === 'welcome' ? null : s))} />}
 
       {leaveAsk && (

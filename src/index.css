@@ -754,6 +754,7 @@ summary::-webkit-details-marker { display: none; }
 /* Cloud save: a button that can't be pressed yet (no email or code typed, or
    a sign-in on its way) looks it, instead of the same bright yellow. */
 [data-testid="cloud-save"] button:disabled { opacity: 0.45; cursor: default !important; }
+[data-testid="sign-in-sheet"] button:disabled { opacity: 0.45; cursor: default !important; }
 
 /* Narrow phones held upright: the Friends bar's four buttons left too little
    room for the table code (it ran under the Host button below ~430px wide), so

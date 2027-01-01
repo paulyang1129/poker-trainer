@@ -37,8 +37,8 @@ export function fakeCloudClient({ server = null, persist = false, google = false
   const offlineError = () => ({ message: 'Failed to fetch', code: 'offline' });
   const tick = () => new Promise(r => setTimeout(r, 1));
 
-  const signInAs = (email) => {
-    setSession({ user: { id: idFor(email), email, is_anonymous: false }, access_token: 'fake' });
+  const signInAs = (email, provider = 'email') => {
+    setSession({ user: { id: idFor(email), email, is_anonymous: false, app_metadata: { provider, providers: [provider] } }, access_token: 'fake' });
     emit('SIGNED_IN');
     return clone(session);
   };
@@ -68,7 +68,7 @@ export function fakeCloudClient({ server = null, persist = false, google = false
     async signInWithOAuth({ provider }) {
       await tick();
       if (provider !== 'google' || !google) return { error: { message: 'Unsupported provider: provider is not enabled' } };
-      signInAs('google.player@example.com');
+      signInAs('google.player@example.com', 'google');
       return { data: {}, error: null };
     },
     async signOut() { await tick(); setSession(null); emit('SIGNED_OUT'); return { error: null }; },
