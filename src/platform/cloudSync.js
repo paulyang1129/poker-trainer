@@ -75,7 +75,9 @@ async function getClient() {
 // status: 'off' (not set up) | 'starting' | 'signed-out' | 'linking' | 'synced'
 //   | 'saving' | 'offline' | 'choose' (both have progress) | 'newer' (another
 //   device saved newer progress)
-let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null };
+// signInError: why a sign-in that came back to the page (Google, or an emailed
+//   link) didn't finish, in plain words; '' when none did.
+let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null, signInError: '' };
 const listeners = new Set();
 function setState(patch) {
   state = { ...state, ...patch };
@@ -356,6 +358,7 @@ async function checkForNewer() {
 async function onSignedIn(u) {
   if (user && user.id === u.id) return false;
   user = u;
+  if (state.signInError) setState({ signInError: '' });
   return link();
 }
 
@@ -404,12 +407,50 @@ export async function startCloud({ timeoutMs = 2500 } = {}) {
   // else sees the app straight away while sign-in loads behind it.
   const fromLink = typeof window !== 'undefined'
     && /access_token=|[?&]code=|error_description=/.test(`${window.location.hash}${window.location.search}`);
+  const failed = typeof window !== 'undefined' ? takeRedirectError() : '';
+  if (failed) setState({ signInError: failed });
   const wait = loadCloudMeta() || fromLink ? timeoutMs : 0;
   await Promise.race([work, new Promise(r => setTimeout(r, wait))]);
   appDrawn = true;
 }
 
 // ── Signing in and out ───────────────────────────────────────────────────────
+
+// A sign-in that went to Google (or an emailed link) and came back without
+// finishing returns here with error / error_description in the address (hash
+// or query). Turn it into plain words for the profile menu, and take it out of
+// the address so a reload doesn't show it again.
+export function redirectErrorText(params) {
+  const code = String(params.get('error') || '');
+  const desc = String(params.get('error_description') || '');
+  const errCode = String(params.get('error_code') || '');
+  if (!code && !desc) return '';
+  if (/access_denied/i.test(code) && !desc) return 'Google sign-in was cancelled.';
+  if (/expired|otp_expired/i.test(`${errCode} ${desc}`)) return 'That sign-in link has expired. Ask for a new one.';
+  if (/exchange external code|invalid_client|server_error/i.test(`${code} ${desc}`)) {
+    return 'Google sign-in didn\u2019t finish. Try again, or use your email instead.';
+  }
+  return 'Sign-in didn\u2019t finish. Try again, or use the other way to sign in.';
+}
+
+const AUTH_ERROR_KEYS = ['error', 'error_code', 'error_description'];
+
+function takeRedirectError() {
+  try {
+    const { hash, search, pathname } = window.location;
+    const h = new URLSearchParams(hash.replace(/^#/, ''));
+    const q = new URLSearchParams(search);
+    const text = redirectErrorText(h.has('error') || h.has('error_description') ? h : q);
+    if (!text) return '';
+    AUTH_ERROR_KEYS.forEach(k => { h.delete(k); q.delete(k); });
+    const qs = q.toString();
+    const hs = h.toString();
+    window.history.replaceState(window.history.state, '', `${pathname}${qs ? `?${qs}` : ''}${hs ? `#${hs}` : ''}`);
+    return text;
+  } catch { return ''; }
+}
+
+export function clearSignInError() { if (state.signInError) setState({ signInError: '' }); }
 
 const here = () => (typeof window === 'undefined' ? undefined : `${window.location.origin}${window.location.pathname}`);
 

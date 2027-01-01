@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import {
   onCloudState, sendSignInLink, verifySignInCode, signInWithGoogle, signOutCloud, googleSignInOn, retryCloud,
+  clearSignInError,
 } from '../../platform/cloudSync';
 import { loadResume, saveResume } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
@@ -59,6 +60,7 @@ export default function CloudSave() {
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(t); }, []);
 
   if (!cloud || cloud.status === 'off') return null;
+  const google = googleSignInOn();
 
   const run = async (fn) => {
     setBusy(true); setError('');
@@ -87,14 +89,34 @@ export default function CloudSave() {
       {cloud.status === 'signed-out' && (
         <div style={{ display: 'grid', gap: 8 }}>
           <p style={{ fontSize: 12, color: '#aaa', lineHeight: 1.4, margin: 0 }}>
-            Sign in to keep your chips, stats and hand history on every device.
+            {google
+              ? 'Sign in to keep your chips, stats and hand history on every device. Use Google or your email: the same email opens the same save either way.'
+              : 'Sign in to keep your chips, stats and hand history on every device.'}
           </p>
+          {cloud.signInError && (
+            <p data-testid="cloud-sign-in-error" style={{ fontSize: 12, color: '#e07a5f', margin: 0, lineHeight: 1.4 }}>
+              {cloud.signInError}
+            </p>
+          )}
+          {google && !sent && (
+            <>
+              <button data-testid="cloud-google" type="button" disabled={busy}
+                onClick={() => { clearSignInError(); run(signInWithGoogle); }} style={button(true)}>
+                Continue with Google
+              </button>
+              <div aria-hidden="true" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--lobby-muted)' }}>
+                <span style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.12)' }} />
+                or use your email
+                <span style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.12)' }} />
+              </div>
+            </>
+          )}
           {!sent ? (
-            <form onSubmit={(e) => { e.preventDefault(); run(async () => { await sendSignInLink(email); setSent(true); }); }}
+            <form onSubmit={(e) => { e.preventDefault(); clearSignInError(); run(async () => { await sendSignInLink(email); setSent(true); }); }}
               style={{ display: 'grid', gap: 8 }}>
               <input data-testid="cloud-email" type="email" required value={email} placeholder="Your email"
-                autoComplete="email" onChange={e => setEmail(e.target.value)} style={box} />
-              <button data-testid="cloud-send-link" type="submit" disabled={busy || !email.trim()} style={button(true)}>
+                aria-label="Your email" autoComplete="email" onChange={e => setEmail(e.target.value)} style={box} />
+              <button data-testid="cloud-send-link" type="submit" disabled={busy || !email.trim()} style={button(!google)}>
                 {busy ? 'Sending…' : 'Email me a sign-in link'}
               </button>
             </form>
@@ -110,15 +132,9 @@ export default function CloudSave() {
                 {busy ? 'Signing in…' : 'Sign in with the code'}
               </button>
               <button type="button" onClick={() => { setSent(false); setCode(''); setError(''); }} style={button(false)}>
-                Use another email
+                {google ? 'Use Google or another email' : 'Use another email'}
               </button>
             </form>
-          )}
-          {googleSignInOn() && (
-            <button data-testid="cloud-google" type="button" disabled={busy}
-              onClick={() => run(signInWithGoogle)} style={button(false)}>
-              Continue with Google
-            </button>
           )}
         </div>
       )}
@@ -140,7 +156,7 @@ export default function CloudSave() {
             Sign out
           </button>
           <p style={{ fontSize: 11, color: 'var(--lobby-muted)', margin: 0, lineHeight: 1.4 }}>
-            Signing out keeps this device's copy. Sign in on another device to carry on there.
+            Signing out keeps this device's copy. Sign in on another device to carry on there{googleSignInOn() ? ', with Google or this email' : ''}.
           </p>
         </div>
       )}

@@ -248,5 +248,15 @@ await test('a wrong code is refused and leaves the device signed out', async () 
   assert.equal(status(), 'signed-out');
 });
 
+await test('a sign-in that came back with an error turns into plain words', async () => {
+  const t = (q) => cloud.redirectErrorText(new URLSearchParams(q));
+  assert.equal(t(''), '');
+  assert.equal(t('access_token=abc'), '');
+  assert.match(t('error=server_error&error_code=unexpected_failure&error_description=Unable+to+exchange+external+code%3A+4%2F0A'), /Google sign-in didn.t finish/);
+  assert.match(t('error=access_denied'), /cancelled/);
+  assert.match(t('error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired'), /expired/);
+  assert.match(t('error=weird&error_description=Something'), /didn.t finish/);
+});
+
 console.log(`\ncloud-save: ${passed} tests passed`);
 process.exit(0);

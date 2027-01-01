@@ -6,6 +6,8 @@
  * CL-01 sign in with progress: it goes to the cloud; a cleared browser signs in and gets it back
  * CL-02 a device with its own progress signs in to an account with a save: the pop-up asks which to keep
  * CL-03 a wrong code shows an error; signing out keeps this device's chips
+ * CL-04 a Google sign-in that came back with an error says so (and leaves the address clean);
+ *       Google comes first, then "or use your email", and signing in with Google shows the account
  */
 import { test, expect } from '@playwright/test';
 
@@ -14,7 +16,7 @@ const SERVER = '__POKER_FAKE_CLOUD__';
 const USER = 'user-paul-example-com';
 
 // seed: chips to start with on the first load (null = a fresh device).
-async function open(page, { seed = null, google = false } = {}) {
+async function open(page, { seed = null, google = false, path = '/' } = {}) {
   await page.addInitScript(({ seed, chips, google }) => {
     if (!sessionStorage.getItem('cl-seeded')) {
       sessionStorage.setItem('cl-seeded', '1');
@@ -22,7 +24,7 @@ async function open(page, { seed = null, google = false } = {}) {
     }
     window.__POKER_TEST_OVERRIDES__ = { cloudSave: true, ...(google ? { cloudSaveGoogle: true } : {}) };
   }, { seed, chips: CHIPS, google });
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.goto(path, { waitUntil: 'networkidle' });
 }
 
 async function openProfile(page) {
@@ -119,4 +121,23 @@ test('CL-03 · a wrong code shows an error; signing out keeps the chips on this 
   await page.reload({ waitUntil: 'networkidle' });
   await openProfile(page);
   await expect(page.getByTestId('cloud-send-link')).toBeVisible();
+});
+
+test('CL-04 · Google and email read as one choice; a failed Google sign-in says so; Google signs in', async ({ page }) => {
+  await open(page, { seed: 500_000, google: true,
+    path: '/#error=server_error&error_code=unexpected_failure&error_description=Unable+to+exchange+external+code' });
+  // The error is taken out of the address.
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+  await openProfile(page);
+  await expect(page.getByTestId('cloud-sign-in-error')).toContainText('Google sign-in didn\u2019t finish');
+  await expect(page.getByTestId('cloud-save')).toContainText('the same email opens the same save');
+  await expect(page.getByTestId('cloud-save')).toContainText('or use your email');
+  // Google comes before the email box.
+  const googleTop = (await page.getByTestId('cloud-google').boundingBox()).y;
+  const emailTop = (await page.getByTestId('cloud-email').boundingBox()).y;
+  expect(googleTop).toBeLessThan(emailTop);
+  await page.getByTestId('cloud-google').click();
+  await expect(page.getByTestId('cloud-email-shown')).toHaveText('google.player@example.com');
+  await expect(page.getByTestId('cloud-status')).toHaveAttribute('data-status', 'synced');
+  await expect(page.getByTestId('cloud-sign-in-error')).toHaveCount(0);
 });
