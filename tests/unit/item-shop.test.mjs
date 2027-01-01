@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import {
   SHOP_ITEMS, ITEM_KINDS, itemById, itemsOfKind, buyItem, equipItem, lookOf, cleanLook, normalizeCollection,
-  emptyCollection, titleOf, sameLook,
+  emptyCollection, titleOf, sameLook, unlockAllItems,
 } from '../../src/engine/cosmetics.js';
 import { createFriendTable, sitDown, setLook, viewFor, cleanHandoffTable, tableForHandoff, addBot } from '../../src/engine/friendTable.js';
 import { HostSession, GuestSession } from '../../src/components/friends/friendSession.js';
@@ -316,6 +316,22 @@ await test('the shop spends only chips not on a Bots table', () => {
 await test('itemById', () => {
   assert.equal(itemById('title-legend').name, 'Felt Legend');
   assert.equal(itemById('nope'), null);
+});
+
+await test('the items code makes every item yours, free, and keeps what you wear', () => {
+  const before = buyItem(1_000_000, 1_000_000, emptyCollection(), 'frame-gold').collection;
+  const c = unlockAllItems(before);
+  assert.equal(c.all, true);
+  assert.deepEqual([...c.owned].sort(), SHOP_ITEMS.map(i => i.id).sort(), 'every item is owned');
+  assert.deepEqual(c.equipped, { frame: 'frame-gold' }, 'what you wear stays on');
+  assert.equal(buyItem(0, 0, c, 'felt-galaxy').error, 'owned', 'nothing left to buy, even with no chips');
+  const worn = equipItem(c, 'felt', 'felt-galaxy');
+  assert.equal(worn.equipped.felt, 'felt-galaxy', 'any item can be worn');
+  assert.equal(worn.all, true, 'wearing keeps the unlock');
+  // Saved and loaded again (and an item added to the shop later): still all.
+  const saved = normalizeCollection(JSON.parse(JSON.stringify({ owned: ['frame-gold'], equipped: {}, all: true })));
+  assert.equal(saved.owned.length, SHOP_ITEMS.length);
+  assert.equal(normalizeCollection({ owned: [], equipped: {}, all: 'yes' }).owned.length, 0, 'only a real true unlocks');
 });
 
 console.log(`\nitem-shop: ${passed} passed`);

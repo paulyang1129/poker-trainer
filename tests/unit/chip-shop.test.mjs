@@ -7,7 +7,7 @@ import {
 } from '../../src/engine/chipShop.js';
 import * as shop from '../../src/engine/chipShop.js';
 import { BOT_LEVELS, minBuyIn } from '../../src/engine/botLevels.js';
-import { checkChipCode, hashCode } from '../../src/platform/chipCode.js';
+import { checkChipCode, checkItemsCode, whichCode, hashCode } from '../../src/platform/chipCode.js';
 
 let pass = 0, fail = 0;
 const ok = (cond, name) => { if (cond) { pass++; console.log(`  ok   ${name}`); } else { fail++; console.log(`  FAIL ${name}`); } };
@@ -41,6 +41,17 @@ ok(await checkChipCode('  LetMeIn ', testCode), 'spaces and capitals don\'t matt
 ok(!(await checkChipCode('letmeout', testCode)), 'a wrong code is refused');
 ok(!(await checkChipCode('', testCode)), 'an empty code is refused');
 ok(!(await checkChipCode('letmein')), 'the test code is not the app\'s code');
+
+// The items code (Jan 1 2027): its own hash (a test code here; the real one
+// isn't in the repo), and never mistaken for the chip code.
+const itemsCode = { salt: testCode.salt, iterations: 1000 };
+itemsCode.hash = await hashCode('allitems', itemsCode.salt, itemsCode.iterations);
+ok(await checkItemsCode('allitems', itemsCode), 'the right items code is accepted');
+ok(await checkItemsCode(' AllItems ', itemsCode), 'the items code ignores spaces and capitals');
+ok(!(await checkItemsCode('allitem', itemsCode)) && !(await checkItemsCode('', itemsCode)), 'a near miss or empty box is refused');
+ok(!(await checkItemsCode('letmein', itemsCode)) && !(await checkChipCode('allitems', testCode)), 'the two codes are told apart');
+ok(!(await checkItemsCode('allitems')), 'the test items code is not the app\'s code');
+ok(await whichCode('nope') === null, 'whichCode: nothing for a wrong code');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
