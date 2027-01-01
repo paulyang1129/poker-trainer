@@ -94,6 +94,8 @@ Paul picked 28 of the 32 gaps (not #8 Bots coach hints, #9 practice any level, #
 - **Mixed strategies** (Settings → Trainer, `settings.mixed`): `gradeSituationDecision(deal, action, raiseTo, { mixed })` counts a variant's `ok` play as right in a close spot and adds `mix` (the written answer about 70%, the close play `MIX_SECOND_PCT`).
 - Server changes (watchers, peek, runPref, rabbit hunt, Sit & Go): core.js rebuilt; the Edge Function needs a redeploy. Unit tests: second-gaps, watchers, back-button. E2E: back-button, second-gaps (SG-01..06), friends-second (FS-01..05, in the friends project).
 
+- **Live state (Jan 1 2027):** the app and Friends server v9 are live. The two migrations (`…_feedback_limit.sql`, `…_client_errors.sql`) are **not applied yet** (Paul chose to go live without them). Until they are, `sendFeedback` retries without the `visitor` column and `sendClientError` stops after the first "no such table" answer (`platform/cloudSync.js`), so nothing breaks; feedback has no rate limit and error reports go nowhere. Friends server v9's `index.ts` imports `core.js` from jsDelivr at commit 198c8ae (the repo copy imports `./core.js`; either works, the bundle is made at deploy).
+
 ### Play with friends (how it works)
 - A server runs the table, not anyone's browser: `engine/friendServer.js` (`handleRequest(record, req, ctx)`, pure: the
   rules of `engine/friendTable.js` plus clocks, bots, chat and host checks) inside the Supabase Edge Function
