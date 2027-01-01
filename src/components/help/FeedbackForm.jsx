@@ -4,6 +4,7 @@
 // message can be copied instead.
 import { useState } from 'react';
 import { sendFeedback } from '../../platform/cloudSync';
+import { visitorId } from '../../platform/visitor';
 
 const KINDS = [
   { id: 'idea', label: 'Idea' },
@@ -15,14 +16,14 @@ export default function FeedbackForm({ page = '', startKind = 'idea' }) {
   const [kind, setKind] = useState(startKind);
   const [text, setText] = useState('');
   const [contact, setContact] = useState('');
-  const [state, setState] = useState('idle'); // idle | sending | sent | failed | copied
+  const [state, setState] = useState('idle'); // idle | sending | sent | failed | limited | copied
   const ok = text.trim().length > 0;
 
   const send = async () => {
     if (!ok || state === 'sending') return;
     setState('sending');
-    const done = await sendFeedback({ text: text.trim(), kind, contact: contact.trim(), page });
-    setState(done ? 'sent' : 'failed');
+    const done = await sendFeedback({ text: text.trim(), kind, contact: contact.trim(), page, visitor: visitorId() });
+    setState(done === 'limited' ? 'limited' : done ? 'sent' : 'failed');
   };
   const copy = async () => {
     const body = `${KINDS.find(k => k.id === kind)?.label}: ${text.trim()}\n${page ? `Page: ${page}\n` : ''}${navigator.userAgent}`;
@@ -59,13 +60,14 @@ export default function FeedbackForm({ page = '', startKind = 'idea' }) {
           className="lobby-btn text-sm px-4" style={{ minHeight: 36, opacity: ok ? 1 : 0.5 }}>
           {state === 'sending' ? 'Sending…' : 'Send'}
         </button>
-        {(state === 'failed' || state === 'copied') && (
+        {(state === 'failed' || state === 'limited' || state === 'copied') && (
           <button type="button" data-testid="feedback-copy" onClick={copy} className="lobby-btn-outline text-sm px-4" style={{ minHeight: 36 }}>
             Copy message
           </button>
         )}
       </div>
       {state === 'failed' && <p data-testid="feedback-failed" className="text-xs" style={{ color: '#fca5a5' }}>It couldn't be sent just now. You can copy it and send it another way.</p>}
+      {state === 'limited' && <p data-testid="feedback-limited" className="text-xs" style={{ color: '#fca5a5' }}>You've sent a few messages in a short time. Try again in a little while, or copy it and send it another way.</p>}
       {state === 'copied' && <p className="text-xs" style={{ color: 'var(--lobby-green)' }}>Copied.</p>}
     </div>
   );

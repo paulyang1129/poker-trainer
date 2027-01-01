@@ -2,12 +2,14 @@
 // their avatar with the frame and table item they wear, name, title and stack.
 // Tap anywhere (or Escape) to close.
 import { useEffect } from 'react';
+import useBackClose from '../shared/useBackClose';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { TitleTag } from '../shared/Cosmetics';
 import { itemById, titleOf } from '../../engine/cosmetics';
 import { fmtChips } from '../../engine/friendTable.js';
 
 export default function PlayerCard({ seat, onClose }) {
+  useBackClose(onClose);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);

@@ -20,6 +20,7 @@ export const CHAT_BURST = 5;
 export const CHAT_WINDOW_MS = 10_000;
 
 export const MUTED_MSG = 'The host muted you, so your messages don’t go to the table.';
+export const WATCHER_CHAT_OFF_MSG = 'The host turned off chat for watchers. Take a seat to chat.';
 export const SEAT_TO_CHAT_MSG = 'Take a seat to chat.';
 export const SLOW_DOWN_MSG = 'Slow down a little: too many messages at once.';
 

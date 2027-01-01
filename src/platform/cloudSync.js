@@ -475,12 +475,46 @@ export async function deleteCloudAccount() {
 
 // Help → Send feedback: one row in the feedback table (insert only, nobody can
 // read it from the app). Returns true when it was sent.
-export async function sendFeedback({ text, kind = 'idea', contact = '', page = '' }) {
+// true when sent, 'limited' when the database's rate limit refused it (too many
+// from this visitor lately), false otherwise.
+export async function sendFeedback({ text, kind = 'idea', contact = '', page = '', visitor = '' }) {
   const c = await getClient();
   if (!c) return false;
   const row = { message: String(text).slice(0, 2000), kind, contact: String(contact).slice(0, 200), page: String(page).slice(0, 100), user_agent: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 300) };
+  if (visitor) row.visitor = String(visitor).slice(0, 40);
   try {
-    const { error } = await c.from('feedback').insert(row);
+    let { error } = await c.from('feedback').insert(row);
+    // Until the feedback-limit migration is applied the table has no visitor
+    // column: send the same note without it.
+    if (error && row.visitor && missingColumn(error, 'visitor')) {
+      delete row.visitor;
+      ({ error } = await c.from('feedback').insert(row));
+    }
+    if (error && /rate_limited/.test(String(error.message || ''))) return 'limited';
+    return !error;
+  } catch { return false; }
+}
+
+export function missingColumn(error, column) {
+  const msg = String(error?.message || '');
+  return error?.code === 'PGRST204' || (msg.includes(column) && /column/i.test(msg));
+}
+
+// Until the client_errors migration is applied there's no table: stop asking.
+let noErrorTable = false;
+export function missingTable(error) {
+  const msg = String(error?.message || '');
+  return error?.code === 'PGRST205' || error?.code === '42P01' || /could not find the table|does not exist/i.test(msg);
+}
+
+// One client error report (platform/errorReports.js); best effort, never throws.
+export async function sendClientError(report) {
+  try {
+    if (noErrorTable) return false;
+    const c = await getClient();
+    if (!c) return false;
+    const { error } = await c.from('client_errors').insert(report);
+    if (error && missingTable(error)) noErrorTable = true;
     return !error;
   } catch { return false; }
 }

@@ -244,7 +244,8 @@ export default function FriendsFelt({ view, meta, stamp, send, onSit, onManageSe
       <span style={{ fontSize: 13, lineHeight: 1 }}>+</span>Bot
     </button>
   );
-  const hostSeated = meta.isHost && view.mySeat >= 0;
+  // (No bots added during a Sit & Go: its players are set when it starts.)
+  const hostSeated = meta.isHost && view.mySeat >= 0 && !view.sng?.active;
   // Moving a player: every empty seat nobody else is moving to takes them.
   const savedSeats = view.seats.map(x => x?.movingTo).filter(x => x != null);
   const movingNow = moveFrom != null && !!view.seats[moveFrom] && !!onMoveTo;

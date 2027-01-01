@@ -6,8 +6,12 @@ import './fonts.css'
 import './index.css'
 import { startCloud } from './platform/cloudSync'
 import { startWebApp } from './platform/webApp'
+import { startErrorReports } from './platform/errorReports'
+import { startReminders } from './platform/reminders'
 
 startWebApp()
+startErrorReports()
+startReminders()
 
 // A device signed in to cloud save catches up with its save first (at most a
 // couple of seconds), so every screen starts from the newest progress.

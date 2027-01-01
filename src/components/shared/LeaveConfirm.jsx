@@ -1,10 +1,15 @@
 // Asks before leaving a hand that's still being played (Stand Up, or switching
 // tabs). Leaving folds the hand, so the player should choose that knowingly.
 // altLabel/onAlt: an optional third choice, shown full width above the other two.
+// Back keeps playing (backClose: false for the app's own leave question, which
+// Back itself opened).
 import useDialogFocus from './useDialogFocus';
+import useBackClose from './useBackClose';
+import YourTurnStrip from './YourTurnStrip';
 
-export default function LeaveConfirm({ title = 'Leave this hand?', body, confirmLabel = 'Fold and leave', onConfirm, onCancel, altLabel, onAlt }) {
+export default function LeaveConfirm({ title = 'Leave this hand?', body, confirmLabel = 'Fold and leave', onConfirm, onCancel, altLabel, onAlt, backClose = true }) {
   const dialogRef = useDialogFocus();
+  useBackClose(onCancel, backClose);
   return (
     <div
       ref={dialogRef}
@@ -21,6 +26,7 @@ export default function LeaveConfirm({ title = 'Leave this hand?', body, confirm
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)' }}
         onClick={e => e.stopPropagation()}
       >
+        <YourTurnStrip onBack={onCancel} className="-mx-5 -mt-5 rounded-t-2xl" />
         <div className="space-y-1.5">
           <p className="text-sm font-bold text-white">{title}</p>
           {body && <p className="text-xs text-gray-400 leading-relaxed">{body}</p>}

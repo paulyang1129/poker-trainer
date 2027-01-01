@@ -36,6 +36,11 @@ import { shortcutAllowed } from './ui/shortcuts';
 import { currentPage, navigate, pageLinkProps, ROUTE_EVENT } from './ui/route';
 import { setSetting } from './ui/settings';
 import { setActiveTableTab } from './ui/tableMoney';
+import { backStack } from './ui/backStack';
+import useBackClose from './components/shared/useBackClose';
+import LeaveConfirm from './components/shared/LeaveConfirm';
+import YourTurnStrip from './components/shared/YourTurnStrip';
+import { OPEN_TAB_EVENT } from './ui/yourTurn';
 
 const HOLE_COUNT = 2;
 const COMM_COUNT = 5;
@@ -370,6 +375,7 @@ export default function App() {
   }, []);
   const [liveBots, setLiveBots] = useState(false);
   const [liveFriends, setLiveFriends] = useState(false);
+  useBackClose(() => setProfileOpen(false), profileOpen);
 
   // The Trainer lobby's "More ways to play": open a tab, and for the Bots tab
   // say which table (cash or Sit & Go) its setup should show.
@@ -389,9 +395,11 @@ export default function App() {
     handleTabChange(id);
   };
 
-  const handleTabChange = (id) => {
-    if (currentPage() !== 'lobby') navigate('lobby');
+  // fromBack: Back (or Forward) landed on this tab's history entry.
+  const handleTabChange = (id, fromBack = false) => {
+    if (!fromBack && currentPage() !== 'lobby') navigate('lobby');
     if (id === tab) return;
+    if (!fromBack) backStack()?.pushEntry({ ptTab: id });
     setTab(id);
     setVisited(v => (v[id] ? v : { ...v, [id]: true }));
     savePref(TAB_KEY, id);
@@ -402,10 +410,51 @@ export default function App() {
   // A hand sent to Review (Bots hand history) opens the Review tab on Review a hand.
   const tabChangeRef = useRef(handleTabChange);
   tabChangeRef.current = handleTabChange;
+
+  // Back steps through the tabs you opened (each tab change is a history entry,
+  // ui/backStack.js). Under the first one sits a "floor" entry: Back onto it
+  // during a hand asks before leaving the app, otherwise goes on out.
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const backRef = useRef({});
+  backRef.current = { tab, live: liveBots || liveTrainer || liveFriends };
+  useEffect(() => {
+    const stack = backStack();
+    if (!stack) return undefined;
+    try {
+      const st = window.history.state;
+      // A #help/<id> link has opened Help by now: drop it from the address, so
+      // going back to these entries never opens Help again.
+      const url = helpFromHash(window.location.hash) !== null ? window.location.pathname + window.location.search : undefined;
+      if (st && typeof st === 'object' && (st.ptTab || st.ptBack)) {
+        window.history.replaceState({ ...st, ptTab: backRef.current.tab }, '', url);
+      } else {
+        window.history.replaceState({ ...(st || {}), ptFloor: true }, '', url);
+        window.history.pushState({ ptTab: backRef.current.tab }, '', url);
+      }
+    } catch { /* no history here */ }
+    return stack.listen((st) => {
+      if (st.ptFloor) {
+        if (backRef.current.live) {
+          stack.pushEntry({ ptTab: backRef.current.tab });
+          setLeaveAsk(true);
+        } else {
+          try { window.history.back(); } catch {}
+        }
+        return;
+      }
+      if (TABS.some(t => t.id === st.ptTab)) tabChangeRef.current(st.ptTab, true);
+    });
+  }, []);
   useEffect(() => {
     const on = () => { savePref(MODE_PREF, 'spot'); tabChangeRef.current('evaluator'); window.scrollTo({ top: 0 }); };
     window.addEventListener(REVIEW_EVENT, on);
     return () => window.removeEventListener(REVIEW_EVENT, on);
+  }, []);
+  // "Back to the table" on a sheet's your-turn strip opens the table's tab.
+  useEffect(() => {
+    const on = (e) => { const id = e.detail?.tab; if (TABS.some(t => t.id === id)) tabChangeRef.current(id); };
+    window.addEventListener(OPEN_TAB_EVENT, on);
+    return () => window.removeEventListener(OPEN_TAB_EVENT, on);
   }, []);
 
   const handleNameChange = (v) => {
@@ -767,6 +816,7 @@ export default function App() {
           <div ref={profileSheetRef} data-testid="profile-menu" role="dialog" aria-label="Your profile"
             className="profile-sheet shop-sheet w-full flex flex-col"
             style={{ background: '#1a1a1f', borderTop: '1px solid #2a2a32', borderRadius: '16px 16px 0 0', boxShadow: '0 -8px 32px rgba(0,0,0,0.6)' }}>
+            <YourTurnStrip onBack={() => setProfileOpen(false)} className="rounded-t-2xl" />
             <div className="flex items-center justify-between px-4 pt-3 pb-1">
               <p className="text-[10px] uppercase tracking-[0.2em]" style={{ color: '#777' }}>Profile</p>
               <button type="button" onClick={() => setProfileOpen(false)}
@@ -804,6 +854,12 @@ export default function App() {
       {sheet?.kind === 'help' && <HelpSheet section={sheet.section} onClose={closeSheet} onOpenSettings={() => setSheet({ kind: 'settings' })} />}
       {sheet?.kind === 'data' && <YourData onClose={closeSheet} />}
       {sheet?.kind === 'welcome' && <WelcomeSheet onChoose={onWelcome} onClose={() => setSheet(s => (s?.kind === 'welcome' ? null : s))} />}
+
+      {leaveAsk && (
+        <LeaveConfirm title="Leave Poker Trainer?" body="You're in the middle of a hand. Leaving the app doesn't end it here, but your turns may run out."
+          confirmLabel="Leave" backClose={false} onCancel={() => setLeaveAsk(false)}
+          onConfirm={() => { setLeaveAsk(false); try { window.history.go(-2); } catch {} }} />
+      )}
 
       {/* /privacy, /terms, or a path that isn't a page */}
       {page !== 'lobby' && (

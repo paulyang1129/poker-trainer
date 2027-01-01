@@ -10,6 +10,8 @@ import { SETTINGS_KEY, normalizeSettings } from '../engine/settings.js';
 import { normalizeQueue, recordResult } from '../engine/reviewQueue.js';
 import { addToWeeks, normalizeWeeks, weeksFromGrades } from '../engine/progress.js';
 import { normalizeAchievements, updateAchievements } from '../engine/achievements.js';
+import { RESULTS_KEY, normalizeResults, addResult, resultPoint } from '../engine/results.js';
+import { CHALLENGES_KEY, normalizeChallenges, updateChallenges } from '../engine/challenges.js';
 
 // Every write goes through these two, so cloud save (platform/cloudSync.js)
 // hears about each change to a key it carries ('poker-saved-data-changed').
@@ -360,6 +362,7 @@ export function recordSpotGrade(entry) {
   try { setSaved(SPOT_GRADES_KEY, JSON.stringify(all)); } catch {}
   recordPracticeSpot();
   recordProgressWeek(now, !!entry?.correct);
+  recordChallenges(all, now);
   checkAchievements(now);
   return all;
 }
@@ -418,6 +421,23 @@ export function recordPlayerHand(mode, summary, graded = null) {
   } catch {}
   checkAchievements();
   return next;
+}
+
+// ── Results over time (profile graph, engine/results.js) ─────────────────────
+export function loadResults() {
+  try { return normalizeResults(localStorage.getItem(RESULTS_KEY) || '[]'); } catch { return []; }
+}
+// One finished Bots or Friends hand (a hand-history record; Friends through
+// friendHands.friendToRecord). Never throws: a graph point isn't worth a crash.
+export function recordResultHand(mode, record) {
+  try {
+    const me = (record?.players || []).find(p => p.id === 'player');
+    const net = record?.result?.playerNet ?? me?.net;
+    const point = resultPoint(record, mode, Number(net));
+    if (!point) return;
+    setSaved(RESULTS_KEY, JSON.stringify(addResult(loadResults(), point)));
+    window.dispatchEvent(new CustomEvent('poker-results-changed'));
+  } catch {}
 }
 
 // ── Sit & Go results ─────────────────────────────────────────────────────────
@@ -517,9 +537,22 @@ export function loadAchievements() {
   try { return normalizeAchievements(JSON.parse(localStorage.getItem(ACHIEVEMENTS_KEY))); } catch { return normalizeAchievements(null); }
 }
 
+// Weekly challenges (engine/challenges.js): what's met is kept for good.
+export function loadChallenges() {
+  try { return normalizeChallenges(localStorage.getItem(CHALLENGES_KEY) || '{}'); } catch { return { done: {} }; }
+}
+function recordChallenges(grades, now) {
+  try {
+    const { saved, newIds } = updateChallenges(loadChallenges(), grades, now);
+    if (!newIds.length) return;
+    setSaved(CHALLENGES_KEY, JSON.stringify(saved));
+    window.dispatchEvent(new CustomEvent('poker-challenges-changed', { detail: { newIds } }));
+  } catch {}
+}
+
 export function checkAchievements(now = Date.now()) {
   const { saved, newIds } = updateAchievements(loadAchievements(), {
-    practiceDays: loadPracticeDays(), sngResults: loadSngResults(), playerStats: loadPlayerStats(),
+    practiceDays: loadPracticeDays(), sngResults: loadSngResults(), playerStats: loadPlayerStats(), challenges: loadChallenges(),
   }, now);
   if (newIds.length) {
     try { setSaved(ACHIEVEMENTS_KEY, JSON.stringify(saved)); } catch {}

@@ -545,6 +545,38 @@ export const POSITION_FILTERS = [
   { id: 'late',   label: 'Late',   seats: ['CO', 'BTN'] },
   { id: 'blinds', label: 'Blinds', seats: ['SB', 'BB'] },
 ];
+// The flop's texture (second gap review #5): Dry (no pair, rainbow, not
+// connected), Wet (two of a suit, or the three cards within five ranks),
+// Paired, Monotone (all one suit). A spot with no flop yet (preflop) has none.
+export const TEXTURE_FILTERS = [
+  { id: 'any',      label: 'Any flop' },
+  { id: 'dry',      label: 'Dry',      hint: 'Rainbow, no pair, spread out' },
+  { id: 'wet',      label: 'Wet',      hint: 'Two of a suit or close together' },
+  { id: 'paired',   label: 'Paired',   hint: 'Two cards of a rank' },
+  { id: 'monotone', label: 'Monotone', hint: 'All three of one suit' },
+];
+export const knownTexture = t => (TEXTURE_FILTERS.some(x => x.id === t) ? t : 'any');
+const TEX_RANKS = '23456789TJQKA';
+// board: a variant's board spec (['K:x', '8:x', '3:y', …], suits by variable) or
+// dealt cards ([{ rank, suit }, …]). The texture of its first three cards, or
+// null when they aren't all known.
+export function flopTexture(board) {
+  if (!Array.isArray(board) || board.length < 3) return null;
+  const cards = board.slice(0, 3).map(c => (typeof c === 'string' ? { rank: c.split(':')[0], suit: c.split(':')[1] } : c));
+  if (cards.some(c => !c || !TEX_RANKS.includes(c.rank) || !c.suit || c.suit === '?' || c.suit === '*')) return null;
+  const ranks = cards.map(c => TEX_RANKS.indexOf(c.rank));
+  if (new Set(ranks).size < 3) return 'paired';
+  const suits = new Set(cards.map(c => c.suit)).size;
+  if (suits === 1) return 'monotone';
+  // Connected: within five ranks (an ace also counts low, A-2-4).
+  const span = (xs) => Math.max(...xs) - Math.min(...xs);
+  const connected = span(ranks) <= 4 || span(ranks.map(r => (r === 12 ? -1 : r))) <= 4;
+  return suits === 2 || connected ? 'wet' : 'dry';
+}
+const textureOf = (v) => (v._tex === undefined ? (v._tex = flopTexture(v.board)) : v._tex);
+export const textureFits = (v, tex) => !tex || tex === 'any' || textureOf(v) === tex;
+const anyTextureAt = (sit, depthIndex, tex) => !tex || tex === 'any' || sit.variants.some(v => (v.depth ?? 0) === depthIndex && textureFits(v, tex));
+
 export const knownKind = k => (KIND_FILTERS.some(x => x.id === k) ? k : 'any');
 export const knownPosition = p => (POSITION_FILTERS.some(x => x.id === p) ? p : 'any');
 const kindFits = (d, kind) => !kind || kind === 'any' || d.kind === kind;
@@ -599,10 +631,10 @@ export const SITUATION_BY_ID = Object.fromEntries(SITUATIONS.map(s => [s.id, s])
 // The templates in a group, keeping only those with a depth that fits `stack`
 // (and `kind`, what the player faces there).
 // players: a PLAYER_FILTERS id ('any' | 'hu' | 'multi'); pos: a POSITION_FILTERS id.
-export function situationsInGroup(group, stack = 'any', players = 'any', kind = 'any', pos = 'any') {
+export function situationsInGroup(group, stack = 'any', players = 'any', kind = 'any', pos = 'any', texture = 'any') {
   const g = knownGroup(group);
   const inGroup = (g !== 'mix' ? SITUATIONS.filter(s => s.group === g) : SITUATIONS).filter(s => playersFit(s, players) && posFits(s, pos));
-  return inGroup.filter(s => s.depths.some(d => depthFits(d, stack) && kindFits(d, kind)));
+  return inGroup.filter(s => s.depths.some((d, i) => depthFits(d, stack) && kindFits(d, kind) && anyTextureAt(s, i, texture)));
 }
 
 // The stack depths (effective, in big blinds, smallest first) a template deals
@@ -613,12 +645,12 @@ export function depthsShown(sit, stack = 'any', kind = 'any') {
 }
 
 // How many hands the templates hold at the depths that fit the filters.
-export function handsIn(spots, stack = 'any', kind = 'any') {
+export function handsIn(spots, stack = 'any', kind = 'any', texture = 'any') {
   let n = 0;
   for (const s of spots) {
     const fit = new Set(s.depths.map((d, i) => (depthFits(d, stack) && kindFits(d, kind) ? i : -1)).filter(i => i >= 0));
     if (!fit.size) continue;
-    for (const v of s.variants) if (fit.has(v.depth ?? 0)) n++;
+    for (const v of s.variants) if (fit.has(v.depth ?? 0) && textureFits(v, texture)) n++;
   }
   return n;
 }
@@ -626,20 +658,23 @@ export function handsIn(spots, stack = 'any', kind = 'any') {
 // The filters the start screen shows, with the fallbacks pickSituation uses:
 // a table size with no spot here deals every size; a seat with none deals every
 // seat; a kind with none deals every kind; a depth with none deals every depth.
-export function resolveFilters(group, { stack = 'any', players = 'any', kind = 'any', pos = 'any' } = {}) {
+// The flop texture comes last: a texture with no spot under the other choices
+// (or on Preflop) deals every flop.
+export function resolveFilters(group, { stack = 'any', players = 'any', kind = 'any', pos = 'any', texture = 'any' } = {}) {
   const pl = situationsInGroup(group, 'any', players).length ? players : 'any';
   const ps = situationsInGroup(group, 'any', pl, 'any', pos).length ? pos : 'any';
   const kd = situationsInGroup(group, 'any', pl, kind, ps).length ? kind : 'any';
   const st = situationsInGroup(group, stack, pl, kd, ps).length ? stack : 'any';
-  return { players: pl, pos: ps, kind: kd, stack: st, spots: situationsInGroup(group, st, pl, kd, ps) };
+  const tx = texture !== 'any' && situationsInGroup(group, st, pl, kd, ps, texture).length ? knownTexture(texture) : 'any';
+  return { players: pl, pos: ps, kind: kd, stack: st, texture: tx, spots: situationsInGroup(group, st, pl, kd, ps, tx) };
 }
 
 // The next situation for a group, avoiding the ones in `recent` (newest last)
 // when the group has room. rng() returns [0, 1).
 // A table-size filter with no spot in the group falls back to every table size;
 // a stack filter with none falls back to every depth.
-export function pickSituation(group, recent = [], rng = Math.random, stack = 'any', players = 'any', kind = 'any', pos = 'any') {
-  const pool = resolveFilters(group, { stack, players, kind, pos }).spots;
+export function pickSituation(group, recent = [], rng = Math.random, stack = 'any', players = 'any', kind = 'any', pos = 'any', texture = 'any') {
+  const pool = resolveFilters(group, { stack, players, kind, pos, texture }).spots;
   const avoid = new Set(recent.slice(-Math.min(pool.length - 1, 4)));
   const fresh = pool.filter(s => !avoid.has(s.id));
   const from = fresh.length ? fresh : pool;
@@ -686,8 +721,8 @@ function parseClass(str) {
 // Without a variant, the depth is picked first (each equally likely), then a
 // variant at that depth, so a spot with more variants at one depth still deals
 // its other depths as often.
-export function dealSituation(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any' } = {}) {
-  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack, kind });
+export function dealSituation(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any', texture = 'any' } = {}) {
+  const vi = pickVariantIndex(sit, { rng, variantIndex, depthBB, stack, kind, texture });
   const v = sit.variants[vi];
   const spot = spotOf(sit, v);
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -698,19 +733,24 @@ export function dealSituation(sit, { rng = Math.random, variantIndex, depthBB, s
 }
 
 // Which variant to deal (see dealSituation's options). Shared with multiway spots.
-export function pickVariantIndex(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any' } = {}) {
+export function pickVariantIndex(sit, { rng = Math.random, variantIndex, depthBB, stack = 'any', kind = 'any', texture = 'any' } = {}) {
   let vi = variantIndex;
   if (vi === undefined) {
     const depths = sit.depths ?? [{}];
     // Depths with no hands (none kept by the generator) are never picked.
     let choices = depths.map((d, i) => i).filter(i => sit.variants.some(v => (v.depth ?? 0) === i));
+    // A flop texture keeps the depths that have a flop of it (when any does).
+    const textured = choices.filter(i => anyTextureAt(sit, i, texture));
+    if (textured.length) choices = textured;
     const exact = choices.filter(i => depths[i].stackBB === depthBB);
     const both = choices.filter(i => depthFits(depths[i], stack) && kindFits(depths[i], kind));
     const fitting = both.length ? both : choices.filter(i => depthFits(depths[i], stack));
     choices = depthBB !== undefined && exact.length ? exact : fitting.length ? fitting : choices;
     const di = choices[Math.floor(rng() * choices.length)];
     const inDepth = sit.variants.map((v, i) => i).filter(i => (sit.variants[i].depth ?? 0) === di);
-    vi = inDepth[Math.floor(rng() * inDepth.length)];
+    const inTexture = inDepth.filter(i => textureFits(sit.variants[i], texture));
+    const from = inTexture.length ? inTexture : inDepth;
+    vi = from[Math.floor(rng() * from.length)];
   }
   return vi;
 }
@@ -931,22 +971,38 @@ function suggestedSize(deal) {
 //   action   'fold' | 'check' | 'call' | 'raise' (as the Trainer records it)
 //   raiseTo  the raise-to total when action is 'raise'
 // Returns the same shape evaluateDecision does, so the review shows it the same way.
-export function gradeSituationDecision(deal, action, raiseTo = 0) {
+// opts.mixed (Settings → Mixed strategies, second gap review #15): in a close
+// spot (one with a second good play) either play counts as right, and the
+// grade carries how often each is played (mix: [{ action, pct }], best first).
+export const MIX_SECOND_PCT = 30;
+const MIX_WORD = { fold: 'Fold', check: 'Check', call: 'Call', raise: 'Raise', bet: 'Bet', allin: 'All in' };
+export function gradeSituationDecision(deal, action, raiseTo = 0, opts = {}) {
   const v = deal.variant;
   const toCall = Math.max(0, deal.oppStreetBet - deal.playerStreetBet);
   const fix = a => { const n = norm(a); return toCall === 0 && n === 'call' ? 'check' : n; };
   const did = fix(action);
-  const best = v.best.map(fix).filter((a, i, l) => l.indexOf(a) === i);
-  const ok = (v.ok ?? []).map(fix);
+  const bestOnly = v.best.map(fix).filter((a, i, l) => l.indexOf(a) === i);
+  const ok = (v.ok ?? []).map(fix).filter(a => !bestOnly.includes(a));
+  const mixedSpot = !!opts.mixed && ok.length > 0;
+  const best = mixedSpot ? [...bestOnly, ...ok.filter((a, i, l) => l.indexOf(a) === i)] : bestOnly;
   const isCorrect = best.includes(did);
   const close = !isCorrect && ok.includes(did);
+  // The mix: the written answer most of the time, the close play the rest
+  // (MIX_SECOND_PCT split between the close plays, the best ones share the rest).
+  const mix = mixedSpot ? (() => {
+    const okU = ok.filter((a, i, l) => l.indexOf(a) === i);
+    const each2 = Math.round(MIX_SECOND_PCT / okU.length);
+    const each1 = Math.round((100 - each2 * okU.length) / bestOnly.length);
+    return [...bestOnly.map(a => ({ action: a, pct: each1 })), ...okU.map(a => ({ action: a, pct: each2 }))];
+  })() : null;
   // A generated spot knows what each mistake gives up (v.costs, big blinds).
   const evDelta = isCorrect ? 0 : close ? -0.3 : -(v.costs?.[did] ?? v.cost ?? 1.5);
 
   const missText = v.miss?.[action] ?? v.miss?.[did] ?? (did === 'raise' ? v.miss?.bet : null);
-  const why = isCorrect ? v.why
+  const mixText = mix ? `A mixed spot: ${mix.map(x => `${MIX_WORD[x.action] ?? x.action} about ${x.pct}%`).join(', ')} of the time. Both count. ` : '';
+  const why = isCorrect ? `${mixText}${v.why}`
     : close ? `Close. ${v.why}`
-    : [missText, v.why].filter(Boolean).join(' ');
+    : [missText, mixText.trim() || null, v.why].filter(Boolean).join(' ');
 
   let sizing = null;
   if (best.includes('raise')) {
@@ -963,7 +1019,7 @@ export function gradeSituationDecision(deal, action, raiseTo = 0) {
   }
 
   return {
-    isCorrect, correctActions: best, evDelta, rating: getRating(evDelta),
+    isCorrect, correctActions: best, evDelta, rating: getRating(evDelta), ...(mix ? { mix } : {}),
     shortFeedback: why, feedback: why, sizing, keySpot: true,
     depth: depthInfo(deal),
   };

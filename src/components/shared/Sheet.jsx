@@ -2,8 +2,10 @@
 // welcome): a sheet from the bottom on phones, a centred dialog on bigger
 // screens, like the shop. role="dialog" with its label, Esc closes, focus
 // moves into it when it opens and goes back to what had it when it closes,
-// Tab stays inside, and the page behind doesn't scroll.
+// Tab stays inside, the page behind doesn't scroll, and Back closes it.
 import { useEffect, useRef } from 'react';
+import useBackClose from './useBackClose';
+import YourTurnStrip from './YourTurnStrip';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -11,6 +13,7 @@ export default function Sheet({ label, title, onClose, children, testId, wide = 
   const ref = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useBackClose(() => closeRef.current?.());
 
   useEffect(() => {
     const before = document.activeElement;
@@ -45,6 +48,7 @@ export default function Sheet({ label, title, onClose, children, testId, wide = 
         className={`shop-sheet w-full ${wide ? 'max-w-lg' : 'max-w-sm'} rounded-2xl border flex flex-col lobby-sheet`}
         style={{ background: 'var(--lobby-panel)', borderColor: 'var(--lobby-line)', outline: 'none' }}
         onClick={e => e.stopPropagation()}>
+        <YourTurnStrip onBack={() => closeRef.current?.()} className="rounded-t-2xl shrink-0" />
         <div className="flex items-center justify-between gap-3 shrink-0 px-4 pt-4 pb-3" style={{ borderBottom: '1px solid var(--lobby-line)' }}>
           <h2 className="text-base font-bold text-white">{title ?? label}</h2>
           <button type="button" onClick={() => closeRef.current?.()} data-testid={testId ? `${testId}-close` : undefined}

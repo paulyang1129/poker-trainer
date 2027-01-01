@@ -27,6 +27,9 @@ export function defaultSettings({ automated = false } = {}) {
     volume: 0.6,           // 0..1
     haptics: true,         // a short buzz on phones at your turn
     difficulty: 'standard',
+    reminders: false,      // a once-a-day notice when review spots are due (off until turned on)
+    mixed: false,          // Trainer: in close spots either good play counts (shown as how often each is played)
+    runItTwice: 'twice',   // Friends tables with run it twice on: 'twice' | 'once' (your own choice)
   };
 }
 
@@ -47,6 +50,9 @@ export function normalizeSettings(raw, opts) {
     volume: Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : d.volume,
     haptics: bool(raw.haptics, d.haptics),
     difficulty: DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : d.difficulty,
+    reminders: bool(raw.reminders, d.reminders),
+    mixed: bool(raw.mixed, d.mixed),
+    runItTwice: raw.runItTwice === 'once' ? 'once' : 'twice',
   };
 }
 

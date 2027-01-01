@@ -29,7 +29,7 @@ import SetSummary from './SetSummary';
 import { DAILY_GOAL, practiceStatus, setSummary } from '../../engine/dailyPractice.js';
 import { summarizeHand } from '../../engine/playerStats.js';
 import {
-  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters, handsIn, bannerStreets,
+  SITUATION_GROUPS, SITUATION_BY_ID, pickSituation, resolveFilters, handsIn, bannerStreets, knownTexture,
   gradeSituationDecision, bbText, depthInfo, knownGroup, knownStack, knownPlayers, knownKind, knownPosition,
 } from '../../engine/situations.js';
 import {
@@ -44,6 +44,7 @@ import { testOverrides } from '../../engine/testOverrides.js';
 import { isAutomatedBrowser, resumeOn } from '../../ui/automation';
 import SituationPicker, { spotLine } from './SituationPicker';
 import QuickSpots from './QuickSpots';
+import { normalizeDrills, addDrill, removeDrill, CUSTOM_DRILLS_KEY } from '../../engine/customDrills.js';
 import PlayModes from './PlayModes';
 import { offsetToPot, offsetToPotFromEdge, collectVars } from '../../ui/chipFlight';
 import { DESK_TABLE_ASPECT } from '../../ui/seatLayout';
@@ -60,7 +61,8 @@ import { TRAINER_FILTERS_EVENT } from '../help/WelcomeSheet';
 import CoachPanel from './CoachPanel';
 import ReviewQueue, { QueueFocus } from './ReviewQueue';
 import useSettings from '../shared/useSettings';
-import { loadReviewQueue, recordReviewResult, loadProgressWeeks } from '../../platform/storage';
+import { loadReviewQueue, recordReviewResult, loadProgressWeeks, loadChallenges } from '../../platform/storage';
+import WeeklyChallenges from './WeeklyChallenges';
 import ProgressCard from './ProgressCard';
 import { spotKey, dueItems } from '../../engine/reviewQueue.js';
 import { verdictOf } from '../../engine/trainerGrade';
@@ -176,11 +178,17 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // your seat ('any' | 'early' | 'late' | 'blinds', POSITION_FILTERS).
   const [drillKind, setDrillKind] = useState(() => knownKind(loadPref('poker-trainer-situation-kind', 'any')));
   const [drillPos, setDrillPos] = useState(() => knownPosition(loadPref('poker-trainer-situation-position', 'any')));
+  // The flop's texture ('any' | 'dry' | 'wet' | 'paired' | 'monotone', TEXTURE_FILTERS),
+  // and the filters saved as named drills (engine/customDrills.js).
+  const [drillTexture, setDrillTexture] = useState(() => knownTexture(loadPref('poker-trainer-situation-texture', 'any')));
+  const [customDrills, setCustomDrills] = useState(() => normalizeDrills(loadPref(CUSTOM_DRILLS_KEY, '[]')));
   // Leak finder: what you did in each graded spot, and the leak being practised
   // (Deal Hand then deals that leak's spots) with its score so far.
   const [spotGrades, setSpotGrades] = useState(() => loadSpotGrades());
   // Weeks of progress (engine/progress.js), read again whenever a grade lands.
   const progressWeeks = useMemo(() => loadProgressWeeks(), [spotGrades]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Weekly challenges met so far (kept for good), read again with each grade.
+  const challengesSaved = useMemo(() => loadChallenges(), [spotGrades]); // eslint-disable-line react-hooks/exhaustive-deps
   // Daily goal: spots per day and the streak; setDone is the summary of a set
   // just finished (shown in that hand's review).
   const [practiceDays, setPracticeDays] = useState(() => loadPracticeDays());
@@ -598,7 +606,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const dealSituationHand = (preset) => {
     const f = preset && preset.group
       ? preset
-      : { group: drillGroup, stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos };
+      : { group: drillGroup, stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos, texture: drillTexture };
     setSetDone(null);
     if (STREETS.includes(phase) || phase === 'multiway') return;
     // Test override: 'spot-id', 'spot-id#variant' or 'spot-id@depthBB'.
@@ -627,20 +635,24 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     // Advanced on close ones. Filters and overrides still decide the spot.
     const level = settings.difficulty;
     const sit = SITUATION_BY_ID[ovId] ?? (leakPick && SITUATION_BY_ID[leakPick.id])
-      ?? pickSituation(groupFor(f.group, level), recentSpotsRef.current, Math.random, f.stack, f.players, f.kind, f.pos);
+      ?? pickSituation(groupFor(f.group, level), recentSpotsRef.current, Math.random, f.stack, f.players, f.kind, f.pos, f.texture ?? 'any');
     // The stack and kind the deal picks a depth by, after the same fallback the
     // pick made (and the picker shows): a filter with no spot here is 'any', so
     // it can't pull the deal to a depth of another kind (River + Vs all-in +
     // Deep: no deep all-in river spot, so the all-in at its own depth).
-    const used = resolveFilters(f.group, { stack: f.stack, players: f.players, kind: f.kind, pos: f.pos });
+    const used = resolveFilters(f.group, { stack: f.stack, players: f.players, kind: f.kind, pos: f.pos, texture: f.texture ?? 'any' });
+    // The spot picked may come from another street (Basics on Mix leans on
+    // preflop): its own flop texture only counts when it has a flop.
+    const texture = !leakPick && sit.street !== 'preflop' ? used.texture : 'any';
     const levelPick = ovVariant === undefined && ovDepth === undefined && !leakPick
-      ? pickVariantFor(sit, level, Math.random, { stack: used.stack, kind: used.kind }) : undefined;
+      ? pickVariantFor(sit, level, Math.random, { stack: used.stack, kind: used.kind, texture }) : undefined;
     const args = {
       sitId: sit.id,
       variantIndex: ovVariant !== undefined ? Number(ovVariant) : leakPick ? leakPick.vi : levelPick,
       depthBB: ovDepth !== undefined ? Number(ovDepth) : undefined,
       stack: used.stack,
       kind: used.kind,
+      ...(texture !== 'any' ? { texture } : {}),
       seed: newSeed(),
       ...(leakPick ? { leakId: focus.id, leakTitle: focus.title } : {}),
     };
@@ -655,7 +667,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     extraRef.current = {}; // a new spot: no hand state saved for it yet
     const sit = SITUATION_BY_ID[args.sitId];
     const dealt = sit && dealSpot(sit, {
-      variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, kind: args.kind, rng: seededRng(args.seed),
+      variantIndex: args.variantIndex, depthBB: args.depthBB, stack: args.stack, kind: args.kind, texture: args.texture, rng: seededRng(args.seed),
     });
     if (!dealt) return false;
     setCoach(null);
@@ -926,6 +938,15 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   const choosePlayers = (pl) => { setDrillPlayers(pl); savePref('poker-trainer-situation-players', pl); };
   const chooseKind = (k) => { setDrillKind(k); savePref('poker-trainer-situation-kind', k); };
   const choosePos = (p) => { setDrillPos(p); savePref('poker-trainer-situation-position', p); };
+  const chooseTexture = (t) => { setDrillTexture(t); savePref('poker-trainer-situation-texture', t); };
+  const saveDrill = (name, filters) => {
+    const { list } = addDrill(customDrills, name, filters);
+    setCustomDrills(list); savePref(CUSTOM_DRILLS_KEY, JSON.stringify(list));
+  };
+  const deleteDrill = (id) => {
+    const list = removeDrill(customDrills, id);
+    setCustomDrills(list); savePref(CUSTOM_DRILLS_KEY, JSON.stringify(list));
+  };
   // The welcome's "I'm new to poker" picks easy filters (preflop, first in).
   useEffect(() => {
     const on = (e) => {
@@ -937,8 +958,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     return () => window.removeEventListener(TRAINER_FILTERS_EVENT, on);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const dealQuickSpot = (q) => {
-    chooseGroup(q.group); chooseStack(q.stack); choosePlayers(q.players); chooseKind(q.kind); choosePos(q.pos);
-    dealSituationHand(q);
+    chooseGroup(q.group); chooseStack(q.stack); choosePlayers(q.players); chooseKind(q.kind); choosePos(q.pos); chooseTexture(q.texture ?? 'any');
+    dealSituationHand({ ...q, texture: q.texture ?? 'any' });
   };
 
   // Coach mode: the key decision is graded and shown before it's played. The
@@ -947,7 +968,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     if (coachPassRef.current) { coachPassRef.current = false; return false; }
     const d = drillRef.current;
     if (!d || d.multiway || decisions.length !== 0 || !settings.coach || coach) return false;
-    const result = move.kind === 'raise' ? gradeSituationDecision(d, 'raise', move.total) : gradeSituationDecision(d, move.action);
+    const result = move.kind === 'raise' ? gradeSituationDecision(d, 'raise', move.total, { mixed: settings.mixed }) : gradeSituationDecision(d, move.action, 0, { mixed: settings.mixed });
     const owed = Math.max(0, oppSB - playerSB);
     const toCall = Math.min(owed, playerChips);
     setShowRaiseMenu(false);
@@ -1042,7 +1063,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
     // In a practice situation the first decision is the one the spot is about:
     // it's graded against the spot's own answer.
     const result   = drillRef.current && decisions.length === 0
-      ? gradeSituationDecision(drillRef.current, action)
+      ? gradeSituationDecision(drillRef.current, action, 0, { mixed: settings.mixed })
       // Graded on what the call really costs (capped at your stack) and the pot it
       // can win (the opponent's bet above your all-in goes back to them).
       : gradeLater(action, board, historyBefore, 0, {
@@ -1194,7 +1215,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
     const facedCall = Math.max(0, oppSB - playerSB);
     const result    = drillRef.current && decisions.length === 0
-      ? gradeSituationDecision(drillRef.current, 'raise', raiseTotal)
+      ? gradeSituationDecision(drillRef.current, 'raise', raiseTotal, { mixed: settings.mixed })
       : gradeLater('raise', board, historyBefore, raiseTotal, { pot, toCall: facedCall, tableBet: Math.max(oppSB, playerSB), raiseTo: raiseTotal, stack: playerChips + playerSB });
     const decision  = { street: phase, action: 'raise', board: [...board], holeCards: [...game.holeCards], position: game.position, facingBet: facedCall > 0, ...result };
     const newDec    = [...decisions, decision];
@@ -1301,8 +1322,8 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
   // ── Idle screen ───────────────────────────────────────────────────────────────
 
   if (phase === 'idle') {
-    const nextUsed = resolveFilters(drillGroup, { stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos });
-    const nextHands = handsIn(nextUsed.spots, nextUsed.stack, nextUsed.kind);
+    const nextUsed = resolveFilters(drillGroup, { stack: drillStack, players: drillPlayers, kind: drillKind, pos: drillPos, texture: drillTexture });
+    const nextHands = handsIn(nextUsed.spots, nextUsed.stack, nextUsed.kind, nextUsed.texture);
     return (
       // The Trainer's lobby: the side menu of filters on the left (above the
       // rest on a phone, under the Deal strip), the next spot, quick spots,
@@ -1344,7 +1365,7 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
           {!leakFocus && (
             <SituationPicker group={drillGroup} onGroup={chooseGroup} stack={drillStack} onStack={chooseStack}
               players={drillPlayers} onPlayers={choosePlayers} kind={drillKind} onKind={chooseKind}
-              pos={drillPos} onPos={choosePos} stats={drillStats} />
+              pos={drillPos} onPos={choosePos} texture={drillTexture} onTexture={chooseTexture} onSaveDrill={saveDrill} stats={drillStats} />
           )}
           <div className="pt-3" style={{ borderTop: '1px solid var(--lobby-line)' }}>
             <DailyGoal status={practiceStatus(practiceDays, Date.now())} />
@@ -1353,7 +1374,11 @@ function DealMeIn({ playerAvatar = 'fox', playerLook = null, playerName = '', on
 
         <div className="trainer-lobby-rest space-y-8">
           <ReviewQueue queue={queue} now={nowMs()} onDealDue={startQueueRun} onRetry={retryMistake} doneNote={queueDoneNote} />
-          {!leakFocus && !queueFocus && <QuickSpots stats={drillStats} onDeal={dealQuickSpot} />}
+          {!leakFocus && !queueFocus && <QuickSpots stats={drillStats} onDeal={dealQuickSpot} drills={customDrills} onRemoveDrill={deleteDrill} />}
+          {!leakFocus && !queueFocus && (
+            <WeeklyChallenges grades={spotGrades} saved={challengesSaved} now={nowMs()}
+              onPractise={(f) => dealQuickSpot({ group: 'mix', stack: 'any', players: drillPlayers, kind: 'any', pos: 'any', texture: 'any', ...f })} />
+          )}
 
           <section aria-label="Your game" className="grid gap-4 lg:grid-cols-5 items-start">
             <div className="lg:col-span-3"><StatsPanel stats={stats} onReset={setStats} /></div>

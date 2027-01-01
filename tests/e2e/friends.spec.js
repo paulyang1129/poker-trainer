@@ -565,9 +565,9 @@ test('FR-20 an invite link shows only the invite; the name typed there is the pr
   await page.getByTestId('leave-confirm-yes').click();
   const ann = await page.context().newPage();
   await ann.goto(`/?net=local&table=${code}`);
-  await ann.getByTestId('friends-name').fill('Ann');
-  await ann.getByTestId('friends-join-btn').click();
-  await expect(ann.getByTestId('friends-join-error').or(ann.getByTestId('friends-closed'))).toBeVisible();
+  // The link checks the table first (second gap review #11): closed, before any name.
+  await expect(ann.getByTestId('friends-invite-gone')).toContainText('The host closed the table.');
+  await expect(ann.getByTestId('friends-name')).toHaveCount(0);
 });
 
 test('FR-21 hands and ledger: who is up and down, each hand to copy and to open in Review', async ({ page }) => {

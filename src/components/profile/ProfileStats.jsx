@@ -2,6 +2,7 @@
 // Trainer, the Bots table and Friends tables, all together or one at a time.
 // The numbers come from engine/playerStats.js; storage keeps them (no reset).
 import { useEffect, useState } from 'react';
+import ResultsGraph from './ResultsGraph';
 import { loadPlayerStats } from '../../platform/storage';
 import { modeTotals, statLines, playStyle, STYLE_MIN_HANDS } from '../../engine/playerStats.js';
 
@@ -112,6 +113,7 @@ export default function ProfileStats() {
                 hint="Trainer decisions graded right" />
             )}
           </div>
+          <ResultsGraph mode={mode} />
           {!style && (
             <p style={{ fontSize: 10, color: 'var(--lobby-muted)', marginTop: 8, textAlign: 'center' }}>
               Your play style shows after {STYLE_MIN_HANDS} hands.

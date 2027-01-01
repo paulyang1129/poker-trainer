@@ -4,7 +4,7 @@
 // sends a host-only message (friendSession.js hostDo), and the table tells
 // everyone what changed. Tapping a player's seat opens it on just that player
 // (with a way to the whole list); the Host button opens the whole list.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SeatAvatar } from '../shared/PlayerAvatars';
 import { TitleTag } from '../shared/Cosmetics';
 import { titleOf } from '../../engine/cosmetics';
@@ -12,6 +12,8 @@ import { botLook } from '../../ui/botLook';
 import { botAvatarStyle } from '../../ui/theme';
 import { fmtChips, FRIEND_MIN_STACK_BB, FRIEND_MAX_STACK } from '../../engine/friendTable';
 import useDialogFocus from '../shared/useDialogFocus';
+import useBackClose from '../shared/useBackClose';
+import YourTurnStrip from '../shared/YourTurnStrip';
 import { TURN_SECS, BANK_SECS } from '../../engine/friendServer';
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
@@ -186,6 +188,75 @@ function Pick({ label, options, value, onPick, testid }) {
   );
 }
 
+// People watching by the link (no seat): name, Mute, Remove. They go by a key
+// the server made for this table (never an id). watcherChat: the table setting.
+function Watchers({ list, watcherChat, send, focus }) {
+  const ref = useRef(null);
+  const [confirm, setConfirm] = useState(null);
+  useEffect(() => { if (focus) ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [focus]);
+  const btn = 'rounded-lg px-3 py-1.5 text-xs font-bold border';
+  return (
+    <section ref={ref} className="space-y-2" data-testid="friends-host-watchers">
+      <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Watchers</h3>
+      {list.length === 0 && <p className="text-[11px]" style={{ color: '#9ca3af' }}>Nobody is watching right now.</p>}
+      {list.map(w => (
+        <div key={w.key} data-testid="friends-host-watcher" data-name={w.name} className="flex items-center gap-2">
+          <span className="flex-1 min-w-0 text-sm text-white truncate">{w.name}{w.muted ? <span className="text-[11px]" style={{ color: '#9ca3af' }}> · muted</span> : null}</span>
+          <button type="button" data-testid="friends-host-watcher-mute" onClick={() => send({ t: 'muteWatcher', watcherKey: w.key, on: !w.muted })}
+            className={btn} style={w.muted ? { color: '#bbf7d0', borderColor: '#166534', background: 'rgba(22,101,52,0.2)' } : quiet}>
+            {w.muted ? 'Unmute' : 'Mute'}
+          </button>
+          {confirm === w.key ? (
+            <button type="button" data-testid="friends-host-watcher-remove-confirm" onClick={() => { setConfirm(null); send({ t: 'removeWatcher', watcherKey: w.key }); }}
+              className={btn} style={{ color: '#fff', borderColor: '#b91c1c', background: '#b91c1c' }}>Yes, remove</button>
+          ) : (
+            <button type="button" data-testid="friends-host-watcher-remove" onClick={() => setConfirm(w.key)}
+              className={btn} style={{ color: '#fca5a5', borderColor: 'rgba(248,113,113,0.4)', background: 'transparent' }}>Remove</button>
+          )}
+        </div>
+      ))}
+      <Pick label="Watchers can chat" testid="friends-host-watcher-chat" value={watcherChat !== false}
+        options={[[true, 'On'], [false, 'Off']]} onPick={(v) => send({ t: 'settings', watcherChat: v })} />
+      <p className="text-[11px]" style={{ color: '#9ca3af' }}>Someone you remove can’t watch or sit at this table again.</p>
+    </section>
+  );
+}
+
+// A Sit & Go at this table (engine/friendSng.js): rising blinds, no rebuys, prizes.
+function SitAndGo({ view, liveHand, send, server }) {
+  const [speed, setSpeed] = useState('regular');
+  if (!server) return null;
+  const g = view.sng;
+  const ins = view.seats.filter(x => x && !x.sittingOut && !x.away && !x.leaving);
+  const canStart = !liveHand && ins.length >= 2 && ins.some(x => !x.bot);
+  return (
+    <section className="space-y-2" data-testid="friends-host-sng">
+      <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Sit &amp; Go</h3>
+      {g?.active ? (
+        <>
+          <p className="text-[12px] text-gray-200" data-testid="friends-host-sng-status">Level {g.level} · blinds {fmtChips(g.sb)}/{fmtChips(g.bb)} · {g.left} of {g.entrants} left.</p>
+          <button type="button" data-testid="friends-host-sng-stop" disabled={liveHand} onClick={() => send({ t: 'stopSng' })}
+            className="w-full rounded-lg py-2 text-xs font-bold border" style={quiet}>
+            {liveHand ? 'Stop it after this hand (between hands)' : 'Stop the Sit & Go'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-[11px]" style={{ color: '#9ca3af' }}>
+            Everyone seated starts on {fmtChips(view.settings.startingStack)}, the blinds go up every {speed === 'turbo' ? 4 : 8} hands and there are no rebuys.
+            Winner takes the chips with 2 or 3 players; with 4 or more, 65% and 35%. Play chips only.
+          </p>
+          <Pick label="Speed" testid="friends-host-sng-speed" value={speed} options={[['regular', 'Regular'], ['turbo', 'Turbo']]} onPick={setSpeed} />
+          <button type="button" data-testid="friends-host-sng-start" disabled={!canStart} onClick={() => send({ t: 'startSng', speed })}
+            className="w-full rounded-lg py-2 text-xs font-bold" style={canStart ? { color: '#fff', background: '#e03030' } : { ...quiet, opacity: 0.6 }}>
+            {liveHand ? 'Start a Sit & Go (between hands)' : `Start a Sit & Go with ${ins.length} players`}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
 function TimingSettings({ view, clock, send }) {
   if (!clock) return null;
   return (
@@ -195,15 +266,18 @@ function TimingSettings({ view, clock, send }) {
         options={TURN_SECS.map(v => [v, `${v}s`])} onPick={(v) => send({ t: 'settings', turnSecs: v })} />
       <Pick label="Time bank (extra time each player can use once, for the whole table)" testid="friends-host-bank" value={clock.bankSecs || 0}
         options={BANK_SECS.map(v => [v, v ? `${v}s` : 'Off'])} onPick={(v) => send({ t: 'settings', bankSecs: v })} />
-      <Pick label="Run it twice (an all-in before the river deals two boards, each wins half the pot)" testid="friends-host-run-twice"
+      <Pick label="Run it twice (an all-in before the river deals two boards, each wins half the pot; it runs once if a player still in picked Once in Settings)" testid="friends-host-run-twice"
         value={!!view.settings.runTwice} options={[[false, 'Off'], [true, 'On']]} onPick={(v) => send({ t: 'settings', runTwice: v })} />
+      <Pick label="Rabbit hunt (when a hand ends early, show the cards that would have come)" testid="friends-host-rabbit"
+        value={!!view.settings.rabbitHunt} options={[[false, 'Off'], [true, 'On']]} onPick={(v) => send({ t: 'settings', rabbitHunt: v })} />
       <p className="text-[11px]" style={{ color: '#9ca3af' }}>Changes start with the next turn or hand. Setting the time bank fills everyone’s bank again.</p>
     </section>
   );
 }
 
-export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null }) {
+export default function HostPanel({ view, focusSeat, send, onClose, onMove, chatMuted = [], clock = null, watchers = null, watcherChat = true, focusWatchers = false, onHands = null }) {
   const dialogRef = useDialogFocus();
+  useBackClose(onClose);
   const [open, setOpen] = useState(focusSeat ?? null);
   // Opened from a seat: just that player until "All players and table".
   const [only, setOnly] = useState(focusSeat ?? null);
@@ -228,10 +302,19 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
       <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl border p-4 space-y-4 overflow-y-auto"
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)', maxHeight: '88vh' }}
         onClick={e => e.stopPropagation()}>
+        <YourTurnStrip onBack={onClose} className="-mx-4 -mt-4 rounded-t-2xl" />
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate text-sm font-bold text-white">{single ? `Host controls · ${view.seats[only].name}${only === view.mySeat ? ' (you)' : ''}` : 'Host controls'}</p>
           <button data-testid="friends-host-close" onClick={onClose} className="text-xs px-3 py-1.5 rounded-lg border" style={quiet}>Done</button>
         </div>
+
+        {/* Hands and ledger, any time (on the table it waits for the hand to end). */}
+        {onHands && !single && (
+          <button type="button" data-testid="friends-host-hands" onClick={() => { onClose(); onHands(); }}
+            className="w-full rounded-lg py-2 text-xs font-bold border" style={quiet}>
+            Hands and ledger
+          </button>
+        )}
 
         <section className="space-y-1">
           {!single && <h3 className="text-xs uppercase tracking-[0.14em] font-semibold" style={{ color: 'rgba(240,165,0,0.75)' }}>Players</h3>}
@@ -278,6 +361,8 @@ export default function HostPanel({ view, focusSeat, send, onClose, onMove, chat
           </button>
         ) : (
           <>
+            {watchers && <Watchers list={watchers} watcherChat={watcherChat} send={send} focus={focusWatchers} />}
+            <SitAndGo view={view} liveHand={liveHand} send={send} server={!!clock} />
             <TableSettings view={view} liveHand={liveHand} send={send} />
             <TimingSettings view={view} clock={clock} send={send} />
           </>

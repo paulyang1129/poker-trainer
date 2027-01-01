@@ -104,7 +104,7 @@ test('SH-03 · badges: earned ones lit with New, the rest say how', async ({ pag
   await expect(badges.locator('[data-id="spots-100"]')).toHaveAttribute('data-earned', 'false');
   await expect(badges.locator('[data-id="spots-100"]')).toContainText('Get 100 Trainer spots graded');
   await expect(badges.getByTestId('badge-new')).toHaveCount(2);
-  await expect(badges.getByTestId('badges-count')).toHaveText('2 of 7');
+  await expect(badges.getByTestId('badges-count')).toHaveText('2 of 8');
 });
 
 test('SH-04 · copy a Trainer spot as text from its review', async ({ page, context }) => {

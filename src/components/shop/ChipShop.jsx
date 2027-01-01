@@ -4,6 +4,8 @@
 // come back after a wait, and a box for a chip code). Nothing here costs money. Rules live in engine/chipShop.js, the
 // code check in platform/chipCode.js; this file only draws them.
 import { useEffect, useState } from 'react';
+import useBackClose from '../shared/useBackClose';
+import YourTurnStrip from '../shared/YourTurnStrip';
 import {
   CHIP_PACKAGES, MAX_CODE_GRANT, nextClaimAt, fmtWait, shortAmount,
 } from '../../engine/chipShop';
@@ -21,6 +23,7 @@ function ChipDot({ chip }) {
 
 // onView: the tab open, Free chips or Items (the app keeps it for a reload).
 export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, view: startView = 'chips', items = null, onView }) {
+  useBackClose(onClose);
   const [view, setViewState] = useState(startView);
   const setView = (v) => { setViewState(v); onView?.(v); };
   const [now, setNow] = useState(() => Date.now());
@@ -73,6 +76,7 @@ export default function ChipShop({ bank, claims, onClaim, onCodeGrant, onClose, 
       <div className="shop-sheet w-full max-w-sm rounded-2xl border flex flex-col"
         style={{ background: '#141418', borderColor: 'rgba(255,255,255,0.1)' }}
         onClick={e => e.stopPropagation()}>
+        <YourTurnStrip onBack={onClose} className="rounded-t-2xl shrink-0" />
 
         <div data-testid="chip-shop-header" className="flex items-start justify-between gap-3 shrink-0 px-4 pt-4 pb-3"
           style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
