@@ -32,7 +32,8 @@ export default function LegalPage({ page }) {
         </section>
       ))}
       <p className="text-xs" style={{ color: 'var(--lobby-muted)' }}>
-        See also the <a {...pageLinkProps(privacy ? 'terms' : 'privacy')} className="underline">{privacy ? 'terms of use' : 'privacy policy'}</a>.
+        See also the <a {...pageLinkProps(privacy ? 'terms' : 'privacy')} className="underline">{privacy ? 'terms of use' : 'privacy policy'}</a>
+        {' '}and <a {...pageLinkProps('delete-account')} data-testid="link-delete-account" className="underline">delete your account</a>.
       </p>
     </article>
   );

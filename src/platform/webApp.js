@@ -5,10 +5,11 @@
 //     identifies anyone; listed in the privacy policy). It does nothing until
 //     Web Analytics is switched on for the project in Vercel.
 import { isAutomatedBrowser } from '../ui/automation.js';
+import { isNativeApp } from './native.js';
 
 const onWebsite = () => typeof window !== 'undefined'
   && window.location.protocol === 'https:'
-  && !window.Capacitor?.isNativePlatform?.()
+  && !isNativeApp()
   && !isAutomatedBrowser();
 
 export function startWebApp() {

@@ -161,7 +161,7 @@ export default function RaiseMenu({ pot, playerSB, oppSB, playerChips, maxOppTot
           value={custom}
           aria-label={`${verb} size`}
           onChange={(e) => applyTotal(Number(e.target.value))}
-          className="w-full accent-amber-500 cursor-pointer"
+          className="bet-slider w-full accent-amber-500 cursor-pointer"
         />
         <div className="flex items-center justify-between text-[10px] text-gray-500 -mt-1">
           <span data-testid="raise-min">{fmt(minTotal)}</span>

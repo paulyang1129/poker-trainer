@@ -1,15 +1,15 @@
-// The app's few pages besides the lobby: /privacy, /terms, and a "not found"
+// The app's few pages besides the lobby: /privacy, /terms, /delete-account, and a "not found"
 // page for any other path (vercel.json sends every path to index.html). The
 // lobby is "/" (and index.html). navigate() changes the address without a
 // reload; App listens for ROUTE_EVENT and the browser's back button.
 export const ROUTE_EVENT = 'poker-route';
-export const PAGES = ['privacy', 'terms'];
+export const PAGES = ['privacy', 'terms', 'delete-account'];
 
 const base = () => {
   try { return (import.meta.env?.BASE_URL || '/').replace(/\/$/, ''); } catch { return ''; }
 };
 
-// 'lobby' | 'privacy' | 'terms' | 'notfound'
+// 'lobby' | 'privacy' | 'terms' | 'delete-account' | 'notfound'
 export function pageOf(pathname) {
   let p = String(pathname || '/');
   const b = base();

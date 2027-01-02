@@ -6,6 +6,7 @@
 // buzzes a phone briefly where the browser allows it.
 import { getSettings } from './settings.js';
 import { renderSound, SOUND_NAMES } from './soundSynth.js';
+import { isNativeApp } from '../platform/native.js';
 
 let ctx = null;
 function audio() {
@@ -66,9 +67,17 @@ export function playSound(name) {
   } catch { return false; }
 }
 
-// A short buzz (your turn) on phones that allow it, if haptics are on.
+// A short buzz (your turn) on phones that allow it, if haptics are on. In the
+// iPhone and Android app it's a light tap from the phone's own haptics
+// (@capacitor/haptics; iPhones ignore navigator.vibrate).
+let nativeHaptics = null;
 export function haptic(ms = 18) {
   if (!getSettings().haptics) return false;
+  if (isNativeApp()) {
+    nativeHaptics ||= import('@capacitor/haptics').catch(() => null);
+    nativeHaptics.then(m => m?.Haptics.impact({ style: m.ImpactStyle.Light })).catch(() => {});
+    return true;
+  }
   try { return !!navigator.vibrate?.(ms); } catch { return false; }
 }
 

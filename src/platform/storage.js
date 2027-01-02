@@ -1,6 +1,8 @@
 // All saved data lives here: session stats, the chip bank, hand history and
-// small preferences. Everything goes through localStorage today. A native build
-// can swap this one file for Capacitor Preferences without touching the screens.
+// small preferences. Everything goes through localStorage. In the iPhone and
+// Android app every key is also kept in Capacitor Preferences, loaded back
+// before the app draws (platform/nativeStorage.js), so the screens keep these
+// synchronous calls and iOS clearing the web view's storage loses nothing.
 import { addHand, emptyPlayerStats, normalizePlayerStats } from '../engine/playerStats.js';
 import { SYNCED_KEYS, STARTING_BANK } from '../engine/cloudSave.js';
 import { parseBank, noteAfterBankChange } from './botTableNote.js';

@@ -34,6 +34,7 @@
  * local — BroadcastChannel between tabs of one browser. Used by the Playwright
  *         tests and for trying a table alone: add ?net=local to the address.
  */
+import { APP_RESUME_EVENT } from './native.js';
 
 export class NetError extends Error {
   constructor(message, kind) { super(message); this.kind = kind; }
@@ -277,6 +278,7 @@ async function joinChannel(code, presenceKey) {
     win.addEventListener('pageshow', wake);
     win.addEventListener('focus', wake);
     win.addEventListener('online', wake);
+    win.addEventListener(APP_RESUME_EVENT, wake); // the phone app back at the front
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
   }
   const watch = setInterval(wake, T.WATCH_MS);
@@ -292,6 +294,7 @@ async function joinChannel(code, presenceKey) {
         win.removeEventListener('pageshow', wake);
         win.removeEventListener('focus', wake);
         win.removeEventListener('online', wake);
+        win.removeEventListener(APP_RESUME_EVENT, wake);
         if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
       }
       try { ch.untrack(); } catch { /* gone */ }

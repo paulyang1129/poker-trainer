@@ -15,33 +15,36 @@ which is why the engine is kept free of browser code either way.
 - Game rules, bots and grading live in `src/engine/` with no `window`, `document`,
   `localStorage` or React. `tests/unit/engine-portable.test.mjs` fails the build if
   that slips.
-- All saving goes through `src/platform/storage.js`, so moving to native storage is a
-  one-file change.
 - Test hooks (`window.__POKER_TEST_OVERRIDES__`) only work in dev builds, so they can't
   change a shipped app.
+- **The app build (Jan 2 2027, APP_BUILD.md):** everything app-only asks
+  `isNativeApp()` (`src/platform/native.js`) first, so the website is unchanged.
+  - **Native storage:** `platform/nativeStorage.js` mirrors every localStorage write
+    into Capacitor Preferences and loads it back before the app draws
+    (`platform/nativeStart.js`, called first in `main.jsx`).
+  - **Sign-in:** the app's Supabase client uses PKCE and comes back to
+    `com.paulyang.pokertrainer://auth` (`AUTH_REDIRECT`); `appUrlOpen` →
+    `cloudSync.finishAppSignIn`. Sign in with Apple on iOS (`profile/AppleSignIn.jsx`).
+  - **Links into the app:** `platform/appLinks.js` (`parseAppUrl`,
+    `publicInviteLink`); `public/.well-known/assetlinks.json` and
+    `apple-app-site-association` (placeholders), Android intent filters, iOS URL scheme.
+  - **Resume:** `APP_RESUME_EVENT` → Friends `hello`, realtime reconnect, cloud save
+    check; "Reconnecting…" after 3 s without an answer (`tableSession` `meta.slow`).
+  - **Native touches:** status bar, icon and splash (`scripts/make-app-icons.py`),
+    haptics (`ui/sound.js` `haptic`), screen awake during a hand (`ui/wakeLock.js`,
+    `shared/useKeepAwake.js`), header top safe area (`.app-header`), app-only CSS under
+    `html[data-native-app]` (bet slider, no tap flash).
+  - **Push:** `platform/push.js`, off until `VITE_PUSH=1`; token table migration
+    `20270102180000_push_tokens.sql` (not applied).
+  - Tests: `tests/unit/native-app.test.mjs`.
 
-## Left to do, in order
+## Left to do
 
-Done since the first plan: the font is bundled with the app (`src/fonts.css`), the
-viewport uses `viewport-fit=cover` with safe-area padding on the bottom tabs and action
-bar, and tap targets were enlarged in the UI pass.
-
-1. **Native storage:** iOS can clear a web view's localStorage when the phone runs low on
-   space. Back `storage.js` with `@capacitor/preferences`, loading everything into memory at
-   startup so the screens keep their current synchronous calls.
-2. **Top safe area:** check the header under the notch on a real iPhone; only the bottom
-   insets are padded today.
-3. **Hand flow out of the screens:** `BotPractice.jsx` and `DealMeIn.jsx` still run the hand
-   (deal, streets, showdown, payout, animations) inside the components. Their helpers now
-   live in `engine/botTable.js`, `ui/botSeats.js` and friends. Moving the hand flow itself
-   into hooks only pays off for a React Native rewrite, which Capacitor doesn't need.
-4. **Friends tables in the app:** Supabase works the same inside Capacitor; test invite
-   links, which open the web site today, and decide whether they should open the app.
-5. **App polish:** icon and splash art, portrait lock, status bar color, keep the screen
-   awake during a hand, optional haptics on actions.
-6. **Stores:** Apple Developer and Google Play accounts, test on real phones through
-   TestFlight and Play internal testing. The store age-rating forms ask about simulated
-   gambling, and a poker trainer counts.
+What needs Paul (accounts, signing, Supabase, store forms) is in `OWNER_STEPS.md`;
+store drafts in `STORE_LISTING.md`. Still open in code: the push sender in
+friends-table (needs Paul's keys), moving the Apple button into the sign-in sheet
+after PR #84, and everything on a real phone (Not tested: no Xcode or Android SDK
+where the app was built).
 
 ## Day-to-day
 
@@ -49,4 +52,8 @@ bar, and tap targets were enlarged in the UI pass.
 npm run cap:sync      # build the web app and copy it into both native projects
 npm run cap:ios       # ...and open Xcode
 npm run cap:android   # ...and open Android Studio
+python3 scripts/make-app-icons.py   # redraw the placeholder icon and splashes
 ```
+
+The app needs the site's public settings at build time (`.env.local` with
+`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_GOOGLE_SIGNIN`; OWNER_STEPS.md 5).
