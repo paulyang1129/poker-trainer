@@ -36,13 +36,13 @@ async function openProfile(page) {
 
 // create: a new email makes its account on the Create account tab; an email
 // that has one signs in on the Sign in tab.
-async function signIn(page, code = '123456', { create = true } = {}) {
+async function signIn(page, code = '123456', { create = true, email = 'paul@example.com' } = {}) {
   await openProfile(page);
   await page.getByTestId(create ? 'cloud-open-create' : 'cloud-open-sign-in').click();
   await expect(page.getByTestId('sign-in-sheet')).toBeVisible();
-  await page.getByTestId('cloud-email').fill('paul@example.com');
+  await page.getByTestId('cloud-email').fill(email);
   await page.getByTestId('cloud-send-link').click();
-  await expect(page.getByTestId('cloud-link-sent')).toContainText('paul@example.com');
+  await expect(page.getByTestId('cloud-link-sent')).toContainText(email);
   await page.getByTestId('cloud-code').fill(code);
   await page.getByTestId('cloud-verify').click();
 }
@@ -198,6 +198,6 @@ test('CL-05 · an email with no account is offered Create account, which sets up
   await page.getByTestId('cloud-sign-out').click();
   await expect(page.getByTestId('cloud-open-sign-in')).toBeVisible();
   await page.keyboard.press('Escape'); // close the profile, so signIn opens it again
-  await signIn(page, '123456', { create: false });
+  await signIn(page, '123456', { create: false, email: 'newbie@example.com' });
   await expect(page.getByTestId('cloud-signed-in')).toContainText('Welcome back');
 });
