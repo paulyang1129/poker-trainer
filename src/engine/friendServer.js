@@ -25,11 +25,16 @@
  *   op 'away'   m.seats: seats the sender's browser hasn't seen online for a while (a closed tab); only from
  *               someone seated, and only people the server hasn't heard from lately are sat out (a host who's
  *               gone hands the table to the next person who is there)
+ *   op 'report' m.seat: report the person in that seat (App Store 1.2 / Google Play user content). The reply
+ *               is the table with reported: { name }; the result's `reports` holds the row for the server to
+ *               store (friend_reports: table code, the seat's name, the last REPORT_CHAT_LINES chat lines,
+ *               the reporter's watcherKey hash, the time). At most REPORTS_PER_PLAYER per person per table.
  *   op 'peek'   is this table open? ({ t: 'peek', open } or { t: 'closed', msg }); saves nothing (an invite link asks first)
  *   op 'close'  the host ends the table for everyone (the record left is just { closed: true }, so a late
  *               visitor hears "The host closed the table."); runs before any clock, so it always works
  * ctx: { now, rng, timing? } (timing: { turnMs, botDelay(), runoutMs, nextHandMs, awayMs } for tests)
- * reply: what goes back to the caller ({ t: 'state', view, meta, rev } | { t: 'error', msg } | { t: 'closed', msg })
+ * reply: what goes back to the caller ({ t: 'state', view, meta, rev } | { t: 'error', msg } | { t: 'closed', msg }
+ *   | { t: 'upgrade', msg }: the request's protocol (req.protocol, none = 1) is below MIN_PROTOCOL, engine/protocol.js)
  * pushes: [{ to: playerId, msg }] for everyone else who should hear about it
  *   (a state message each when the table changed, chat lines, a removed player's 'closed').
  *
@@ -59,6 +64,7 @@ import { startSng, stopSng, clearSng, sngBeforeDeal, sngAfterHand, SngError } fr
 import { createBrain, createReads } from './botBrain/index.js';
 import { friendBotAction, friendHandFinished, nextBotIdentity } from './botBrain/friendBots.js';
 import { chatEntry, chatAllowed, addChatLine, ChatError, SLOW_DOWN_MSG, emoteById, EMOTE_BURST, EMOTE_WINDOW_MS, WATCHER_CHAT_OFF_MSG } from './tableChat.js';
+import { tooOld, MIN_PROTOCOL, UPDATE_MSG } from './protocol.js';
 
 export const SERVER_RECORD_VERSION = 1;
 // Same clocks the host's browser used to run.
@@ -86,6 +92,12 @@ export const MAX_WATCHERS = 20;
 
 export const NO_TABLE_MSG = 'No open table has that code. Check the code with the host.';
 export const CLOSED_MSG = 'The host closed the table.';
+
+// Reports (op 'report'): what a report carries, and how many one person may send at a table.
+export const REPORT_CHAT_LINES = 20;
+export const REPORTS_PER_PLAYER = 3;
+export const REPORT_LIMIT_MSG = 'You have sent the most reports allowed at this table. The host can mute or remove players.';
+export const REPORT_SENT_MSG = 'Thanks. Your report was sent with the recent chat.';
 
 // Same alphabet as platform/friendNet.js (no look-alikes: no 0/O, 1/I/L).
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -171,6 +183,10 @@ export function handleRequest(record, req, ctx = {}) {
   const now = ctx.now ?? Date.now();
   const rng = ctx.rng || Math.random;
   const timing = timingFor(record, req, ctx, rng);
+  // A copy of the app older than the server still serves (engine/protocol.js;
+  // a request with no version is protocol 1) is asked to update, and nothing
+  // it sent is done. ctx.minProtocol: tests only.
+  if (tooOld(req, ctx.minProtocol ?? MIN_PROTOCOL)) return { record, reply: { t: 'upgrade', msg: UPDATE_MSG }, pushes: [], changed: false };
   const playerId = cleanPlayerId(req.playerId);
   if (!playerId) return { record, reply: { t: 'error', msg: 'Something went wrong.' }, pushes: [], changed: false };
 
@@ -236,6 +252,8 @@ export function handleRequest(record, req, ctx = {}) {
         t.hear(playerId, null, true);
         t.markAway(Array.isArray(req.m?.seats) ? req.m.seats : []);
       }
+    } else if (req.op === 'report') {
+      t.report(playerId, Number(req.m?.seat));
     } else if (req.op === 'tick') {
       // Also each open browser's "still here" (TableSession's heartbeat).
       t.hear(playerId, null);
@@ -252,7 +270,9 @@ export function handleRequest(record, req, ctx = {}) {
     }
     throw e;
   }
-  return done();
+  const res = done();
+  if (t.reports?.length) return { ...res, reports: t.reports, reply: { ...res.reply, reported: t.reported } };
+  return res;
 }
 
 const HOST_ONLY = new Set(['addBot', 'removeBot', 'adjustChips', 'setChips', 'move', 'hostSitOut', 'kick', 'mute', 'muteWatcher', 'removeWatcher', 'settings', 'deal', 'pause', 'handoff', 'startSng', 'stopSng', 'clearSng']);
@@ -478,7 +498,9 @@ class Table {
     const gate = chatAllowed(this.rec.chatTimes[playerId], this.now);
     this.rec.chatTimes[playerId] = gate.times;
     if (!gate.ok) throw new ChatError(SLOW_DOWN_MSG);
-    this.postChat(line);
+    // key: who said it, as a per-table hash (never the id), so a screen can hide
+    // one person's lines ("Hide this player's messages") wherever they sit.
+    this.postChat({ ...line, key: watcherKey(this.rec.code, playerId) });
   }
 
   postChat(line) {
@@ -535,6 +557,32 @@ class Table {
     this.out.push({ to: id, msg: { t: 'closed', msg: REMOVED_MSG } });
     delete this.rec.people[id];
     this.postChat({ note: true, text: `The host removed ${p.name} (watching).` });
+  }
+
+  // A report on the person in a seat: what they and the table said lately,
+  // stored by the server (index.ts → friend_reports) for someone to read later.
+  // Nobody at the table is told. People are named by hash (watcherKey), never by id.
+  report(playerId, seat) {
+    const r = this.rec;
+    if (!own(r.people, playerId) && seatOf(r.state, playerId) < 0) throw new TableError('Join the table to report someone.');
+    const s = Number.isInteger(seat) ? r.state.seats[seat] : null;
+    if (!s || s.bot) throw new TableError('Nobody to report in that seat.');
+    if (s.playerId === playerId) throw new TableError("You can't report yourself.");
+    const from = watcherKey(r.code, playerId);
+    const counts = (r.reportCounts ||= {});
+    const sent = Number.isInteger(own(counts, from)) ? counts[from] : 0;
+    if (sent >= REPORTS_PER_PLAYER) throw new TableError(REPORT_LIMIT_MSG);
+    counts[from] = sent + 1;
+    this.saveOnly = true;
+    const chat = (r.chat || []).slice(-REPORT_CHAT_LINES).map(l => ({
+      seat: l.seat ?? null, name: l.note ? '' : String(l.name || ''), text: String(l.text || ''), at: l.at || 0,
+      ...(l.note ? { note: true } : {}), ...(l.watching ? { watching: true } : {}), ...(l.key ? { key: l.key } : {}),
+    }));
+    this.reports = [...(this.reports || []), {
+      table_code: r.code, reported_name: String(s.name || 'Player').slice(0, 16), reported_key: watcherKey(r.code, s.playerId),
+      reporter_key: from, chat, created_at: new Date(this.now).toISOString(),
+    }];
+    this.reported = { name: s.name, msg: REPORT_SENT_MSG, left: REPORTS_PER_PLAYER - counts[from] };
   }
 
   kick(seat) {
@@ -763,6 +811,8 @@ class Table {
       // The newest chat line's number: a browser that has fewer missed one and asks again.
       chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
+      // Each person's per-table hash by seat (as on their chat lines), for Hide and Report on their card.
+      seatKeys: r.state.seats.map(s => (s && !s.bot ? watcherKey(r.code, s.playerId) : null)),
       chatMuted: r.state.seats.map(s => !!s && r.muted.includes(s.playerId)),
       // Watcher chat on or off (the host's table setting), and whether this
       // person may not send to the chat (muted, or watching with it off).

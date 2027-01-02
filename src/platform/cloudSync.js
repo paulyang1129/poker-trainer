@@ -29,6 +29,8 @@ import {
 import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta, loadCloudUnknown, saveCloudUnknown, clearBotsResume, BOT_CHIPS_KEY } from './storage.js';
 import { testOverrides } from '../engine/testOverrides.js';
 import { bumpBankEpoch } from './botsSeat.js';
+import { stampSave, saveNeedsUpdate, UPDATE_MSG } from '../engine/protocol.js';
+import { APP_VERSION } from './appVersion.js';
 
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -75,7 +77,8 @@ async function getClient() {
 // ── State the profile menu and the pop-ups read ──────────────────────────────
 // status: 'off' (not set up) | 'starting' | 'signed-out' | 'linking' | 'synced'
 //   | 'saving' | 'offline' | 'choose' (both have progress) | 'newer' (another
-//   device saved newer progress)
+//   device saved newer progress) | 'upgrade' (a newer copy of the app wrote the
+//   save and says this copy is too old: nothing is loaded or sent until sign-out)
 // signInError: why a sign-in that came back to the page (Google, or an emailed
 //   link) didn't finish, in plain words; '' when none did.
 // providers: how this account can sign in ('email', 'google'), from Supabase.
@@ -84,6 +87,9 @@ async function getClient() {
 let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null, signInError: '', providers: [], justSignedIn: false };
 const listeners = new Set();
 function setState(patch) {
+  // A save from a newer copy of the app said this one may not sync it
+  // (engine/protocol.js): syncing stays stopped, whatever comes next, until sign-out.
+  if (state.status === 'upgrade' && patch.status && !['signed-out', 'off', 'starting'].includes(patch.status)) patch = { ...patch, status: 'upgrade', error: UPDATE_MSG };
   state = { ...state, ...patch };
   listeners.forEach(cb => { try { cb(state); } catch {} });
 }
@@ -110,6 +116,12 @@ const realUser = (u) => (u && !u.is_anonymous ? u : null);
 async function fetchRow(c, cols = 'data, rev, updated_at') {
   const { data, error } = await c.from(TABLE).select(cols).eq('user_id', user.id).maybeSingle();
   if (error) throw error;
+  // A newer copy of the app wrote this save and says this copy is too old to
+  // read or write it: nothing is loaded or sent, and the player is asked to update.
+  if (data && saveNeedsUpdate(data.data)) {
+    setState({ status: 'upgrade', error: UPDATE_MSG, choice: null });
+    throw new Error(UPDATE_MSG);
+  }
   // Whatever a newer version of the app saved that this one doesn't know is
   // carried along in this device's next save (writeSave), never dropped.
   if (data && data.data !== undefined) saveCloudUnknown(user.id, unknownItems(data.data));
@@ -137,7 +149,8 @@ function applyCloud(row) {
 async function writeSave(c, base) {
   const unknown = loadCloudUnknown(user.id);
   const room = MAX_SAVE_BYTES - snapshotBytes({ items: unknown });
-  const snap = withUnknownItems(fitSnapshot(localSnapshot(), room), unknown);
+  // The save says which app and protocol wrote it (engine/protocol.js).
+  const snap = stampSave(withUnknownItems(fitSnapshot(localSnapshot(), room), unknown), APP_VERSION);
   const now = new Date().toISOString();
   if (base === 0) {
     const { error } = await c.from(TABLE).insert({ user_id: user.id, data: snap, rev: 1, updated_at: now });
@@ -167,7 +180,7 @@ async function noteConflict(c) {
 export function push({ now = false } = {}) {
   const meta = loadCloudMeta();
   if (!user || !meta || meta.userId !== user.id) return Promise.resolve();
-  if (state.status === 'choose' || state.status === 'newer') return Promise.resolve();
+  if (state.status === 'choose' || state.status === 'newer' || state.status === 'upgrade') return Promise.resolve();
   clearTimeout(pushTimer);
   if (!now) {
     pushTimer = setTimeout(() => { push({ now: true }); }, PUSH_DELAY_MS);

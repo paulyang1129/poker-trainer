@@ -2641,10 +2641,89 @@ var EMOTE_BY_ID = new Map(EMOTES.map((e) => [e.id, e]));
 var emoteById = (id) => EMOTE_BY_ID.get(String(id)) || null;
 var EMOTE_BURST = 4;
 var EMOTE_WINDOW_MS = 1e4;
-function cleanChatText(raw) {
+function cleanChatText(raw, opts = {}) {
   if (typeof raw !== "string") return "";
   const flat = raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
-  return [...flat].slice(0, CHAT_MAX_LEN).join("").trim();
+  const cut = [...flat].slice(0, CHAT_MAX_LEN).join("").trim();
+  return opts.filter ? filterChatWords(cut) : cut;
+}
+var BLOCKED_WORDS = [
+  // slurs
+  "nigger",
+  "nigga",
+  "faggot",
+  "fag",
+  "dyke",
+  "tranny",
+  "retard",
+  "spic",
+  "chink",
+  "gook",
+  "kike",
+  "wetback",
+  "coon",
+  "paki",
+  "raghead",
+  "towelhead",
+  "beaner",
+  "kyke",
+  // sexual terms and the worst insults
+  "fuck",
+  "fuk",
+  "fucker",
+  "fucking",
+  "motherfucker",
+  "cunt",
+  "cock",
+  "dick",
+  "dickhead",
+  "pussy",
+  "penis",
+  "vagina",
+  "cum",
+  "jizz",
+  "porn",
+  "blowjob",
+  "handjob",
+  "dildo",
+  "slut",
+  "whore",
+  "hoe",
+  "rape",
+  "rapist",
+  "tits",
+  "boobs",
+  "anal",
+  "anus",
+  "wank",
+  "wanker",
+  "twat",
+  "nude",
+  "nudes",
+  "horny",
+  "sex",
+  "sexy",
+  "milf",
+  "orgasm",
+  "masturbate",
+  "bitch"
+];
+var SWAPS = { "0": "o", "1": "i", "!": "i", "|": "i", "3": "e", "4": "a", "@": "a", "5": "s", "$": "s", "7": "t", "8": "b", "9": "g" };
+var ENDINGS = "(?:s|es|ed|er|ers|ing|y)?";
+var BLOCKED_RE = new RegExp(`^(?:${BLOCKED_WORDS.map((w) => w.replace(/(.)\1*/g, (run) => `${run[0]}{${run.length},}`)).join("|")})${ENDINGS}$`);
+function blockedWord(token) {
+  const base = token.toLowerCase().split("").map((c) => SWAPS[c] ?? c).join("").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+  return base.length >= 3 && BLOCKED_RE.test(base);
+}
+function filterChatWords(text) {
+  if (typeof text !== "string" || !text) return "";
+  return text.replace(/[\p{L}\p{N}@$!|]+(?:[._\-][\p{L}\p{N}@$!|]+)*/gu, (tok) => {
+    if (!/\p{L}/u.test(tok)) return tok;
+    const m = /^([!|]*)(.*?)([!|]*)$/u.exec(tok);
+    const [, lead, core, tail] = m;
+    if (core && blockedWord(core)) return lead + "*".repeat([...core].length) + tail;
+    return blockedWord(tok) ? "*".repeat([...tok].length) : tok;
+  });
 }
 function chatAllowed(times = [], now) {
   const recent = times.filter((t) => now - t < CHAT_WINDOW_MS);
@@ -2664,13 +2743,24 @@ function chatEntry(m, from) {
     if (!q) throw new ChatError("That message isn\u2019t one of the quick ones.");
     return { ...who, text: q.text, quick: q.id };
   }
-  const text = cleanChatText(m?.text);
+  const text = cleanChatText(m?.text, { filter: true });
   if (!text) throw new ChatError("Type a message first.");
   return { ...who, text };
 }
 function addChatLine(log, line) {
   const next = [...log || [], line];
   return next.length > CHAT_LOG_MAX ? next.slice(next.length - CHAT_LOG_MAX) : next;
+}
+
+// src/engine/protocol.js
+var MIN_PROTOCOL = 1;
+var UPDATE_MSG = "Please update Poker Trainer to keep playing.";
+function protocolOf(obj) {
+  const v = obj && typeof obj === "object" ? obj.protocol : void 0;
+  return Number.isInteger(v) && v >= 1 && v < 1e6 ? v : 1;
+}
+function tooOld(req, min = MIN_PROTOCOL) {
+  return protocolOf(req) < min;
 }
 
 // src/engine/friendServer.js
@@ -2688,6 +2778,10 @@ var LISTENER_MS = 6 * 60 * 60 * 1e3;
 var MAX_WATCHERS = 20;
 var NO_TABLE_MSG = "No open table has that code. Check the code with the host.";
 var CLOSED_MSG = "The host closed the table.";
+var REPORT_CHAT_LINES = 20;
+var REPORTS_PER_PLAYER = 3;
+var REPORT_LIMIT_MSG = "You have sent the most reports allowed at this table. The host can mute or remove players.";
+var REPORT_SENT_MSG = "Thanks. Your report was sent with the recent chat.";
 var CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function newTableCode(rng = Math.random) {
   return Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(rng() * CODE_CHARS.length)]).join("");
@@ -2772,6 +2866,7 @@ function handleRequest(record, req, ctx = {}) {
   const now = ctx.now ?? Date.now();
   const rng = ctx.rng || Math.random;
   const timing = timingFor(record, req, ctx, rng);
+  if (tooOld(req, ctx.minProtocol ?? MIN_PROTOCOL)) return { record, reply: { t: "upgrade", msg: UPDATE_MSG }, pushes: [], changed: false };
   const playerId = cleanPlayerId(req.playerId);
   if (!playerId) return { record, reply: { t: "error", msg: "Something went wrong." }, pushes: [], changed: false };
   if (req.op === "open") {
@@ -2798,8 +2893,8 @@ function handleRequest(record, req, ctx = {}) {
   const startJson = t.fingerprint();
   const startPeople = t.peopleFingerprint();
   const done = (reply) => {
-    const res = t.finish(playerId, t.fingerprint() !== startJson, t.peopleFingerprint() !== startPeople || t.saveOnly);
-    return reply ? { ...res, reply } : res;
+    const res2 = t.finish(playerId, t.fingerprint() !== startJson, t.peopleFingerprint() !== startPeople || t.saveOnly);
+    return reply ? { ...res2, reply } : res2;
   };
   try {
     if (isBanned(t.rec.state, playerId)) return removed;
@@ -2821,6 +2916,8 @@ function handleRequest(record, req, ctx = {}) {
         t.hear(playerId, null, true);
         t.markAway(Array.isArray(req.m?.seats) ? req.m.seats : []);
       }
+    } else if (req.op === "report") {
+      t.report(playerId, Number(req.m?.seat));
     } else if (req.op === "tick") {
       t.hear(playerId, null);
     } else {
@@ -2829,12 +2926,14 @@ function handleRequest(record, req, ctx = {}) {
     t.advance();
   } catch (e) {
     if (e instanceof TableError || e instanceof ChatError) {
-      const res = done();
-      return { ...res, reply: { t: "error", msg: e.message, state: res.reply } };
+      const res2 = done();
+      return { ...res2, reply: { t: "error", msg: e.message, state: res2.reply } };
     }
     throw e;
   }
-  return done();
+  const res = done();
+  if (t.reports?.length) return { ...res, reports: t.reports, reply: { ...res.reply, reported: t.reported } };
+  return res;
 }
 var HOST_ONLY = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips", "move", "hostSitOut", "kick", "mute", "muteWatcher", "removeWatcher", "settings", "deal", "pause", "handoff", "startSng", "stopSng", "clearSng"]);
 var SNG_LOCKED = /* @__PURE__ */ new Set(["addBot", "removeBot", "adjustChips", "setChips"]);
@@ -3047,7 +3146,7 @@ var Table = class {
     const gate = chatAllowed(this.rec.chatTimes[playerId], this.now);
     this.rec.chatTimes[playerId] = gate.times;
     if (!gate.ok) throw new ChatError(SLOW_DOWN_MSG);
-    this.postChat(line);
+    this.postChat({ ...line, key: watcherKey(this.rec.code, playerId) });
   }
   postChat(line) {
     const full = { id: `s-${++this.rec.chatSeq}`, ...line, at: this.now };
@@ -3099,6 +3198,40 @@ var Table = class {
     this.out.push({ to: id, msg: { t: "closed", msg: REMOVED_MSG } });
     delete this.rec.people[id];
     this.postChat({ note: true, text: `The host removed ${p.name} (watching).` });
+  }
+  // A report on the person in a seat: what they and the table said lately,
+  // stored by the server (index.ts → friend_reports) for someone to read later.
+  // Nobody at the table is told. People are named by hash (watcherKey), never by id.
+  report(playerId, seat) {
+    const r = this.rec;
+    if (!own2(r.people, playerId) && seatOf(r.state, playerId) < 0) throw new TableError("Join the table to report someone.");
+    const s = Number.isInteger(seat) ? r.state.seats[seat] : null;
+    if (!s || s.bot) throw new TableError("Nobody to report in that seat.");
+    if (s.playerId === playerId) throw new TableError("You can't report yourself.");
+    const from = watcherKey(r.code, playerId);
+    const counts = r.reportCounts ||= {};
+    const sent = Number.isInteger(own2(counts, from)) ? counts[from] : 0;
+    if (sent >= REPORTS_PER_PLAYER) throw new TableError(REPORT_LIMIT_MSG);
+    counts[from] = sent + 1;
+    this.saveOnly = true;
+    const chat = (r.chat || []).slice(-REPORT_CHAT_LINES).map((l) => ({
+      seat: l.seat ?? null,
+      name: l.note ? "" : String(l.name || ""),
+      text: String(l.text || ""),
+      at: l.at || 0,
+      ...l.note ? { note: true } : {},
+      ...l.watching ? { watching: true } : {},
+      ...l.key ? { key: l.key } : {}
+    }));
+    this.reports = [...this.reports || [], {
+      table_code: r.code,
+      reported_name: String(s.name || "Player").slice(0, 16),
+      reported_key: watcherKey(r.code, s.playerId),
+      reporter_key: from,
+      chat,
+      created_at: new Date(this.now).toISOString()
+    }];
+    this.reported = { name: s.name, msg: REPORT_SENT_MSG, left: REPORTS_PER_PLAYER - counts[from] };
   }
   kick(seat) {
     const s = this.rec.state.seats[seat];
@@ -3334,6 +3467,8 @@ var Table = class {
       // The newest chat line's number: a browser that has fewer missed one and asks again.
       chatSeq: r.chatSeq || 0,
       hostSeat: seatOf(r.state, r.hostId),
+      // Each person's per-table hash by seat (as on their chat lines), for Hide and Report on their card.
+      seatKeys: r.state.seats.map((s) => s && !s.bot ? watcherKey(r.code, s.playerId) : null),
       chatMuted: r.state.seats.map((s) => !!s && r.muted.includes(s.playerId)),
       // Watcher chat on or off (the host's table setting), and whether this
       // person may not send to the chat (muted, or watching with it off).
@@ -3397,6 +3532,10 @@ export {
   MAX_WATCHERS,
   NEXT_HAND_MS,
   NO_TABLE_MSG,
+  REPORTS_PER_PLAYER,
+  REPORT_CHAT_LINES,
+  REPORT_LIMIT_MSG,
+  REPORT_SENT_MSG,
   RUNOUT_STREET_MS,
   SEEN_BUCKET_MS,
   SERVER_RECORD_VERSION,

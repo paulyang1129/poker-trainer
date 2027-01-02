@@ -38,6 +38,8 @@ export default function CloudSave({ onOpenSignIn }) {
     offline: 'Can\u2019t reach the cloud. Your progress waits on this device.',
     choose: 'Pick which progress to keep.',
     newer: 'Another device saved newer progress.',
+    // A newer copy of the app wrote this save (engine/protocol.js UPDATE_MSG).
+    upgrade: cloud.error || 'Please update Poker Trainer to keep playing.',
   }[cloud.status] || '';
   const ways = signInWays(cloud.providers, googleSignInOn());
 
@@ -73,7 +75,7 @@ export default function CloudSave({ onOpenSignIn }) {
           </div>
           {ways && <div data-testid="cloud-ways" style={{ fontSize: 11, color: 'var(--lobby-muted)', lineHeight: 1.4 }}>{ways}</div>}
           <div data-testid="cloud-status" data-status={cloud.status}
-            style={{ fontSize: 12, color: cloud.status === 'offline' ? '#e0a050' : '#9fd49f' }}>
+            style={{ fontSize: 12, color: cloud.status === 'offline' || cloud.status === 'upgrade' ? '#e0a050' : '#9fd49f' }}>
             {statusLine}
           </div>
           {cloud.status === 'offline' && (

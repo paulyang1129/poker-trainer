@@ -500,6 +500,37 @@ export function saveCloudUnknown(userId, items) {
   } catch {}
 }
 
+// ── Friends chat: players whose messages you hid ("Hide this player's messages"
+// on their card). Per table code, this device only, never synced:
+// { [code]: [key, …] } with the per-table keys the server puts on chat lines
+// (engine/friendServer.js watcherKey). The newest HIDDEN_TABLES tables are kept.
+const CHAT_HIDDEN_KEY = 'poker-trainer-chat-hidden';
+const HIDDEN_TABLES = 20;
+const HIDDEN_KEY_RE = /^w[a-z0-9]{1,30}$/;
+
+export function loadHiddenChat(code) {
+  try {
+    const m = JSON.parse(localStorage.getItem(CHAT_HIDDEN_KEY));
+    const list = isObj(m) && Object.prototype.hasOwnProperty.call(m, code) && Array.isArray(m[code]) ? m[code] : [];
+    return list.filter(k => typeof k === 'string' && HIDDEN_KEY_RE.test(k));
+  } catch { return []; }
+}
+
+export function saveHiddenChat(code, keys) {
+  try {
+    if (typeof code !== 'string' || !/^[A-Z0-9]{5}$/.test(code)) return;
+    let m = {};
+    try { const old = JSON.parse(localStorage.getItem(CHAT_HIDDEN_KEY)); if (isObj(old)) m = old; } catch {}
+    delete m[code];
+    const clean = [...new Set(keys || [])].filter(k => typeof k === 'string' && HIDDEN_KEY_RE.test(k)).slice(0, 50);
+    if (clean.length) m[code] = clean;                 // last in: the newest table
+    const codes = Object.keys(m);
+    for (const c of codes.slice(0, Math.max(0, codes.length - HIDDEN_TABLES))) delete m[c];
+    if (Object.keys(m).length) localStorage.setItem(CHAT_HIDDEN_KEY, JSON.stringify(m));
+    else localStorage.removeItem(CHAT_HIDDEN_KEY);
+  } catch {}
+}
+
 // ── Settings (the Settings sheet; engine/settings.js) ────────────────────────
 // One object; ui/settings.js keeps the live copy and tells the screens.
 export { SETTINGS_KEY };

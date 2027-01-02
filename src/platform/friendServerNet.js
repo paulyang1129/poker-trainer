@@ -2,7 +2,8 @@
  * friendServerNet.js — how a browser talks to the server that runs a friends
  * table (engine/friendServer.js).
  *
- *   call(req)              one request to the server; resolves with its reply
+ *   call(req)              one request to the server; resolves with its reply (the app version and
+ *                          protocol are added to every request: platform/appVersion.js)
  *   listen(topic, onMsg)   messages the server pushes to this player (their own channel)
  *   presence(code, onSync) who's online at the table: { set(meta), list(), close() }
  *
@@ -16,6 +17,7 @@
  */
 import { handleRequest, newTableCode, playerTopic, tableTopic } from '../engine/friendServer.js';
 import { NetError } from './friendNet.js';
+import { withVersion } from './appVersion.js';
 
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -65,7 +67,8 @@ export const supabaseServerNet = {
           // Run next to the database (the project lives in us-west-2).
           'x-region': 'us-west-2',
         },
-        body: JSON.stringify(req),
+        // Every request says which app and protocol it is (engine/protocol.js).
+        body: JSON.stringify(withVersion(req)),
         signal: AbortSignal.timeout?.(12_000),
       });
     } catch {
@@ -151,6 +154,15 @@ const testTiming = () => {
   } catch { return null; }
 };
 
+// e2e: the server's MIN_PROTOCOL raised (the friendMinProtocol override), to see
+// an old copy of the app turned away with "please update".
+const testMinProtocol = () => {
+  try {
+    const o = typeof window !== 'undefined' ? window.__POKER_TEST_OVERRIDES__ : null;
+    return o && Number.isInteger(o.friendMinProtocol) ? { minProtocol: o.friendMinProtocol } : {};
+  } catch { return {}; }
+};
+
 // Kept open: a channel closed straight after posting can lose the message.
 const outChannels = new Map();
 function outChannel(topic) {
@@ -171,9 +183,12 @@ export async function localHandle(req, now = Date.now()) {
       record = (await getTable(code)) || null;
     }
     const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
-    const res = handleRequest(record, { ...req, code, testTiming: testTiming() }, { now, rng, allowTestTiming: true });
+    const res = handleRequest(record, { ...req, code, testTiming: testTiming() }, { now, rng, allowTestTiming: true, ...testMinProtocol() });
     // A closed table leaves a note behind (res.record), so a late visitor is told it closed.
     if (res.changed) await putTable(code, JSON.parse(JSON.stringify(res.record)));
+    // Reports (op 'report') go where the e2e tests can read them: this tab's
+    // window.__friendReports (the real server stores them in friend_reports).
+    if (res.reports?.length && typeof window !== 'undefined') (window.__friendReports ||= []).push(...JSON.parse(JSON.stringify(res.reports)));
     for (const p of res.pushes) outChannel(await playerTopic(code, p.to)).postMessage(p.msg);
     return res.reply;
   });
@@ -184,7 +199,7 @@ export const localServerNet = {
   async call(req) {
     const t0 = performance.now();
     await sleep(5);
-    const reply = await localHandle(req);
+    const reply = await localHandle(withVersion(req));
     noteTrip(performance.now() - t0);
     return reply;
   },

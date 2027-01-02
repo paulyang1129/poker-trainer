@@ -17,7 +17,7 @@ test('HP-01 · Help from the header, every section, the rankings', async ({ page
     const sheet = page.getByTestId('help-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute('role', 'dialog');
-    for (const id of ['hand', 'rankings', 'positions', 'words', 'tabs', 'chips', 'keys', 'feedback']) {
+    for (const id of ['hand', 'rankings', 'positions', 'words', 'tabs', 'chips', 'keys', 'contact', 'feedback']) {
       const btn = page.getByTestId(`help-section-${id}`);
       if ((await btn.getAttribute('aria-expanded')) !== 'true') await btn.click();
       await expect(page.locator(`#help-body-${id}`)).toBeVisible();

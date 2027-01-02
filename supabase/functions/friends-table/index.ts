@@ -18,6 +18,9 @@ import { handleRequest, newTableCode, playerTopic } from './core.js';
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const REST = `${URL_}/rest/v1/friend_tables`;
+// Reports on a player (op 'report'): migration …_friend_reports.sql, RLS on with no
+// policies, so only this function (service role) can write or read them.
+const REPORTS = `${URL_}/rest/v1/friend_reports`;
 const HEADERS = { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' };
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -59,6 +62,14 @@ async function insert(code: string, record: unknown) {
   });
   if (r.status === 409) return false;
   if (!r.ok) throw new Error(`insert ${r.status}`);
+  return true;
+}
+
+// Stores reports the table made (handleRequest's `reports`). true = all stored.
+async function storeReports(rows: unknown[]) {
+  if (!rows?.length) return true;
+  const r = await fetch(REPORTS, { method: 'POST', headers: { ...HEADERS, Prefer: 'return=minimal' }, body: JSON.stringify(rows) });
+  if (!r.ok) { console.error('report', r.status, await r.text()); return false; }
   return true;
 }
 
@@ -112,6 +123,10 @@ Deno.serve(async (req) => {
       // (A close's record is just { closed: true }: the table itself is gone.)
       if (await save(code, row.rev, res.record)) {
         later(push(code, res.pushes));
+        // A report is stored before the reply says it was sent.
+        if (res.reports?.length && !(await storeReports(res.reports))) {
+          return json({ t: 'error', msg: 'Could not send the report. Try again later.', state: res.reply, ms: Date.now() - started });
+        }
         return json({ ...res.reply, ms: Date.now() - started });
       }
       // Someone else's move got in first: read the table again and redo this one on top.
