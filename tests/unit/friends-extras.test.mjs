@@ -144,7 +144,9 @@ await test('someone watching can chat; the line says so', async () => {
   assert.notEqual(r.reply.t, 'error');
   const line = r.reply.chat[0];
   assert.deepEqual([line.seat, line.name, line.watching, line.text], [-1, 'W', true, 'nice table']);
-  assert.deepEqual(cleanChatLine(line), { id: line.id, text: 'nice table', at: line.at, seat: -1, name: 'W', watching: true });
+  // key: the sender's per-table hash (for Hide this player's messages, Jan 2 2027).
+  assert.match(line.key, /^w[a-z0-9]+$/);
+  assert.deepEqual(cleanChatLine(line), { id: line.id, text: 'nice table', at: line.at, seat: -1, name: 'W', watching: true, key: line.key });
   assert.equal(r.pushes.filter(p => p.msg.t === 'chat').length, 2);
   // A line that says seat -1 without watching is still refused, and a stranger
   // the table doesn't know can't chat.
