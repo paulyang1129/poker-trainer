@@ -47,12 +47,13 @@ test('AD-03 · Delete account (signed in)', async ({ page }) => {
   await page.addInitScript(() => { window.__POKER_TEST_OVERRIDES__ = { cloudSave: true }; });
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Profile' }).click();
+  await page.getByTestId('cloud-open-sign-in').click();
   await page.getByTestId('cloud-email').fill('paul@example.com');
   await page.getByTestId('cloud-send-link').click();
   await page.getByTestId('cloud-code').fill('123456');
   await page.getByTestId('cloud-verify').click();
   await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('__POKER_FAKE_CLOUD__') || '{}').rows || {}).length), { timeout: 15_000 }).toBe(1);
-  await page.keyboard.press('Escape');
+  await page.getByTestId('sign-in-sheet-close').click();
   await openData(page);
   await expect(page.getByTestId('data-delete')).toHaveText('Delete account');
   await page.getByTestId('data-delete').click();
