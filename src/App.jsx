@@ -602,7 +602,7 @@ export default function App() {
 
       {/* Cloud save near the top: signing in is what keeps everything below. */}
       <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px' }} />
-      <CloudSave onOpenSignIn={() => { setProfileOpen(false); setSheet({ kind: 'sign-in' }); }} />
+      <CloudSave onOpenSignIn={(mode) => { setProfileOpen(false); setSheet({ kind: 'sign-in', mode }); }} />
       <div style={{ borderTop: '1px solid #2a2a32', margin: '0 16px 12px' }} />
       {/* Item shop: frames, titles and table items for chips */}
       <div style={{ padding: '0 16px 12px' }}>
@@ -861,7 +861,7 @@ export default function App() {
       {sheet?.kind === 'settings' && <SettingsSheet onClose={closeSheet} onOpenHelp={() => setSheet({ kind: 'help', section: '' })} />}
       {sheet?.kind === 'help' && <HelpSheet section={sheet.section} onClose={closeSheet} onOpenSettings={() => setSheet({ kind: 'settings' })} />}
       {sheet?.kind === 'data' && <YourData onClose={closeSheet} />}
-      {sheet?.kind === 'sign-in' && <SignInSheet onClose={closeSheet} />}
+      {sheet?.kind === 'sign-in' && <SignInSheet onClose={closeSheet} startMode={sheet.mode || 'sign-in'} playerName={playerName} onPlayerName={handleNameChange} />}
       {sheet?.kind === 'welcome' && <WelcomeSheet onChoose={onWelcome} onClose={() => setSheet(s => (s?.kind === 'welcome' ? null : s))} />}
 
       {leaveAsk && (
