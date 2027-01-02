@@ -5,6 +5,8 @@ Branch `fix/app-readiness`. Bug fixes only; features and larger changes are list
 
 ## Verdict: READY AFTER THESE ITEMS
 
+*Jan 2 update:* blockers 2 and 3 are fixed in the code and blocker 5 is partly done (see the status table below). What's left is in Paul's hands: PR #84, the three Supabase migrations and the friends-table redeploy, and the legal review with a real contact address.
+
 The game itself is ready: rules, side pots, all-ins, turn order, hidden cards and the Friends
 server held up under every check that ran (details below). Nothing in the game logic or the
 database needs rework before the app starts. What's left is a short list of things that are
@@ -13,6 +15,16 @@ phones can't be taken back: an API version check, the chat safety the stores req
 two database migrations already written, and the legal pages.
 
 ## Blockers, in order
+
+**Status after the blocker fix run (Jan 2 2027, branch `fix/readiness-blockers`, details in "Blocker fix run" below):**
+
+| # | Status | What's left |
+|---|--------|-------------|
+| 1 | **Open** | PR #84 (Cloud save task) was still open when this run started; not touched here. |
+| 2 | **Done in the code** | Live once Paul redeploys the `friends-table` Edge Function (the live server is still v9 and ignores the version). Nobody is turned away today (`MIN_PROTOCOL` 1). |
+| 3 | **Done in the code** | Word filter, Hide and Report built. Live once Paul applies `20270102120000_friend_reports.sql` **and** redeploys `friends-table` (apply the migration first). Someone has to read the reports (Supabase dashboard, table `friend_reports`). |
+| 4 | **Open** | Paul approves Supabase's prompt for the two migrations (list below). |
+| 5 | **Partly done** | The draft now has the contact line (placeholder), the delete steps and "adults (18+)". Paul still reviews the whole text, fills in the contact address and turns `LEGAL_DRAFT` off. |
 
 | # | Item | Why before the app | Effort |
 |---|------|--------------------|--------|
@@ -23,6 +35,44 @@ two database migrations already written, and the legal pages.
 | 5 | **Final privacy policy and terms** (Paul reviews the draft, `LEGAL_DRAFT` off), with the age line matching the store rating (see store risks: likely 18+ on iOS, not 13), a contact address, and the account-deletion steps. | Both stores require a public privacy policy URL; Google's sign-in consent screen already links the draft; the store rating and the policy must agree. | S (Paul's review) |
 
 Everything else in "With app" below is part of the app build itself.
+
+## Blocker fix run (Jan 2 2027)
+
+One branch, `fix/readiness-blockers`, on top of main `e659bfa` (PR #84 not merged, so left alone).
+
+### What changed
+- **Version check (blocker 2).** `src/engine/protocol.js`: `PROTOCOL_VERSION = 2`, `MIN_PROTOCOL = 1`, `UPDATE_MSG` "Please update Poker Trainer to keep playing.". Every Friends request carries `{ protocol, app }` (`app` = `__APP_VERSION__`, `platform/appVersion.js`), in both the Supabase and the `?net=local` transport. `friendServer.handleRequest` answers `{ t: 'upgrade', msg }` before anything else to a protocol below `MIN_PROTOCOL`; a request with no version counts as 1. The Friends screen shows the line when hosting, joining, on an invite link and if a table turns the copy away mid-play. Cloud save rows now carry `app`, `protocol` and `minProtocol`; a row whose `minProtocol` is above this copy's protocol is neither loaded nor written, and Profile → Cloud save shows the update line. `core.js` rebuilt and committed.
+- **Chat safety (blocker 3).** (a) Word filter in `engine/tableChat.js` (`filterChatWords`, used by `cleanChatText(text, { filter: true })` in `chatEntry`): whole words, common letter swaps, dots and stretched letters, asterisks of the same length, no package; runs on the server for typed chat only. (b) Hide this player's messages on the player's card (`PlayerCard.jsx`): chat lines and `meta.seatKeys` name each person by a per-table hash (`watcherKey`, never the id); hidden keys are kept per table on this device (`poker-trainer-chat-hidden`); their lines, bubbles, unread count and emotes leave your screen only. (c) Report this player on the same card: server op `report` → a row `{ table_code, reported_name, reported_key, reporter_key, chat (last 20 lines), created_at }` in `friend_reports`, 3 reports per person per table, nobody at the table told. New migration `supabase/migrations/20270102120000_friend_reports.sql` (row level security on, no policies, no grants; the function's service role inserts). (d) Help → Contact and chat safety, and a Contact section on both legal pages.
+- **Legal draft (blocker 5).** `LEGAL_DRAFT` and the reviewed wording unchanged. Added, each with a visible Draft tag: Contact ("Contact: [Paul to fill in]") on both pages, How to delete your account (Profile → Your data → Delete account) on both, Adults only (18+) replacing the "under 13" line in the privacy policy and added to the terms, Reports on players (privacy), Chat and reports (terms).
+- **Tests.** `tests/unit/readiness-blockers.test.mjs` (21 tests: an old version is refused with `upgrade` once `MIN_PROTOCOL` is raised, no version is treated as 1, the current version works, nothing is saved or pushed for a refused request, cloud save stamping and the stopped sync, filter hits and misses, filter only on typed chat, keys never the id, hide per table, report contents, the 3-report limit, no report on yourself/bots/strangers, the migration's lockdown, the legal text). e2e `tests/e2e/friends-safety.spec.js` SF-01..05 (`?net=local`: filter seen by everyone, hide and show, report with cancel and the limit, contact line and legal pages, an old copy asked to update), HP-01 covers the new Help section. `friends-extras.test.mjs` updated: a watcher's chat line now carries its key (the only existing test this change broke).
+
+### For Paul: Supabase (not done here)
+Apply, in Supabase's SQL editor or by approving the MCP prompt:
+1. `supabase/migrations/20261231200000_feedback_limit.sql` (feedback rate limit; written Dec 31)
+2. `supabase/migrations/20261231201000_client_errors.sql` (error reports table; written Dec 31)
+3. `supabase/migrations/20270102120000_friend_reports.sql` (**new**: reports on players)
+
+Then **redeploy the `friends-table` Edge Function** (`supabase functions deploy friends-table --no-verify-jwt`, or the Supabase MCP `deploy_edge_function` with `index.ts` and `core.js`). Until then the live server is v9: it ignores the version, doesn't filter chat, and answers Report with "Something went wrong." After the redeploy but before migration 3, Report answers "Could not send the report. Try again later." The site itself (Vercel) works with the old server either way.
+
+### For Paul: legal text to review
+- The whole privacy policy and terms (they were a draft before this run too), then `LEGAL_DRAFT = false` in `src/components/legal/legalText.js`.
+- `CONTACT_LINE`: replace "[Paul to fill in]" with a real contact address (it shows in Help too).
+- The new draft sections: Adults only, How to delete your account, Reports on players, Chat and reports, Contact.
+- Not built, for the stores: Google's user content policy asks that people accept the terms before posting. Today the chat has no "I agree" step. Options: a one-time line above the chat box with a link to the terms, or accepting the terms at the store level (Google's guidance prefers in-app). Also a web page for account deletion without the app (With app 8).
+
+### Assumptions (logged, per the brief)
+| # | Assumption | Why |
+|---|------------|-----|
+| B1 | This copy is protocol 2, not 1. | "No version counts as 1" and MIN_PROTOCOL starts at 1. With the current copy at 2, raising MIN_PROTOCOL to 2 turns away only copies from before the check; at 1 it would turn away everyone. |
+| B2 | Cloud save has no server to answer `upgrade`, so the save itself carries `minProtocol` (1 today); a copy older than that stops syncing and shows the update line. | The brief asks cloud save to show the line "for that answer"; cloud save talks to the database directly. A future save format raises `CLOUD_MIN_PROTOCOL`. |
+| B3 | "3 reports per player per table" = each person may send at most 3 reports at one table (counted by their hash). | Safest reading against floods; one person can still report several players. |
+| B4 | The word list covers slurs, sexual terms and the worst insults (fuck, cunt, bitch…); everyday swearing (shit, damn) passes; names, notes and quick messages aren't filtered. | The brief: slurs and sexual terms, on chat and nothing else. Whole-word matching with exact letter counts keeps "Niger", "cons", "Scunthorpe" and poker words ("A5s", "4 bet") clear. |
+| B5 | Hide and Report are on the card a non-host sees; the host's tap still opens Host controls (mute, remove). Watchers have no card, so they can't be reported (the host can mute or remove them). | PlayerCard.jsx is the non-host's card; the host already has stronger tools. |
+| B6 | Help's contact line shows the same placeholder as the legal draft until Paul fills it in, beside "use Send feedback". | The brief asks for a contact line in Help; no address is known, and the email on file stays private. |
+| B7 | Hiding follows the person at that table (per-table hash), across seat moves and renames, not to other tables. | "Kept on this device per table". |
+| B8 | A report is stored after the table record saves; if storing fails the player is told it didn't send, and that report still counts toward the 3. | Keeps the limit from being dodged by failures; the table's own state never depends on the reports table. |
+| B9 | `friend_reports` also has a `status` column (new / reviewed / actioned / dismissed, default new). | So reports can be worked through in the dashboard; nothing in the app reads it. |
+| B10 | The friends-table function was not redeployed and no migration was applied. | The brief. |
 
 ## What was checked
 
@@ -124,7 +174,7 @@ Nothing in the game logic or the card/table database needs to change before the 
 | Does the server control dealing, legal moves and results? | At Friends tables, yes: the Supabase function deals, checks every move (out of turn, stale turn key, illegal sizes, host-only buttons all refused), runs clocks and bots, and sends each browser only its own view. Bots and Trainer are single-player and run on the device, which is fine. |
 | Login, invite links and realtime in a native app? | Realtime and the table protocol work the same inside Capacitor (plain HTTPS and websockets, re-asks on focus and reconnect). Login and invite links need the app changes in "With app" 1–3: today they'd point at `https://localhost`. |
 | After backgrounding or losing signal? | The table re-syncs with `hello` when the page comes back or the network returns, and a refresh mid-hand keeps the seat and cards (checked live). While backgrounded the turn clock runs and the player is sat out after 20 s, like a closed tab; push notifications (With app 5) are the fix. |
-| Old app versions after the website updates? | Not yet safe: no version check (blocker 2). Cloud save is now forward compatible (R1). The Friends protocol has only grown by adding fields so far, which old clients ignore. |
+| Old app versions after the website updates? | Safe once friends-table is redeployed: every Friends request and cloud save says its protocol, and raising `MIN_PROTOCOL` (or a save's `minProtocol`) asks old copies to update (blocker 2, Jan 2). Cloud save is forward compatible (R1). |
 
 ### Store rules (official pages, read Jan 2 2027)
 
@@ -138,9 +188,9 @@ Nothing in the game logic or the card/table database needs to change before the 
 | Minimum functionality (website wrappers) | 4.2: the app must go beyond a repackaged website; 4.2.2: not just web clippings. [Guidelines](https://developer.apple.com/app-store/review/guidelines/) | No separate rule beyond general quality. |
 
 ### App store risks, most likely first
-1. **Chat moderation (Apple 1.2):** typed chat today has a length limit and a flood guard, the host can mute or remove, but there is no word filter, no report button and no way to hide one player's messages. A likely rejection. (Blocker 3.)
+1. **Chat moderation (Apple 1.2):** word filter, Report and Hide are built (Jan 2); they go live with the friends-table redeploy and the friend_reports migration. Still needed: a published contact address, someone reading reports, and (Google) terms accepted before posting. (Blocker 3.)
 2. **Sign in with Apple (4.8):** Google sign-in without Sign in with Apple is a common rejection on iOS. (With app 2.)
-3. **Age rating and legal text:** the policy says "not meant for children under 13", but frequent simulated gambling rates 18+ on iOS. The draft terms/privacy must be final and agree with the rating. (Blocker 5.)
+3. **Age rating and legal text:** the draft now says adults (18+), matching frequent simulated gambling on iOS; Paul's review of the whole text is still open. (Blocker 5.)
 4. **Repackaged website (4.2):** low risk if the app is bundled (Capacitor serves `dist` from the device, works offline) and adds native features (push, haptics, native sign-in, share sheet). Higher if it only loads the website's URL.
 5. **Account deletion page for Google:** small; needs the web page (With app 8).
 6. **Play chips and the chip code:** fine as long as chips can never be bought or cashed out (today they can't; the terms say so). Selling chips later would bring in-app purchase rules and possibly gambling rules.
@@ -183,21 +233,27 @@ Capacitor 8 is already set up (`capacitor.config.json`, `android/`, `ios/`, app 
 | Jan 2 06:30 | fcc2b73 live | Trainer, Bots, Friends (host, refresh, all-in), profile at 500×900 and 1440×900 | Pass |
 | Jan 2 06:41–07:10 | 4637f01 | GitHub Actions: unit (readiness-sim 6,000 hands: 1,941 run twice, 1,644 rabbit hunt, 117 Sit & Gos, 1,267 refreshes, 63,462 watcher pushes, no problems), Playwright e2e, layout, soak, chip probe | **Pass**: 290 e2e passed, 0 failed; layout no problems; soak 0 problems; chip probe 0 findings |
 | Jan 2 07:15 | merge of main a6fdd55 (items code, #83, which passed its own CI; no file in common) | build, bundle check, all unit tests, locally | Pass |
+| Jan 2 07:50 | `fix/readiness-blockers` (on e659bfa) | build, syntax check of every .js/.mjs, core.js current, every unit test, locally | Pass (one existing test, friends-extras' watcher line, updated for the new `key`) |
+| Jan 2 07:54–09:01 | df448a3 | GitHub Actions run 53268815667: unit, Playwright e2e, layout, soak, chip probe | **Pass**: all unit tests; 296 e2e passed, 0 failed (SF-01..05 and HP-01 included); layout no problems; soak 0 problems; chip probe 0 findings |
+| Jan 2 09:05 | main still e659bfa, PR #84 still open | squash-merged to main (one production deploy) | see the project copy of this report for the deploy check |
 
-## Next prompt (fixes the blockers in one run)
+## Next prompt (starts the Capacitor app build)
+
+Before running it: merge or close PR #84 (sign-in sheet), apply the three migrations and redeploy `friends-table` (see "For Paul: Supabase"), and fill in the contact line.
 
 ```
-Fix the app-readiness blockers in APP_READINESS.md (poker trainer repo), in one branch, then merge and deploy once only if every check passes. Don't stop to ask questions: make the safest assumption, log it in APP_READINESS.md, and keep going.
+Start the Poker Trainer mobile app build with Capacitor (APP_READINESS.md "Recommended app approach" and "With app"), in one branch, then merge and deploy once only if every check passes. Don't stop to ask questions: make the safest assumption, log it in APP_READINESS.md, and keep going. Don't create store accounts, sign anything, upload builds or change Supabase; list what needs Paul.
 
-First check main: if the Cloud save task's sign-in sheet changes (PR #84: Google always asks which account, a real Create account path) are not merged yet, leave that PR alone and build on top of main as it is.
+First check main: the sign-in sheet (PR #84) should be merged; if not, build on main as it is and don't touch SignInSheet.jsx.
 
-1. API version check (blocker 2). Add an app version (from __APP_VERSION__ plus a small integer PROTOCOL_VERSION in one shared engine file) to every Friends server request and to every cloud save row's data. The server (src/engine/friendServer.js) answers { t: 'upgrade', msg } to a protocol version below MIN_PROTOCOL (start at 1, so nothing is turned away today), and the Friends screen and cloud save show "Please update Poker Trainer to keep playing" for that answer. Requests with no version count as version 1. Rebuild core.js (node scripts/build-friend-server.mjs), commit it, and say in the report that the friends-table Edge Function needs a redeploy; don't redeploy it yourself. Unit tests: an old version is refused with 'upgrade' once MIN_PROTOCOL is raised, no version is treated as 1, and the current version works.
-
-2. Chat safety for the stores (blocker 3). Keep typed chat, and add: (a) a word filter in engine/tableChat.js cleanChatText (a short built-in list of slurs and sexual terms, matched on whole words with common letter swaps, replaced by asterisks; no package), applied on the server for chat and on nothing else; (b) "Hide this player's messages" on a player's card (PlayerCard.jsx), kept on this device per table, which hides their lines and bubbles on your screen only; (c) "Report this player" on the same card: a new server op that stores { table code, reported seat's name, the last 20 chat lines, reporter's watcherKey-style hash, time } in a new table friend_reports (write a migration with row-level security on and no policies, the function's service role inserts; do NOT apply the migration, list it for Paul), limited to 3 reports per player per table; (d) a contact line in Help and the terms. Tests for each, unit and e2e (?net=local).
-
-3. Don't apply any migration. List in the report, for Paul to approve in Supabase: the feedback-limit and client-errors migrations already in the repo, and the new friend_reports one.
-
-4. Legal text (blocker 5): don't change LEGAL_DRAFT or the wording Paul must review. Add to the draft, clearly marked as draft: a contact email placeholder line "Contact: [Paul to fill in]", the account deletion steps (Profile → Your data → Delete account), and change the age line to say the app is for adults (18+), matching the iOS rating for frequent simulated gambling. List the rest for Paul to review.
-
-5. Keep CLAUDE.md up to date for each change. Run the build, syntax check, bundle check and every unit test locally, then the full GitHub Actions suite on a fix/** branch (unit, Playwright e2e, layout, soak, chip probe). Fix only what these changes break. Squash-merge to main once everything passes (one production deploy). Update APP_READINESS.md: mark blockers 2, 3 and 5 done or still open with the reason, and end with the prompt that starts the Capacitor app build.
+1. Bundled app, not the live URL: Capacitor 8 is already set up (capacitor.config.json, android/, ios/, app id com.paulyang.pokertrainer). Keep webDir dist and no server.url. Add an app-wide isNativeApp() in src/platform (Capacitor.isNativePlatform()) and use it where the web-only code already checks (webApp.js skips the service worker and analytics).
+2. Native storage (With app 4): back src/platform/storage.js with @capacitor/preferences, loaded into memory before the app draws so every screen keeps its synchronous calls; writes go to both. Keep the Friends player id there. Unit test with a fake Preferences; on the web nothing changes.
+3. Sign-in in the app (With app 1): a custom URL scheme (com.paulyang.pokertrainer://auth) and the PKCE flow for the emailed link and Google; @capacitor/app's appUrlOpen hands the URL to Supabase (exchangeCodeForSession). Keep the 6-digit code path. List the redirect URL Paul must add to Supabase's redirect list; don't change Supabase.
+4. Sign in with Apple on iOS (With app 2, Apple 4.8): button in the sign-in sheet on iOS only, through Supabase's Apple provider with the OAuth redirect from step 3 (no third-party plugin; a native Apple sheet can come later with Paul's pick of plugin). List the Apple and Supabase setup Paul must do.
+5. Invite links (With app 3): inviteLink() uses the public site address (https://poker-trainer-opal.vercel.app) inside the app, not window.location; add the Android App Links and iOS Universal Links files to public/ (assetlinks.json, apple-app-site-association) with placeholders for the signing fingerprint and Team ID, and an appUrlOpen handler that opens the table.
+6. Resume and background (With app 7): on @capacitor/app resume, the Friends table asks again (hello) and the cloud save checks for newer; add a "Reconnecting…" line if a table takes more than 3 s to answer.
+7. Native touches (With app 6): status bar style, splash and icon from one source image (@capacitor/assets, placeholders if no art), haptics through the existing settings.haptics (@capacitor/haptics), keep the screen awake while a hand is on (the Screen Wake Lock API; no community plugin), top safe area under the notch, portrait and landscape both allowed (the tables already fit both).
+8. Account deletion page for Google (With app 8): /delete-account on the site with the in-app steps and a way to ask without the app (the feedback form with kind "delete").
+9. Push notifications (With app 5): design only, written in APP_READINESS.md (device token table, who sends "your turn" and due-spot reminders, what Paul must set up with Apple and Firebase). Don't build it.
+10. Keep CLAUDE.md and docs/mobile.md up to date. Run the build, syntax check, bundle check and every unit test locally, then `npx cap sync` and the full GitHub Actions suite on a fix/** branch (unit, Playwright e2e, layout, soak, chip probe). Native projects can't be built here: say so and list the Xcode and Android Studio steps for Paul (run on a real phone, TestFlight, Play internal testing, store listings and the privacy labels from "With app" 9). Squash-merge to main once everything passes (one production deploy). Update APP_READINESS.md: what's done, what needs Paul, and the next prompt.
 ```
