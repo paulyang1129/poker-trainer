@@ -69,6 +69,28 @@ export function normalizeSnapshot(raw) {
   return makeSnapshot(raw.items);
 }
 
+// Keys in a cloud save that this version of the app doesn't know: a newer
+// version saved them (the phone app a version behind the site, or a tab left
+// open over an update). This version never reads them, but it carries them
+// along in every save it sends, so it can't delete the newer version's data.
+const UNKNOWN_KEY_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
+export function unknownItems(raw) {
+  const items = raw && typeof raw === 'object' && raw.items && typeof raw.items === 'object' ? raw.items : {};
+  const out = {};
+  for (const [k, v] of Object.entries(items)) {
+    if (typeof v === 'string' && UNKNOWN_KEY_RE.test(k) && !SYNCED_KEYS.includes(k)) out[k] = v;
+  }
+  return out;
+}
+
+// The save to send: this version's snapshot with the unknown keys put back
+// (this version's own keys always win).
+export function withUnknownItems(snapshot, unknown) {
+  const extra = unknownItems({ items: unknown });
+  if (!Object.keys(extra).length) return snapshot;
+  return { ...snapshot, items: { ...extra, ...snapshot.items } };
+}
+
 // The few numbers the "which save do you keep?" question shows.
 export function summarize(snapshot) {
   const items = normalizeSnapshot(snapshot).items;

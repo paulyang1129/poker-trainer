@@ -24,6 +24,7 @@ globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visib
 const {
   SYNCED_KEYS, makeSnapshot, isEmptySnapshot, decideOnLink, summarize, fitSnapshot, snapshotBytes, normalizeSnapshot,
 } = await import('../../src/engine/cloudSave.js');
+const cloudSaveRules = await import('../../src/engine/cloudSave.js');
 const storage = await import('../../src/platform/storage.js');
 const cloud = await import('../../src/platform/cloudSync.js');
 const { fakeCloudClient, fakeServer, FAKE_CODE } = await import('../../src/platform/cloudFake.js');
@@ -65,6 +66,15 @@ await test('a snapshot keeps only synced keys holding strings; damaged saves rea
   assert.deepEqual(normalizeSnapshot(null).items, {});
   assert.deepEqual(normalizeSnapshot({ items: 'nope' }).items, {});
   assert.ok(!SYNCED_KEYS.includes('poker-trainer-tab'));
+});
+
+await test('keys a newer app saved are picked out and carried along; this version\'s own keys win', () => {
+  const { unknownItems, withUnknownItems } = cloudSaveRules;
+  const raw = { items: { playerName: 'Old', 'poker-trainer-new-thing': '{"a":1}', 'bad key!': 'x', 'poker-trainer-num': 5 } };
+  assert.deepEqual(unknownItems(raw), { 'poker-trainer-new-thing': '{"a":1}' });
+  assert.deepEqual(unknownItems(null), {});
+  const sent = withUnknownItems(makeSnapshot({ playerName: 'Paul' }), { ...unknownItems(raw), playerName: 'Old' });
+  assert.deepEqual(sent.items, { 'poker-trainer-new-thing': '{"a":1}', playerName: 'Paul' });
 });
 
 await test('an oversized save drops its oldest history hands first', () => {
@@ -239,6 +249,36 @@ await test('signing out keeps the device copy and stops sending', async () => {
   storage.saveBotChips(10_000);
   await wait(cloud.PUSH_DELAY_MS + 100);
   assert.equal(row('sam@example.com').rev, rev);
+});
+
+await test('a save from a newer version of the app keeps the keys this version does not know', async () => {
+  // A phone app a version behind the site (or a tab left open over an update)
+  // must not delete what the newer version saves: it carries those keys along.
+  await boot('N1');
+  storage.saveBotChips(700_000);
+  await signIn('newer@example.com');
+  assert.equal(status(), 'synced');
+  const r = row('newer@example.com');
+  r.rev += 1;
+  r.data.items['poker-trainer-from-a-newer-app'] = JSON.stringify({ kept: true });
+  const newerRev = r.rev;
+  await boot('N1');                                    // catches up with the newer save
+  assert.equal(storage.loadCloudMeta().rev, newerRev);
+  storage.saveBotChips(650_000, 'table');              // plays on: this version sends its save
+  await cloud.push({ now: true });
+  const after = row('newer@example.com');
+  assert.equal(after.rev, newerRev + 1);
+  assert.equal(JSON.parse(after.data.items['poker-trainer-botpractice-chips']).player, 650_000);
+  assert.equal(after.data.items['poker-trainer-from-a-newer-app'], JSON.stringify({ kept: true }), 'the newer key survived');
+  // A second device of this version signing in later keeps it too.
+  await boot('N2');
+  await signIn('newer@example.com');
+  storage.saveBotChips(640_000, 'table');
+  await cloud.push({ now: true });
+  assert.equal(row('newer@example.com').data.items['poker-trainer-from-a-newer-app'], JSON.stringify({ kept: true }));
+  // Signing out forgets them on this device.
+  await cloud.signOutCloud();
+  assert.equal(localStorage.getItem('poker-trainer-cloud-unknown'), null);
 });
 
 await test('a wrong code is refused and leaves the device signed out', async () => {

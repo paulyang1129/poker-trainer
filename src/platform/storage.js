@@ -481,6 +481,25 @@ export function saveCloudMeta(meta) {
   } catch {}
 }
 
+// Keys of the account's cloud save that this version of the app doesn't know
+// (engine/cloudSave.js unknownItems): { userId, items }. Kept so this
+// version's saves carry them along. Never synced itself.
+const CLOUD_UNKNOWN_KEY = 'poker-trainer-cloud-unknown';
+
+export function loadCloudUnknown(userId) {
+  try {
+    const m = JSON.parse(localStorage.getItem(CLOUD_UNKNOWN_KEY));
+    return isObj(m) && m.userId === userId && isObj(m.items) ? m.items : {};
+  } catch { return {}; }
+}
+
+export function saveCloudUnknown(userId, items) {
+  try {
+    if (userId && items && Object.keys(items).length) localStorage.setItem(CLOUD_UNKNOWN_KEY, JSON.stringify({ userId, items }));
+    else localStorage.removeItem(CLOUD_UNKNOWN_KEY);
+  } catch {}
+}
+
 // ── Settings (the Settings sheet; engine/settings.js) ────────────────────────
 // One object; ui/settings.js keeps the live copy and tells the screens.
 export { SETTINGS_KEY };
