@@ -237,23 +237,23 @@ Capacitor 8 is already set up (`capacitor.config.json`, `android/`, `ios/`, app 
 | Jan 2 07:54–09:01 | df448a3 | GitHub Actions run 53268815667: unit, Playwright e2e, layout, soak, chip probe | **Pass**: all unit tests; 296 e2e passed, 0 failed (SF-01..05 and HP-01 included); layout no problems; soak 0 problems; chip probe 0 findings |
 | Jan 2 09:05 | main still e659bfa, PR #84 still open | squash-merged to main (one production deploy) | see the project copy of this report for the deploy check |
 
-## Next prompt (starts the Capacitor app build)
+## App build (Jan 2 2027, branch fix/capacitor-app)
 
-Before running it: merge or close PR #84 (sign-in sheet), apply the three migrations and redeploy `friends-table` (see "For Paul: Supabase"), and fill in the contact line.
+Started on Paul's word ("Start building the app", then his full app brief in the build task). Plan, checklist, assumptions B1–B16 and runs: **APP_BUILD.md**. What needs Paul: **OWNER_STEPS.md**. Store listing, privacy, age-rating answers, reviewer notes and the screenshot list: **STORE_LISTING.md**.
+
+- Done in code: native storage (Preferences), app sign-in (PKCE, `com.paulyang.pokertrainer://auth`), Sign in with Apple (iOS), invite links through the public site with App Links / Universal Links files (placeholders), resume (hello, reconnect, cloud check, "Reconnecting…" after 3 s), haptics, screen awake during a hand, top safe area, thumb-sized bet slider, icon and splash (placeholder art), `/delete-account`, push client (off until `VITE_PUSH=1`) and the push token migration (not applied). With app items 1–8 above are covered; 9 (store listings) is drafted.
+- Plugins added on Paul's OK: `@capacitor/preferences`, `app`, `haptics`, `status-bar`, `push-notifications` (8.x).
+- Not tested: anything on a real phone or simulator (no Xcode or Android SDK here). The try-on-a-phone list is in OWNER_STEPS.md.
+
+## Next prompt (after Paul's first phone builds)
+
+Before running it: OWNER_STEPS.md 1–10 (migrations and redeploy, contact line, legal text, #84, build settings, Supabase redirect, Apple sign-in, accounts, first iPhone and Android builds).
 
 ```
-Start the Poker Trainer mobile app build with Capacitor (APP_READINESS.md "Recommended app approach" and "With app"), in one branch, then merge and deploy once only if every check passes. Don't stop to ask questions: make the safest assumption, log it in APP_READINESS.md, and keep going. Don't create store accounts, sign anything, upload builds or change Supabase; list what needs Paul.
+Carry on the Poker Trainer app (APP_BUILD.md, OWNER_STEPS.md). Don't stop to ask questions: make the safest assumption, log it in APP_BUILD.md, and keep going. Don't create store accounts, sign anything, upload builds or change Supabase; list what needs Paul in OWNER_STEPS.md.
 
-First check main: the sign-in sheet (PR #84) should be merged; if not, build on main as it is and don't touch SignInSheet.jsx.
-
-1. Bundled app, not the live URL: Capacitor 8 is already set up (capacitor.config.json, android/, ios/, app id com.paulyang.pokertrainer). Keep webDir dist and no server.url. Add an app-wide isNativeApp() in src/platform (Capacitor.isNativePlatform()) and use it where the web-only code already checks (webApp.js skips the service worker and analytics).
-2. Native storage (With app 4): back src/platform/storage.js with @capacitor/preferences, loaded into memory before the app draws so every screen keeps its synchronous calls; writes go to both. Keep the Friends player id there. Unit test with a fake Preferences; on the web nothing changes.
-3. Sign-in in the app (With app 1): a custom URL scheme (com.paulyang.pokertrainer://auth) and the PKCE flow for the emailed link and Google; @capacitor/app's appUrlOpen hands the URL to Supabase (exchangeCodeForSession). Keep the 6-digit code path. List the redirect URL Paul must add to Supabase's redirect list; don't change Supabase.
-4. Sign in with Apple on iOS (With app 2, Apple 4.8): button in the sign-in sheet on iOS only, through Supabase's Apple provider with the OAuth redirect from step 3 (no third-party plugin; a native Apple sheet can come later with Paul's pick of plugin). List the Apple and Supabase setup Paul must do.
-5. Invite links (With app 3): inviteLink() uses the public site address (https://poker-trainer-opal.vercel.app) inside the app, not window.location; add the Android App Links and iOS Universal Links files to public/ (assetlinks.json, apple-app-site-association) with placeholders for the signing fingerprint and Team ID, and an appUrlOpen handler that opens the table.
-6. Resume and background (With app 7): on @capacitor/app resume, the Friends table asks again (hello) and the cloud save checks for newer; add a "Reconnecting…" line if a table takes more than 3 s to answer.
-7. Native touches (With app 6): status bar style, splash and icon from one source image (@capacitor/assets, placeholders if no art), haptics through the existing settings.haptics (@capacitor/haptics), keep the screen awake while a hand is on (the Screen Wake Lock API; no community plugin), top safe area under the notch, portrait and landscape both allowed (the tables already fit both).
-8. Account deletion page for Google (With app 8): /delete-account on the site with the in-app steps and a way to ask without the app (the feedback form with kind "delete").
-9. Push notifications (With app 5): design only, written in APP_READINESS.md (device token table, who sends "your turn" and due-spot reminders, what Paul must set up with Apple and Firebase). Don't build it.
-10. Keep CLAUDE.md and docs/mobile.md up to date. Run the build, syntax check, bundle check and every unit test locally, then `npx cap sync` and the full GitHub Actions suite on a fix/** branch (unit, Playwright e2e, layout, soak, chip probe). Native projects can't be built here: say so and list the Xcode and Android Studio steps for Paul (run on a real phone, TestFlight, Play internal testing, store listings and the privacy labels from "With app" 9). Squash-merge to main once everything passes (one production deploy). Update APP_READINESS.md: what's done, what needs Paul, and the next prompt.
+1. If PR #84 is merged, move the Apple button (profile/AppleSignIn.jsx) from CloudSave.jsx into SignInSheet.jsx, above Google, iOS only.
+2. Go through what Paul found on his phones (the try-on-a-phone list in OWNER_STEPS.md) and fix it.
+3. If Paul has set up APNs and Firebase and applied push_tokens: build the "your turn" sender in friends-table as designed in APP_BUILD.md "Push notifications", with unit tests, and list the redeploy for Paul.
+4. Run the build, syntax check and every unit test locally, then the full GitHub Actions suite on a fix/** branch. Squash-merge to main once everything passes (one production deploy). Update APP_BUILD.md, OWNER_STEPS.md and this file.
 ```

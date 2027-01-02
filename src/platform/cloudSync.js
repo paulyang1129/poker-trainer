@@ -31,6 +31,7 @@ import { testOverrides } from '../engine/testOverrides.js';
 import { bumpBankEpoch } from './botsSeat.js';
 import { stampSave, saveNeedsUpdate, UPDATE_MSG } from '../engine/protocol.js';
 import { APP_VERSION } from './appVersion.js';
+import { isNativeApp, AUTH_REDIRECT, APP_RESUME_EVENT } from './native.js';
 
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -66,7 +67,12 @@ async function getClient() {
       if (!(SUPABASE_URL && SUPABASE_KEY)) return null;
       const { createClient } = await import('@supabase/supabase-js');
       client = createClient(SUPABASE_URL, SUPABASE_KEY, {
-        auth: { storageKey: 'poker-trainer-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        // In the app a sign-in comes back through com.paulyang.pokertrainer://auth
+        // with a one-time code (PKCE), handed over by finishAppSignIn; the website
+        // keeps reading the sign-in from its own address as before.
+        auth: isNativeApp()
+          ? { storageKey: 'poker-trainer-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' }
+          : { storageKey: 'poker-trainer-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
       });
       return client;
     })();
@@ -420,6 +426,8 @@ export async function startCloud({ timeoutMs = 2500 } = {}) {
       if (document.visibilityState === 'visible') checkForNewer();
       else if (loadCloudMeta()?.dirty) push({ now: true });
     });
+    // The app back at the front (platform/nativeStart.js).
+    window.addEventListener(APP_RESUME_EVENT, () => checkForNewer());
   }
   const work = (async () => {
     const c = await getClient();
@@ -493,7 +501,10 @@ export function clearSignInError() {
   if (state.signInError || state.justSignedIn) setState({ signInError: '', justSignedIn: false });
 }
 
-const here = () => (typeof window === 'undefined' ? undefined : `${window.location.origin}${window.location.pathname}`);
+// Where a sign-in comes back to: this page on the website, the app's own
+// address in the app (platform/native.js AUTH_REDIRECT).
+const here = () => (isNativeApp() ? AUTH_REDIRECT
+  : typeof window === 'undefined' ? undefined : `${window.location.origin}${window.location.pathname}`);
 
 export async function sendSignInLink(email) {
   const c = await getClient();
@@ -514,6 +525,40 @@ export async function signInWithGoogle() {
   const c = await getClient();
   const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here() } });
   if (error) throw error;
+}
+
+// Sign in with Apple (the iPhone app only, Apple's rule 4.8), through
+// Supabase's Apple provider in the phone's browser, back through the app's
+// address like Google. Needs Paul's Apple and Supabase setup (docs/mobile.md).
+export async function signInWithApple() {
+  const c = await getClient();
+  const { error } = await c.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: here() } });
+  if (error) throw error;
+}
+
+// The app was opened at com.paulyang.pokertrainer://auth?code=… (an emailed
+// link, Google or Apple): swap the one-time code for the sign-in. Supabase's
+// sign-in event then links the save, as on the website. A sign-in that came
+// back with an error shows it in the profile menu. Returns true when signed in.
+export async function finishAppSignIn(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  const params = new URLSearchParams(u.search);
+  const hash = new URLSearchParams(u.hash.replace(/^#/, ''));
+  const failed = redirectErrorText(params.has('error') || params.has('error_description') ? params : hash);
+  if (failed) { setState({ signInError: failed }); return false; }
+  const code = params.get('code');
+  if (!code) return false;
+  const c = await getClient();
+  if (!c) return false;
+  cameBackFromSignIn = true;
+  const { error } = await c.auth.exchangeCodeForSession(code);
+  if (error) {
+    cameBackFromSignIn = false;
+    setState({ signInError: /expired|invalid/i.test(String(error.message || '')) ? 'That sign-in link has expired. Ask for a new one.' : 'Sign-in didn\u2019t finish. Try again, or use the other way to sign in.' });
+    return false;
+  }
+  return true;
 }
 
 // Signing out keeps this device's copy; it just stops sending changes.
@@ -597,6 +642,20 @@ export async function sendClientError(report) {
     if (!c) return false;
     const { error } = await c.from('client_errors').insert(report);
     if (error && missingTable(error)) noErrorTable = true;
+    return !error;
+  } catch { return false; }
+}
+
+// The app's push token (platform/push.js) into push_tokens (migration
+// 20270102180000_push_tokens.sql, not applied yet: then nothing is saved).
+let noPushTable = false;
+export async function sendPushToken(row) {
+  try {
+    if (noPushTable) return false;
+    const c = await getClient();
+    if (!c) return false;
+    const { error } = await c.from('push_tokens').upsert(row, { onConflict: 'token', ignoreDuplicates: true });
+    if (error && missingTable(error)) noPushTable = true;
     return !error;
   } catch { return false; }
 }

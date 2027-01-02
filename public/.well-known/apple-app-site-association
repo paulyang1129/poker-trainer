@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["REPLACE_WITH_TEAM_ID.com.paulyang.pokertrainer"],
+        "components": [
+          { "/": "/", "?": { "table": "?????" }, "comment": "An invite link (?table=CODE) opens the Friends table in the app." }
+        ]
+      }
+    ]
+  }
+}

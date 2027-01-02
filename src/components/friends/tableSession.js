@@ -20,6 +20,7 @@
  * Same hooks as the old host-run sessions: onView(view, meta), onError(msg),
  * onClosed(msg), onChat(lines). meta.connected comes from presence here.
  */
+import { APP_RESUME_EVENT } from '../../platform/native.js';
 import { playerTopic, AWAY_MS } from '../../engine/friendServer.js';
 import { actTurnKey } from '../../engine/friendTable.js';
 import { NetError } from '../../platform/friendNet.js';
@@ -38,6 +39,8 @@ export const HEARTBEAT_MS = 8_000;
 // A chat line the table says exists but hasn't arrived after this long was missed.
 const CHAT_CATCHUP_MS = 1_500;
 
+// A table that hasn't answered in this long shows "Reconnecting…".
+export const SLOW_MS = 3000;
 const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
 const chatNum = (line) => { const m = /^s-(\d+)$/.exec(String(line?.id || '')); return m ? Number(m[1]) : 0; };
 
@@ -50,6 +53,7 @@ export class TableSession {
     this.chatSeq = 0;            // the newest chat line this screen has
     this.trackedSeat = undefined;
     this.sentAt = 0;
+    this.slowMs = SLOW_MS;       // tests shorten it
   }
 
   get isHost() { return !!this.meta?.isHost; }
@@ -87,6 +91,9 @@ export class TableSession {
     this.onOffline = () => this.setOffline(true);
     this.onOnline = () => this.resync();
     if (typeof window !== 'undefined') { window.addEventListener('offline', this.onOffline); window.addEventListener('online', this.onOnline); }
+    // The phone app back at the front (platform/nativeStart.js): ask again.
+    this.onResume = () => this.resync();
+    if (typeof window !== 'undefined') window.addEventListener(APP_RESUME_EVENT, this.onResume);
   }
 
   setOffline(on) {
@@ -154,7 +161,7 @@ export class TableSession {
     // People here without a seat (presence says seat -1), you included if you're watching.
     const watchers = (this.pres?.list() || []).filter(p => !(Number.isInteger(p?.seat) && p.seat >= 0)).length;
     this.onView(this.view, {
-      ...this.meta, connected, watchers, moving: !!this.moving, offline: !!this.offline,
+      ...this.meta, connected, watchers, moving: !!this.moving, offline: !!this.offline, slow: !!this.slow,
       turnMsLeft: left(this.meta?.turnMsLeft), nextHandMsLeft: left(this.meta?.nextHandMsLeft),
     });
   }
@@ -240,15 +247,26 @@ export class TableSession {
     this.note(`out ${req.op}${req.m?.t ? ` ${req.m.t}` : ''}${req.m?.action?.type ? ` ${req.m.action.type}` : ''} (had r${this.rev})`);
     this.inFlight = (this.inFlight || 0) + 1;
     this.sentAt = Date.now();
+    // No answer after SLOW_MS: the screen says it's reconnecting (meta.slow)
+    // until this or a later request is answered.
+    const slowTimer = setTimeout(() => this.setSlow(true), this.slowMs);
     try {
       const reply = await this.net.call({ ...req, code: this.code, playerId: this.me.playerId });
       this.setOffline(false);
+      this.setSlow(false);
       this.take(reply);
     } catch (e) {
       // No answer at all (not a refusal): the screen says it's reconnecting.
       if (e?.kind === 'offline') this.setOffline(true);
+      else this.setSlow(false);
       if (!quiet) this.onError?.(e?.message || 'Could not reach the table service.');
-    } finally { this.inFlight -= 1; }
+    } finally { clearTimeout(slowTimer); this.inFlight -= 1; }
+  }
+
+  setSlow(on) {
+    if (this.done || !!this.slow === on) return;
+    this.slow = on;
+    this.emit();
   }
 
   // Report the person in a seat (server op 'report'). Resolves { ok, msg } for
@@ -286,6 +304,7 @@ export class TableSession {
     this.unlisten?.(); this.pres?.close();
     if (typeof document !== 'undefined' && this.onVisible) document.removeEventListener('visibilitychange', this.onVisible);
     if (typeof window !== 'undefined' && this.onOffline) { window.removeEventListener('offline', this.onOffline); window.removeEventListener('online', this.onOnline); }
+    if (typeof window !== 'undefined' && this.onResume) window.removeEventListener(APP_RESUME_EVENT, this.onResume);
   }
 
   // Off this screen, seat kept (the table carries on without you watching).

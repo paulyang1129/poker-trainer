@@ -38,6 +38,9 @@ import useSettings from '../shared/useSettings';
 import { yourTurnCue } from '../../ui/sound';
 import { friendHandRecord, addFriendHand, normalizeFriendHands, friendToRecord } from '../../engine/friendHands';
 import Card from '../shared/Card';
+import { isNativeApp } from '../../platform/native';
+import { publicInviteLink } from '../../platform/appLinks';
+import { askForTurnAlerts } from '../../platform/push';
 
 // Same blinds as the Bots table (500/1,000), so a 100,000 stack is 100 big blinds there and here.
 const MIN_STACK = FRIEND_MIN_STACK_BB * BIG_BLIND;
@@ -73,7 +76,10 @@ function playerId() {
   return id;
 }
 
+// In the app the page is https://localhost, so the link is the public site's
+// (platform/appLinks.js), which opens the app where it's installed.
 function inviteLink(code) {
+  if (isNativeApp()) return publicInviteLink(code);
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
@@ -111,6 +117,9 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const [view, setView] = useState(null);
   // Settings → Amounts in big blinds counts this table's big blind.
   useEffect(() => { setTableBB('friends', view?.settings?.bigBlind || 0); }, [view?.settings?.bigBlind]);
+  // The app asks once, at your first seat, whether to alert you when it's your turn (platform/push.js).
+  const seated = (view?.mySeat ?? -1) >= 0;
+  useEffect(() => { if (seated) askForTurnAlerts(); }, [seated]);
   const [meta, setMeta] = useState(null);
   const [stamp, setStamp] = useState(0);
   const [toast, setToast] = useState('');
@@ -839,6 +848,12 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         <p data-testid="friends-offline" role="status" className="text-xs font-semibold px-3 py-2 rounded-lg"
           style={{ background: '#3b2a0d', border: '1px solid #7a5a12', color: '#fde68a' }}>
           Reconnecting… Your moves can't reach the table until you're back online.
+        </p>
+      )}
+      {meta.slow && !meta.offline && (
+        <p data-testid="friends-slow" role="status" className="text-xs font-semibold px-3 py-2 rounded-lg"
+          style={{ background: 'var(--lobby-panel)', border: '1px solid var(--lobby-line)', color: '#fde68a' }}>
+          Reconnecting…
         </p>
       )}
       {watchNote && view.mySeat < 0 && (

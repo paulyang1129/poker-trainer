@@ -6,6 +6,7 @@ import { onCloudState, signOutCloud, googleSignInOn, retryCloud } from '../../pl
 import { loadResume } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
 import { plainSignInError, signInWays } from './cloudWords';
+import AppleSignIn from './AppleSignIn';
 
 function ago(ms) {
   if (!ms) return '';
@@ -65,6 +66,8 @@ export default function CloudSave({ onOpenSignIn }) {
             onClick={() => onOpenSignIn?.()} style={{ width: '100%', minHeight: 38, fontSize: 13, cursor: 'pointer' }}>
             {pending ? 'Finish signing in' : 'Sign in or create an account'}
           </button>
+          {/* The iPhone app only (Apple's rule 4.8). Moves into the sign-in sheet once PR #84 is in. */}
+          <AppleSignIn />
         </div>
       )}
 

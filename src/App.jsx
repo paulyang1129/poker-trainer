@@ -15,6 +15,7 @@ import Badges from './components/profile/Badges';
 import CloudSave from './components/profile/CloudSave';
 import CloudChoice from './components/profile/CloudChoice';
 import SignInSheet from './components/profile/SignInSheet';
+import useKeepAwake from './components/shared/useKeepAwake';
 import { onCloudState, clearSignInError } from './platform/cloudSync';
 import { loadBotChips, saveBotChips, loadPref, savePref, loadTabPref, saveTabPref, loadResume, saveResume, loadShopClaims, saveShopClaims, loadItems, saveItems, BOT_CHIPS_KEY, ITEMS_KEY, SHOP_CLAIMS_KEY } from './platform/storage';
 import { clearStaleSeat, SEAT_KEY } from './platform/botsSeat';
@@ -32,6 +33,7 @@ import HelpSheet from './components/help/HelpSheet';
 import WelcomeSheet, { TRAINER_FILTERS_EVENT } from './components/help/WelcomeSheet';
 import YourData from './components/profile/YourData';
 import LegalPage from './components/legal/LegalPage';
+import DeleteAccountPage from './components/legal/DeleteAccountPage';
 import NotFound from './components/legal/NotFound';
 import { HELP_EVENT, welcomeDue, helpFromHash, openHelp } from './components/help/welcomeState';
 import { shortcutAllowed } from './ui/shortcuts';
@@ -425,6 +427,8 @@ export default function App() {
   const [leaveAsk, setLeaveAsk] = useState(false);
   const backRef = useRef({});
   backRef.current = { tab, live: liveBots || liveTrainer || liveFriends };
+  // The app keeps the screen on while a hand is on (shared/useKeepAwake.js).
+  useKeepAwake(liveBots || liveTrainer || liveFriends);
   useEffect(() => {
     const stack = backStack();
     if (!stack) return undefined;
@@ -695,7 +699,7 @@ export default function App() {
 
       {/* Sticky top navigation bar */}
       <header
-        className="sticky top-0 z-50 w-full"
+        className="app-header sticky top-0 z-50 w-full"
         style={{
           background: 'var(--lobby-header)',
           borderBottom: '1px solid #3a1210',
@@ -873,10 +877,10 @@ export default function App() {
           onConfirm={() => { setLeaveAsk(false); try { window.history.go(-2); } catch {} }} />
       )}
 
-      {/* /privacy, /terms, or a path that isn't a page */}
+      {/* /privacy, /terms, /delete-account, or a path that isn't a page */}
       {page !== 'lobby' && (
         <main className="app-main max-w-xl lg:max-w-3xl mx-auto px-3 pb-6 mt-3">
-          {page === 'notfound' ? <NotFound /> : <LegalPage page={page} />}
+          {page === 'notfound' ? <NotFound /> : page === 'delete-account' ? <DeleteAccountPage /> : <LegalPage page={page} />}
         </main>
       )}
 

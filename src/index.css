@@ -398,6 +398,9 @@ body {
 /* The black header bar: tall enough for the tab blocks (shorter on a phone
    held sideways, below). */
 .app-header-inner { min-height: 48px; }
+/* Under an iPhone's notch or camera (the app, or the site added to the home
+   screen): the black header reaches up behind it and its contents start below. */
+.app-header { padding-top: env(safe-area-inset-top, 0px); }
 
 /* Header tabs (tablets and computers; phones use the bottom bar): tall blocks
    on the black bar, the open one filled dark red with a red rule under it. */
@@ -804,3 +807,33 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
 /* ── Keyboard focus: a visible ring on anything focused from the keyboard ─── */
 :focus-visible { outline: 2px solid var(--lobby-gold); outline-offset: 2px; }
 .lobby-btn:focus-visible, .lobby-btn-outline:focus-visible { outline: 2px solid var(--lobby-gold); outline-offset: 3px; }
+
+/* ── The iPhone and Android app only (html[data-native-app], set by
+   platform/nativeStart.js; the website never has it) ───────────────────── */
+/* A bet slider a thumb can hold: a taller track and a big round handle. */
+html[data-native-app] .bet-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 36px;
+  background: transparent;
+  touch-action: none;
+}
+html[data-native-app] .bet-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #3a3a42;
+}
+html[data-native-app] .bet-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: var(--lobby-gold, #f0a500);
+  border: 3px solid #141416;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+/* No text selection or grey flash when a button is tapped, like a native app. */
+html[data-native-app] body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+html[data-native-app] input, html[data-native-app] textarea { -webkit-user-select: text; user-select: text; }
