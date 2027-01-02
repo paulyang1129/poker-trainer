@@ -7,7 +7,7 @@ import Sheet from '../shared/Sheet';
 import Card from '../shared/Card';
 import PositionsDiagram from './PositionsDiagram';
 import FeedbackForm from './FeedbackForm';
-import { HELP_SECTIONS, HAND_STEPS, HAND_RANKINGS, POSITIONS, GLOSSARY, TAB_GUIDE, CHIP_FACTS, KEY_SHORTCUTS } from './helpContent';
+import { HELP_SECTIONS, HAND_STEPS, HAND_RANKINGS, POSITIONS, GLOSSARY, TAB_GUIDE, CHIP_FACTS, KEY_SHORTCUTS, SAFETY_FACTS, CONTACT_LINE } from './helpContent';
 import { pageLinkProps } from '../../ui/route';
 
 const muted = { color: 'var(--lobby-muted)' };
@@ -57,6 +57,12 @@ function Body({ id }) {
       {KEY_SHORTCUTS.map(k => (
         <div key={k.keys} className="flex gap-3"><kbd className="font-mono font-bold text-white rounded px-1.5" style={{ background: '#2a2a30', minWidth: 52, textAlign: 'center' }}>{k.keys}</kbd><span className="text-gray-300">{k.what}</span></div>
       ))}
+    </div>
+  );
+  if (id === 'contact') return (
+    <div className="space-y-2 text-sm text-gray-200">
+      <ul className="list-disc pl-5 space-y-1.5">{SAFETY_FACTS.map((f, i) => <li key={i}>{f}</li>)}</ul>
+      <p data-testid="help-contact-line">{CONTACT_LINE}</p>
     </div>
   );
   if (id === 'feedback') return <FeedbackForm page="help" />;

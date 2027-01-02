@@ -11,6 +11,7 @@ export const HELP_SECTIONS = [
   { id: 'tabs', title: 'How each tab works' },
   { id: 'chips', title: 'Play chips' },
   { id: 'keys', title: 'Keyboard shortcuts' },
+  { id: 'contact', title: 'Contact and chat safety' },
   { id: 'feedback', title: 'Send feedback' },
 ];
 
@@ -74,6 +75,16 @@ export const TAB_GUIDE = [
   { tab: 'Review', what: 'Type in a hand you played anywhere and see the right move at each decision. Also an odds calculator, preflop charts with a quiz, and quick drills on equity and pot odds.' },
   { tab: 'Bots', what: 'Sit at a cash table with 1 to 5 bots, or play a Sit & Go tournament. Your hand history and a replayer show how you played.' },
   { tab: 'Friends', what: 'Host a private table and send the code or link to friends. Everyone plays with play chips. The host can add bots, change chips and blinds, and pause.' },
+];
+
+// Contact and chat safety (the app stores ask for published contact details and
+// a way to report and block). The contact line is the legal draft's placeholder
+// (legal/legalText.js CONTACT_LINE) until Paul fills it in.
+export { CONTACT_LINE } from '../legal/legalText.js';
+export const SAFETY_FACTS = [
+  'Questions or a problem: use Send feedback below.',
+  'Someone rude at a Friends table? Tap their seat: Hide this player\u2019s messages hides them on your screen, and Report this player sends us a report with the recent chat. The host can also mute or remove players.',
+  'Typed chat passes through a word filter.',
 ];
 
 export const CHIP_FACTS = [

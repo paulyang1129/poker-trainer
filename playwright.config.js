@@ -42,6 +42,7 @@ export default defineConfig({
         '**/friends-chip-frames.spec.js',
         '**/friends-chat.spec.js',
         '**/friends-second.spec.js',
+        '**/friends-safety.spec.js',
       ],
     },
     {
@@ -63,7 +64,7 @@ export default defineConfig({
     {
       name: 'friends',
       use,
-      testMatch: ['**/friends.spec.js', '**/friends-chip-frames.spec.js', '**/friends-chat.spec.js', '**/friends-second.spec.js'],
+      testMatch: ['**/friends.spec.js', '**/friends-chip-frames.spec.js', '**/friends-chat.spec.js', '**/friends-second.spec.js', '**/friends-safety.spec.js'],
       dependencies: ['slow-cc05'],
     },
   ],

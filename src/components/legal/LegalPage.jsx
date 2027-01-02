@@ -16,9 +16,19 @@ export default function LegalPage({ page }) {
         </p>
       </header>
       {sections.map(s => (
-        <section key={s.h} className="space-y-1.5">
-          <h2 className="text-base font-bold text-white">{s.h}</h2>
+        <section key={s.h} className="space-y-1.5" data-draft={s.draft ? '1' : undefined}>
+          <h2 className="text-base font-bold text-white">
+            {s.h}
+            {/* Added Jan 2 2027 and not yet reviewed (legalText.js). */}
+            {s.draft && <span data-testid="legal-draft-tag" className="ml-2 align-middle text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+              style={{ background: '#3a2f0b', color: '#fde68a' }}>Draft</span>}
+          </h2>
           {s.p.map((t, i) => <p key={i} className="text-sm text-gray-300 leading-relaxed">{t}</p>)}
+          {s.steps && (
+            <ol className="list-decimal pl-5 space-y-1 text-sm text-gray-300 leading-relaxed">
+              {s.steps.map((t, i) => <li key={i}>{t}</li>)}
+            </ol>
+          )}
         </section>
       ))}
       <p className="text-xs" style={{ color: 'var(--lobby-muted)' }}>

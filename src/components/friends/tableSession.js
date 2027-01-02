@@ -23,6 +23,7 @@
 import { playerTopic, AWAY_MS } from '../../engine/friendServer.js';
 import { actTurnKey } from '../../engine/friendTable.js';
 import { NetError } from '../../platform/friendNet.js';
+import { UPDATE_MSG } from '../../engine/protocol.js';
 
 const TICK_SLACK_MS = 60;        // a little after the deadline, so the server sees it as due
 const TICK_STAGGER_MS = 1_200;   // each browser further down the line waits this much longer
@@ -55,6 +56,8 @@ export class TableSession {
 
   async open(settings) {
     const reply = await this.net.call({ op: 'open', ...this.me, settings });
+    // This copy of the app is older than the server serves: nothing to retry.
+    if (reply.t === 'upgrade') throw new NetError(UPDATE_MSG, 'closed');
     if (reply.t !== 'state') throw new NetError(reply.msg || 'Could not open a table. Try again.');
     this.code = reply.meta.code;
     await this.attach();
@@ -66,6 +69,7 @@ export class TableSession {
     this.code = code;
     const reply = await this.net.call({ op: 'hello', code, ...this.me });
     if (reply.t === 'closed') throw new NetError(reply.msg || 'That table has closed.', 'closed');
+    if (reply.t === 'upgrade') throw new NetError(UPDATE_MSG, 'closed');
     if (reply.t !== 'state') throw new NetError(reply.msg || 'Could not join that table.');
     await this.attach();
     this.take(reply);
@@ -120,6 +124,8 @@ export class TableSession {
     } else if (m.t === 'chat' && m.line) this.gotChat([m.line]);
     else if (m.t === 'emote') this.onEmote?.(m);
     else if (m.t === 'error') { if (m.state) this.take(m.state); this.onError?.(m.msg); }
+    // The server stopped serving this copy of the app mid-table (engine/protocol.js).
+    else if (m.t === 'upgrade') { this.finish(); this.onClosed?.(UPDATE_MSG); }
     else if (m.t === 'closed') { this.finish(); this.onClosed?.(typeof m.msg === 'string' && m.msg ? m.msg.slice(0, 120) : 'The host closed the table.'); }
   }
 
@@ -243,6 +249,21 @@ export class TableSession {
       if (e?.kind === 'offline') this.setOffline(true);
       if (!quiet) this.onError?.(e?.message || 'Could not reach the table service.');
     } finally { this.inFlight -= 1; }
+  }
+
+  // Report the person in a seat (server op 'report'). Resolves { ok, msg } for
+  // the player's card; the table itself comes back as usual.
+  async report(seat) {
+    if (this.done) return { ok: false, msg: 'You left the table.' };
+    let reply;
+    try {
+      reply = await this.net.call({ op: 'report', m: { seat }, code: this.code, playerId: this.me.playerId });
+    } catch (e) {
+      return { ok: false, msg: e?.message || 'Could not reach the table service.' };
+    }
+    if (reply?.t === 'error') { if (reply.state) this.take(reply.state); return { ok: false, msg: reply.msg || 'Could not send the report.' }; }
+    this.take(reply);
+    return reply?.reported ? { ok: true, msg: reply.reported.msg || 'Thanks. Your report was sent.' } : { ok: false, msg: 'Could not send the report. Try again later.' };
   }
 
   // A move or a host button (the server checks which you may do). A move says

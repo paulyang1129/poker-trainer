@@ -15,7 +15,8 @@ import LeaveConfirm from '../shared/LeaveConfirm';
 import HostPanel from './HostPanel';
 import FriendsFelt from './FriendsFelt';
 import { ChatButton, ChatPanel, ChatBubble, SeatChatBubbles, unreadCount, chatPopupsOn, CHAT_BUBBLE_MS } from './TableChat';
-import { mergeChat, emoteById, EMOTE_MS } from '../../engine/tableChat';
+import { mergeChat, emoteById, EMOTE_MS, visibleChat } from '../../engine/tableChat';
+import { UPDATE_MSG } from '../../engine/protocol.js';
 import { preActionMove, closeNeedsConfirm } from './friendSession';
 import { queuedCallStale } from './preActionStale';
 import { TableSession } from './tableSession';
@@ -26,7 +27,7 @@ import {
   friendCallCost,
 } from '../../engine/friendTable';
 import { BIG_BLIND, fmt } from '../../engine/constants';
-import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, recordResultHand, loadResume, saveResume } from '../../platform/storage';
+import { loadPref, savePref, loadTabPref, saveTabPref, recordPlayerHand, recordResultHand, loadResume, saveResume, loadHiddenChat, saveHiddenChat } from '../../platform/storage';
 import { resumeOn } from '../../ui/automation';
 import { friendsHandSummary } from '../../engine/playerStats.js';
 import { setTableBB } from '../../ui/tableMoney';
@@ -158,6 +159,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
   const newSession = () => new TableSession({ net: pickServerNet(), me: me(), ...hooks });
 
   const host = async () => {
+    setJoinError('');
     setPhase('connecting');
     setChat([]);
     const s = newSession();
@@ -170,6 +172,8 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       sessionRef.current = null;
       setPhase('lobby');
       showError(e.message || 'Could not open a table.');
+      // An old copy of the app: the lobby keeps saying so (not just for a moment).
+      if (e.message === UPDATE_MSG) setJoinError(UPDATE_MSG);
     }
   };
 
@@ -362,6 +366,7 @@ export default function FriendsTable({ playerName = '', playerAvatar = 'fox', pl
       {phase === 'table' && view && meta && (
         <TableScreen {...{ view, meta, stamp, send, leave, share, copyCode, copied, showNote, chat, onOpenShop }} noteUp={!!(toast || note)}
           onHands={() => setHandsOpen(true)} emote={emote} myName={name}
+          report={(seat) => sessionRef.current?.report(seat) ?? Promise.resolve({ ok: false, msg: 'You left the table.' })}
           deal={() => sessionRef.current?.deal?.()} pause={() => sessionRef.current?.pause?.()} />
       )}
     </div>
@@ -383,7 +388,10 @@ function Lobby({ name, setName, joinCode, setJoinCode, invited, stackText, setSt
     let live = true;
     const net = pickServerNet();
     net?.call({ op: 'peek', code: joinCode, playerId: playerId() })
-      .then(r => { if (live && r?.t === 'closed') setInviteGone(r.msg || 'That table has closed.'); })
+      .then(r => {
+        if (live && r?.t === 'closed') setInviteGone(r.msg || 'That table has closed.');
+        else if (live && r?.t === 'upgrade') setInviteGone(UPDATE_MSG);
+      })
       .catch(() => { /* can't tell: the invite stays and Join says why */ });
     return () => { live = false; };
   }, [invited]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -525,7 +533,7 @@ function TripTimes() {
   );
 }
 
-function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat = [], noteUp = false, onOpenShop = null, onHands = null, emote = null, myName = '' }) {
+function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, deal, pause, showNote, chat: allChat = [], noteUp = false, onOpenShop = null, onHands = null, emote = null, myName = '', report = null }) {
   const [raising, setRaising] = useState(false);
   // A move picked while it isn't your turn ('fold' | 'checkCall' | 'raise'),
   // played when your turn comes, as on the Bots table. It only counts for the
@@ -597,6 +605,24 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   }, [myTurnLive, turnSecs]);
 
   // ── Chat ──
+  // Players whose messages you hid (their card's "Hide this player's messages"):
+  // per-table keys, kept on this device for this table. Their lines and bubbles
+  // leave this screen only; the table's notes stay.
+  const [hidden, setHidden] = useState(() => new Set(loadHiddenChat(meta.code)));
+  const chat = useMemo(() => visibleChat(allChat, hidden), [allChat, hidden]);
+  const seatKey = (seat) => meta.seatKeys?.[seat] || null;
+  const toggleHide = (seat) => {
+    const key = seatKey(seat);
+    if (!key) return;
+    setHidden(h => {
+      const next = new Set(h);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      saveHiddenChat(meta.code, [...next]);
+      return next;
+    });
+    // A bubble from them already on screen goes at once.
+    setSeatBubbles(b => (b[seat] ? (({ [seat]: _, ...rest }) => rest)(b) : b));
+  };
   const [chatOpen, setChatOpen] = useState(false);
   const [seenId, setSeenId] = useState(null);   // the last line you've had on screen with the panel open
   const lastLine = chat[chat.length - 1];
@@ -630,6 +656,7 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
   // that's all a reaction is), as a bubble like a chat line.
   useEffect(() => {
     const em = emote && emoteById(emote.e);
+    if (em && hidden.has(seatKey(emote.seat))) return;
     if (!em || !document.querySelector(`[data-chat-anchor="${emote.seat}"]`)) return;
     const line = { id: emote.id, seat: emote.seat, name: view.seats[emote.seat]?.name || '', text: em.text, emote: true };
     setSeatBubbles(b => ({ ...b, [emote.seat]: line }));
@@ -997,7 +1024,10 @@ function TableScreen({ view, meta, stamp, send, leave, share, copyCode, copied, 
         onViewSeat={meta.isHost ? undefined : (seat) => setCardSeat(seat)}
         onShop={onOpenShop} />
       {cardSeat != null && view.seats[cardSeat] && !meta.isHost && (
-        <PlayerCard seat={view.seats[cardSeat]} onClose={() => setCardSeat(null)} />
+        <PlayerCard seat={view.seats[cardSeat]} onClose={() => setCardSeat(null)}
+          canModerate={!!meta.server && cardSeat !== view.mySeat && !view.seats[cardSeat].bot && !!seatKey(cardSeat)}
+          hidden={hidden.has(seatKey(cardSeat))} onToggleHide={() => toggleHide(cardSeat)}
+          onReport={() => report?.(cardSeat)} />
       )}
       {sitSeat >= 0 && view.mySeat < 0 && (
         <RebuyDialog
