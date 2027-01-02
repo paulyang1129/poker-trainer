@@ -196,6 +196,8 @@ test('CL-05 · an email with no account is offered Create account, which sets up
 
   // Signing out and back in: the account is known now, so Sign in works and says welcome back.
   await page.getByTestId('cloud-sign-out').click();
+  await expect(page.getByTestId('cloud-open-sign-in')).toBeVisible();
+  await page.keyboard.press('Escape'); // close the profile, so signIn opens it again
   await signIn(page, '123456', { create: false });
   await expect(page.getByTestId('cloud-signed-in')).toContainText('Welcome back');
 });
