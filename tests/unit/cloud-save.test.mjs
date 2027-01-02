@@ -258,5 +258,29 @@ await test('a sign-in that came back with an error turns into plain words', asyn
   assert.match(t('error=weird&error_description=Something'), /didn.t finish/);
 });
 
+await test('Google always asks which account; signing in to an unknown email is refused, creating is not', async () => {
+  let asked = null;
+  const sent = [];
+  cloud.useCloudClientForTests({
+    auth: {
+      async signInWithOAuth(args) { asked = args; return { error: null }; },
+      async signInWithOtp(args) { sent.push(args); return { error: null }; },
+    },
+  });
+  await cloud.signInWithGoogle();
+  assert.equal(asked.provider, 'google');
+  assert.equal(asked.options.queryParams.prompt, 'select_account');
+  await cloud.sendSignInLink('a@example.com', { create: false });
+  await cloud.sendSignInLink('b@example.com', { create: true });
+  assert.deepEqual(sent.map(a => a.options.shouldCreateUser), [false, true]);
+  assert.ok(cloud.isNoAccountError({ message: 'Signups not allowed for otp', code: 'otp_disabled' }));
+  assert.ok(!cloud.isNoAccountError({ message: 'Token has expired or is invalid' }));
+  const now = Date.parse('2027-01-02T06:00:00Z');
+  assert.ok(cloud.isNewAccount({ created_at: '2027-01-02T05:58:00Z' }, now));
+  assert.ok(!cloud.isNewAccount({ created_at: '2026-12-24T14:10:00Z' }, now));
+  assert.equal(cloud.nameOf({ user_metadata: { full_name: 'Paul Yang' } }), 'Paul Yang');
+  assert.equal(cloud.nameOf({}), '');
+});
+
 console.log(`\ncloud-save: ${passed} tests passed`);
 process.exit(0);

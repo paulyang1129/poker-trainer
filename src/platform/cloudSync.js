@@ -80,7 +80,9 @@ async function getClient() {
 // providers: how this account can sign in ('email', 'google'), from Supabase.
 // justSignedIn: a sign-in that came back to the page (Google, an emailed link)
 //   just finished, so the app can say so once.
-let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null, signInError: '', providers: [], justSignedIn: false };
+// newAccount: the account was made by this sign-in (the sheet then helps set it up).
+// accountName: the name the sign-in gave (Google's), '' when none.
+let state = { status: 'starting', email: '', savedAt: 0, error: '', choice: null, signInError: '', providers: [], justSignedIn: false, newAccount: false, accountName: '' };
 const listeners = new Set();
 function setState(patch) {
   state = { ...state, ...patch };
@@ -370,10 +372,25 @@ export function providersOf(u) {
   return [...new Set(list)].sort((a, b) => (a === 'google' ? -1 : b === 'google' ? 1 : a.localeCompare(b)));
 }
 
+// Made within the last few minutes: this sign-in is what created it.
+export const NEW_ACCOUNT_MS = 10 * 60 * 1000;
+export function isNewAccount(u, now = Date.now()) {
+  const made = Date.parse(u?.created_at || '');
+  return Number.isFinite(made) && now - made < NEW_ACCOUNT_MS;
+}
+export function nameOf(u) {
+  const m = u?.user_metadata || {};
+  const n = String(m.full_name || m.name || '').trim();
+  return n.slice(0, 18);
+}
+
 async function onSignedIn(u) {
   if (user && user.id === u.id) return false;
   user = u;
-  setState({ signInError: '', providers: providersOf(u), justSignedIn: cameBackFromSignIn });
+  setState({
+    signInError: '', providers: providersOf(u), justSignedIn: cameBackFromSignIn,
+    newAccount: isNewAccount(u), accountName: nameOf(u),
+  });
   cameBackFromSignIn = false;
   return link();
 }
@@ -383,7 +400,7 @@ function onSignedOut() {
   pending = null;
   clearTimeout(pushTimer);
   saveCloudMeta(null);
-  setState({ status: 'signed-out', email: '', savedAt: 0, choice: null, error: '', providers: [] });
+  setState({ status: 'signed-out', email: '', savedAt: 0, choice: null, error: '', providers: [], newAccount: false, accountName: '' });
 }
 
 // Called once before the app draws. Resolves when a linked device has caught up
@@ -468,15 +485,22 @@ function takeRedirectError() {
 }
 
 export function clearSignInError() {
-  if (state.signInError || state.justSignedIn) setState({ signInError: '', justSignedIn: false });
+  if (state.signInError || state.justSignedIn || state.newAccount) setState({ signInError: '', justSignedIn: false, newAccount: false });
 }
 
 const here = () => (typeof window === 'undefined' ? undefined : `${window.location.origin}${window.location.pathname}`);
 
-export async function sendSignInLink(email) {
+// create: true makes an account for a new email; false (signing in) refuses an
+// email with no account, so the sheet can offer to create one instead.
+export async function sendSignInLink(email, { create = true } = {}) {
   const c = await getClient();
-  const { error } = await c.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: here(), shouldCreateUser: true } });
+  const { error } = await c.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: here(), shouldCreateUser: !!create } });
   if (error) throw error;
+}
+
+// Supabase's answer when signing in to an email that has no account yet.
+export function isNoAccountError(e) {
+  return /signups? not allowed|otp_disabled|user not found/i.test(`${e?.code || ''} ${e?.message || ''}`);
 }
 
 // The 6-digit code in the same email, for opening the email on another device.
@@ -490,7 +514,10 @@ export async function verifySignInCode(email, code) {
 
 export async function signInWithGoogle() {
   const c = await getClient();
-  const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here() } });
+  // select_account: Google always asks which account, even with one signed in.
+  const { error } = await c.auth.signInWithOAuth({
+    provider: 'google', options: { redirectTo: here(), queryParams: { prompt: 'select_account' } },
+  });
   if (error) throw error;
 }
 

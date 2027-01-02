@@ -59,10 +59,23 @@ export default function CloudSave({ onOpenSignIn }) {
               {cloud.signInError}
             </p>
           )}
-          <button data-testid="cloud-open-sign-in" type="button" className="lobby-btn"
-            onClick={() => onOpenSignIn?.()} style={{ width: '100%', minHeight: 38, fontSize: 13, cursor: 'pointer' }}>
-            {pending ? 'Finish signing in' : 'Sign in or create an account'}
-          </button>
+          {pending ? (
+            <button data-testid="cloud-open-sign-in" type="button" className="lobby-btn"
+              onClick={() => onOpenSignIn?.()} style={{ width: '100%', minHeight: 38, fontSize: 13, cursor: 'pointer' }}>
+              Finish signing in
+            </button>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button data-testid="cloud-open-create" type="button" className="lobby-btn"
+                onClick={() => onOpenSignIn?.('create')} style={{ minHeight: 38, fontSize: 13, cursor: 'pointer' }}>
+                Create account
+              </button>
+              <button data-testid="cloud-open-sign-in" type="button" className="lobby-btn-outline"
+                onClick={() => onOpenSignIn?.('sign-in')} style={{ minHeight: 38, fontSize: 13, cursor: 'pointer' }}>
+                Sign in
+              </button>
+            </div>
+          )}
         </div>
       )}
 

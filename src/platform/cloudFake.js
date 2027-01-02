@@ -15,7 +15,7 @@ const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const idFor = (email) => `user-${email.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
 
 export function fakeServer() {
-  return { rows: {}, offline: false, sentCodes: [] };
+  return { rows: {}, offline: false, sentCodes: [], users: {} };
 }
 
 export function fakeCloudClient({ server = null, persist = false, google = false } = {}) {
@@ -37,8 +37,18 @@ export function fakeCloudClient({ server = null, persist = false, google = false
   const offlineError = () => ({ message: 'Failed to fetch', code: 'offline' });
   const tick = () => new Promise(r => setTimeout(r, 1));
 
-  const signInAs = (email, provider = 'email') => {
-    setSession({ user: { id: idFor(email), email, is_anonymous: false, app_metadata: { provider, providers: [provider] } }, access_token: 'fake' });
+  // Accounts the stand-in knows: email → when it was made. A sign-in to a new
+  // email makes one (as Supabase does), so created_at tells a new account.
+  const accountFor = (email, name = '') => {
+    const s = loadSrv();
+    s.users = s.users || {};
+    const key = email.toLowerCase();
+    if (!s.users[key]) { s.users[key] = new Date().toISOString(); saveSrv(s); }
+    return { created_at: s.users[key], user_metadata: name ? { full_name: name } : {} };
+  };
+  const signInAs = (email, provider = 'email', name = '') => {
+    const acct = accountFor(email, name);
+    setSession({ user: { id: idFor(email), email, is_anonymous: false, ...acct, app_metadata: { provider, providers: [provider] } }, access_token: 'fake' });
     emit('SIGNED_IN');
     return clone(session);
   };
@@ -50,11 +60,14 @@ export function fakeCloudClient({ server = null, persist = false, google = false
       setTimeout(() => cb('INITIAL_SESSION', clone(session)), 0);
       return { data: { subscription: { unsubscribe() { authCbs.splice(authCbs.indexOf(cb), 1); } } } };
     },
-    async signInWithOtp({ email }) {
+    async signInWithOtp({ email, options = {} }) {
       await tick();
       const s = loadSrv();
       if (s.offline) return { error: offlineError() };
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: { message: 'Unable to validate email address: invalid format' } };
+      if (options.shouldCreateUser === false && !(s.users || {})[email.toLowerCase()]) {
+        return { error: { message: 'Signups not allowed for otp', code: 'otp_disabled', status: 422 } };
+      }
       s.sentCodes.push(email);
       saveSrv(s);
       return { data: {}, error: null };
@@ -68,7 +81,7 @@ export function fakeCloudClient({ server = null, persist = false, google = false
     async signInWithOAuth({ provider }) {
       await tick();
       if (provider !== 'google' || !google) return { error: { message: 'Unsupported provider: provider is not enabled' } };
-      signInAs('google.player@example.com', 'google');
+      signInAs('google.player@example.com', 'google', 'Google Player');
       return { data: {}, error: null };
     },
     async signOut() { await tick(); setSession(null); emit('SIGNED_OUT'); return { error: null }; },

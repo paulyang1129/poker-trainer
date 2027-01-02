@@ -7,7 +7,9 @@
  * CL-02 a device with its own progress signs in to an account with a save: the pop-up asks which to keep
  * CL-03 a wrong code shows an error; signing out keeps this device's chips
  * CL-04 a Google sign-in that came back with an error says so (and leaves the address clean);
- *       Google comes first, then "or use your email", and signing in with Google shows the account
+ *       Google comes first, then email; a new Google account gets the welcome step with its name
+ * CL-05 Sign in with an email that has no account offers to create one; Create account takes a
+ *       player name, confirms the email and welcomes the new account with that name
  */
 import { test, expect } from '@playwright/test';
 
@@ -32,9 +34,11 @@ async function openProfile(page) {
   await expect(page.getByTestId('cloud-save')).toBeVisible();
 }
 
-async function signIn(page, code = '123456') {
+// create: a new email makes its account on the Create account tab; an email
+// that has one signs in on the Sign in tab.
+async function signIn(page, code = '123456', { create = true } = {}) {
   await openProfile(page);
-  await page.getByTestId('cloud-open-sign-in').click();
+  await page.getByTestId(create ? 'cloud-open-create' : 'cloud-open-sign-in').click();
   await expect(page.getByTestId('sign-in-sheet')).toBeVisible();
   await page.getByTestId('cloud-email').fill('paul@example.com');
   await page.getByTestId('cloud-send-link').click();
@@ -43,9 +47,10 @@ async function signIn(page, code = '123456') {
   await page.getByTestId('cloud-verify').click();
 }
 
-// The sheet says you're signed in; Done, then the profile shows the save.
+// The sheet welcomes a new account or says you're signed in; close it, then
+// the profile shows the save.
 async function signedInThenProfile(page) {
-  await expect(page.getByTestId('cloud-signed-in')).toBeVisible();
+  await expect(page.getByTestId('cloud-welcome').or(page.getByTestId('cloud-signed-in'))).toBeVisible();
   await page.getByTestId('sign-in-sheet-close').click();
   await expect(page.getByTestId('sign-in-sheet')).toBeHidden();
   await openProfile(page);
@@ -85,7 +90,7 @@ test('CL-01 · progress goes to the cloud, and a cleared browser gets it back af
 
   await clearBrowser(page);
   expect(await bank(page)).toBeNull();
-  await signIn(page);
+  await signIn(page, '123456', { create: false });
   // The page restarts with the save: the header shows the saved bank.
   await expect.poll(() => bank(page), { timeout: 8_000 }).toBe(saved);
   await openProfile(page);
@@ -106,7 +111,7 @@ test('CL-02 · both have progress: the pop-up asks which to keep', async ({ page
     localStorage.setItem('poker-trainer-botpractice-chips', JSON.stringify({ player: 700_000 }));
   }, SERVER);
   await page.reload({ waitUntil: 'networkidle' });
-  await signIn(page);
+  await signIn(page, '123456', { create: false });
   const dialog = page.getByTestId('cloud-choice');
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('sign-in-sheet')).toBeHidden();
@@ -135,7 +140,8 @@ test('CL-03 · a wrong code shows an error; signing out keeps the chips on this 
   expect(await bank(page)).toBe(900_000);
   await page.reload({ waitUntil: 'networkidle' });
   await openProfile(page);
-  await expect(page.getByTestId('cloud-open-sign-in')).toHaveText('Sign in or create an account');
+  await expect(page.getByTestId('cloud-open-create')).toHaveText('Create account');
+  await expect(page.getByTestId('cloud-open-sign-in')).toHaveText('Sign in');
 });
 
 test('CL-04 · a failed Google sign-in says so; Google comes first, then email; Google signs in', async ({ page }) => {
@@ -146,17 +152,52 @@ test('CL-04 · a failed Google sign-in says so; Google comes first, then email; 
   const sheet = page.getByTestId('sign-in-sheet');
   await expect(sheet).toBeVisible();
   await expect(page.getByTestId('cloud-sign-in-error')).toContainText('Google sign-in didn\u2019t finish');
-  await expect(sheet).toContainText('Sign in or create an account');
-  await expect(sheet).toContainText('same account when they use the same email');
+  await expect(page.getByTestId('sign-in-tab-sign-in')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('sign-in-switch')).toHaveText('Create an account');
   const googleTop = (await page.getByTestId('cloud-google').boundingBox()).y;
   const emailTop = (await page.getByTestId('cloud-email').boundingBox()).y;
   expect(googleTop).toBeLessThan(emailTop);
   await page.getByTestId('cloud-google').click();
-  await expect(page.getByTestId('cloud-signed-in')).toContainText('google.player@example.com');
-  await expect(page.getByTestId('cloud-signed-in')).toContainText('signed in with Google');
+  // A new account: the welcome step offers the name Google gave.
+  await expect(page.getByTestId('cloud-welcome')).toContainText('google.player@example.com');
+  await expect(page.getByTestId('cloud-welcome-name')).toHaveValue('Google Player');
+  await page.getByTestId('cloud-welcome-save').click();
+  await expect(page.getByTestId('cloud-welcome-done')).toContainText('Google Player');
   await page.getByTestId('sign-in-sheet-close').click();
   await openProfile(page);
   await expect(page.getByTestId('cloud-email-shown')).toHaveText('google.player@example.com');
   await expect(page.getByTestId('cloud-status')).toHaveAttribute('data-status', 'synced');
   await expect(page.getByTestId('cloud-sign-in-error')).toHaveCount(0);
+});
+
+test('CL-05 · an email with no account is offered Create account, which sets up the new account', async ({ page }) => {
+  await open(page, { seed: 300_000 });
+  await openProfile(page);
+  await page.getByTestId('cloud-open-sign-in').click();
+  await page.getByTestId('cloud-email').fill('newbie@example.com');
+  await page.getByTestId('cloud-send-link').click();
+  await expect(page.getByTestId('cloud-no-account')).toContainText('no account for newbie@example.com');
+  await page.getByTestId('cloud-create-instead').click();
+  await expect(page.getByTestId('sign-in-tab-create')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('cloud-email')).toHaveValue('newbie@example.com');
+  await page.getByTestId('cloud-name').fill('River Rat');
+  await expect(page.getByTestId('cloud-send-link')).toHaveText('Create account');
+  await page.getByTestId('cloud-send-link').click();
+  await expect(page.getByTestId('sign-in-sheet')).toContainText('Confirm your email');
+  await page.getByTestId('cloud-code').fill('123456');
+  await page.getByTestId('cloud-verify').click();
+  await expect(page.getByTestId('cloud-welcome')).toContainText('newbie@example.com');
+  await expect(page.getByTestId('cloud-welcome-name')).toHaveValue('River Rat');
+  await page.getByTestId('cloud-welcome-save').click();
+  await page.getByTestId('sign-in-sheet-close').click();
+  await openProfile(page);
+  await expect(page.getByTestId('cloud-email-shown')).toHaveText('newbie@example.com');
+  await expect(page.getByPlaceholder('Display name…')).toHaveValue('River Rat');
+
+  // Signing out and back in: the account is known now, so Sign in works and says welcome back.
+  await page.getByTestId('cloud-sign-out').click();
+  await expect(page.getByTestId('cloud-open-sign-in')).toBeVisible();
+  await page.keyboard.press('Escape'); // close the profile, so signIn opens it again
+  await signIn(page, '123456', { create: false });
+  await expect(page.getByTestId('cloud-signed-in')).toContainText('Welcome back');
 });
