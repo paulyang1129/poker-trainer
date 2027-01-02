@@ -24,8 +24,9 @@
  */
 import {
   makeSnapshot, normalizeSnapshot, decideOnLink, fitSnapshot, summarize, sameSnapshot,
+  unknownItems, withUnknownItems, snapshotBytes, MAX_SAVE_BYTES,
 } from '../engine/cloudSave.js';
-import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta, clearBotsResume, BOT_CHIPS_KEY } from './storage.js';
+import { readSyncedItems, writeSyncedItems, loadCloudMeta, saveCloudMeta, loadCloudUnknown, saveCloudUnknown, clearBotsResume, BOT_CHIPS_KEY } from './storage.js';
 import { testOverrides } from '../engine/testOverrides.js';
 import { bumpBankEpoch } from './botsSeat.js';
 
@@ -109,6 +110,9 @@ const realUser = (u) => (u && !u.is_anonymous ? u : null);
 async function fetchRow(c, cols = 'data, rev, updated_at') {
   const { data, error } = await c.from(TABLE).select(cols).eq('user_id', user.id).maybeSingle();
   if (error) throw error;
+  // Whatever a newer version of the app saved that this one doesn't know is
+  // carried along in this device's next save (writeSave), never dropped.
+  if (data && data.data !== undefined) saveCloudUnknown(user.id, unknownItems(data.data));
   return data || null;
 }
 
@@ -131,7 +135,9 @@ function applyCloud(row) {
 // Sends this device's save. base: the revision it builds on (0 = no row yet).
 // A save made since then is never written over: the send reports a conflict.
 async function writeSave(c, base) {
-  const snap = fitSnapshot(localSnapshot());
+  const unknown = loadCloudUnknown(user.id);
+  const room = MAX_SAVE_BYTES - snapshotBytes({ items: unknown });
+  const snap = withUnknownItems(fitSnapshot(localSnapshot(), room), unknown);
   const now = new Date().toISOString();
   if (base === 0) {
     const { error } = await c.from(TABLE).insert({ user_id: user.id, data: snap, rev: 1, updated_at: now });
@@ -316,6 +322,8 @@ export async function resolveChoice(which) {
     return;
   }
   setState({ status: 'saving', choice: null, error: '' });
+  // This device's progress replaces that save, all of it.
+  saveCloudUnknown(user.id, null);
   try {
     const res = await writeSave(c, cloudRow.rev);
     if (res.conflict) { await noteConflict(c); return; }
@@ -383,6 +391,7 @@ function onSignedOut() {
   pending = null;
   clearTimeout(pushTimer);
   saveCloudMeta(null);
+  saveCloudUnknown(null, null);
   setState({ status: 'signed-out', email: '', savedAt: 0, choice: null, error: '', providers: [] });
 }
 
