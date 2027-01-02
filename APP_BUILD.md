@@ -36,8 +36,8 @@ store drafts are in [STORE_LISTING.md](STORE_LISTING.md).
 | 8 | /delete-account | Done: steps plus a request form (feedback table, kind `other`, page `delete-account`); linked from the privacy and terms pages |
 | 9 | Push notifications | Client done and dormant (`platform/push.js`, build flag `VITE_PUSH=1`), token table migration written, not applied (`20270102180000_push_tokens.sql`). Sending "your turn" from friends-table is designed below, not built (needs Paul's Apple key and Firebase project) |
 | 10 | Docs | This file, OWNER_STEPS.md, STORE_LISTING.md, docs/mobile.md, CLAUDE.md, APP_READINESS.md |
-| 11 | Packages | **Waiting on Paul's OK** to install the locked packages and five official Capacitor plugins: `@capacitor/preferences`, `@capacitor/app`, `@capacitor/haptics`, `@capacitor/status-bar`, `@capacitor/push-notifications` (all 8.x). Until then the branch doesn't build (the plugins are imported) |
-| 12 | Checks | New unit test `tests/unit/native-app.test.mjs` (14 cases) passes; every other unit test passes except the two that need installed packages (`friend-server` needs esbuild, `bug-sweep-4`'s "core.js is current" runs the esbuild script). Build, bundle check, e2e, layout, soak and chip probe wait on item 11 |
+| 11 | Packages | Done on Paul's OK (Jan 2 10:13): locked packages (`npm ci`) plus `@capacitor/preferences` 8.0.2, `@capacitor/app` 8.1.3, `@capacitor/haptics` 8.0.3, `@capacitor/status-bar` 8.0.6, `@capacitor/push-notifications` 8.1.4; `npx cap sync` added them to both native projects |
+| 12 | Checks | Done: local build, syntax check of every .js/.mjs and every unit test (new `native-app.test.mjs`, 14 cases) pass; `dist/.well-known/` has both link files; the full GitHub Actions suite passed (Runs) |
 | 13 | Native builds | **Not tested**: no Xcode or Android SDK here. Steps in OWNER_STEPS.md 9–12 |
 
 ## Assumptions (logged, per Paul's brief)
@@ -59,6 +59,7 @@ store drafts are in [STORE_LISTING.md](STORE_LISTING.md).
 | B13 | Screen wake lock, no plugin; iOS web views before 18.4 just don't hold it. | Build prompt: Screen Wake Lock API, no community plugin. |
 | B14 | Android's back button keeps Capacitor's default (history back, leave the app at the start). | The app's back stack (`ui/backStack.js`) is built on history, so Back closes sheets and asks "Leave Poker Trainer?" during a hand, as on the website. |
 | B15 | Keyboard: Capacitor's default (the web view shrinks for the keyboard). | No keyboard plugin; chat and sign-in fields stay visible in the default mode. Check on a real phone (Not tested). |
+| B17 | "Type check and lint": the project has no TypeScript or linter, so the checks are the build, a syntax check of every .js/.mjs and the test suites. | No tsconfig or ESLint in the repo; adding one isn't part of the app. |
 | B16 | Store rules are the pages read for APP_READINESS.md this morning (Jan 2 2027), linked in STORE_LISTING.md; not re-read in this run. | Read the same day; re-check before submitting. |
 
 ## Push notifications (design; client built, server not)
@@ -84,3 +85,6 @@ store drafts are in [STORE_LISTING.md](STORE_LISTING.md).
 | When (UTC) | Commit | What ran | Result |
 |------------|--------|----------|--------|
 | Jan 2 10:20 | working tree on 191b04b | `node tests/unit/native-app.test.mjs` and every other unit test, no packages installed | native-app 14/14 pass; all others pass except `friend-server` and `bug-sweep-4`'s "core.js is current", which need esbuild from the packages |
+| Jan 2 10:20 | 5e6be39 | `npm ci`, build, syntax check, every unit test, `npx cap sync` | Pass (plugins load only in the app: each is its own small chunk) |
+| Jan 2 10:21–11:40 | 5e6be39 | GitHub Actions run 53283962614 on `fix/capacitor-app`: unit, Playwright e2e, layout, soak, chip probe | **Pass**: all unit tests; 296 e2e passed, 0 failed; no layout problems; soak and chip probe passed |
+| Jan 2 11:45 | docs only (this file, APP_READINESS.md) | squash-merged to main (one production deploy) | see the deploy check in the build task |
